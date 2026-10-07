@@ -639,3 +639,17 @@ for (const [name, sheet, change] of TOUCH_SAME) {
         assert.deepEqual(touchProblems({ [sheet]: css }), []);
     });
 }
+
+test('scene.js charge Three.js minifié, r169, autonome', () => {
+    const scene = readText('assets/js/scene.js');
+    assert.match(scene, /from '\.\.\/vendor\/three\.module\.min\.js';/);
+    assert.doesNotMatch(scene, /three\.module\.js'/);
+    const lib = readText('assets/vendor/three.module.min.js');
+    assert.match(lib, /@license[\s\S]{0,80}Three\.js Authors/);
+    // Minifié : REVISION est une constante renommée, exportée sous son nom
+    const id = lib.match(/[,{]\s*([\w$]+) as REVISION[,}]/)?.[1];
+    assert.ok(id, 'REVISION doit être exporté');
+    const value = lib.match(new RegExp(`(?:^|[,{\\s;])${id.replace(/\$/g, '\\$')}="(\\d+)"`))?.[1];
+    assert.equal(value, '169');
+    assert.doesNotMatch(lib, /\bfrom\s*["']\.\//, 'le fichier ne doit rien importer');
+});

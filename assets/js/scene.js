@@ -7,7 +7,7 @@
    C'est ce qui rend la scène tenable sur téléphone.
    ═══════════════════════════════════════════════════════ */
 
-import * as THREE from '../vendor/three.module.js';
+import * as THREE from '../vendor/three.module.min.js';
 import { attachDrag } from './drag.js';
 
 const MAX_NODES = 8;
