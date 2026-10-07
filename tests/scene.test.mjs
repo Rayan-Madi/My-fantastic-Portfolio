@@ -33,13 +33,22 @@ test('bande de galaxie : défilement vertical et zoom laissés au navigateur', (
 
 /* ─── Glisser : l'écart fait tourner la caméra ─────────────
    Le branchement ci-dessus s'arrête à `window,` : un rappel vide ou un
-   angle qui ignore `drag` passaient. */
+   angle qui ignore `drag` passaient. Chaque ligne doit être du code vivant :
+   en début de ligne (rien devant, donc pas derrière //) et hors d'un
+   commentaire de bloc resté ouvert. */
+function liveLine(js, re) {
+    const m = re.exec(js);
+    if (!m) return false;
+    const before = js.slice(0, m.index);
+    return before.lastIndexOf('/*') <= before.lastIndexOf('*/');
+}
+
 function rotationProblems(js) {
     const out = [];
-    if (!/if \(o\.drag\) attachDrag\(o\.host, window, dx => \{ drag \+= dx \* \.006; \}\);/.test(js)) {
+    if (!liveLine(js, /^[ \t]*if \(o\.drag\) attachDrag\(o\.host, window, dx => \{ drag \+= dx \* \.006; \}\);/m)) {
         out.push('écart du glisser non ajouté à drag');
     }
-    if (!/angle = clock \* TOUR \+ drag;/.test(js)) out.push('drag absent de l\'angle de caméra');
+    if (!liveLine(js, /^[ \t]*angle = clock \* TOUR \+ drag;/m)) out.push('drag absent de l\'angle de caméra');
     return out;
 }
 
@@ -50,7 +59,11 @@ test('glisser sur l\'accueil : l\'écart s\'ajoute à l\'angle de la caméra', (
 const ROTATION_DEFECTS = [
     ['rappel du glisser vide', /dx => \{ drag \+= dx \* \.006; \}/, 'dx => {}'],
     ['écart multiplié par zéro', /drag \+= dx \* \.006;/, 'drag += dx * 0;'],
-    ['angle sans drag', /angle = clock \* TOUR \+ drag;/, 'angle = clock * TOUR;']
+    ['angle sans drag', /angle = clock \* TOUR \+ drag;/, 'angle = clock * TOUR;'],
+    ['ligne du glisser commentée', /if \(o\.drag\) attachDrag/, '// if (o.drag) attachDrag'],
+    ['ligne de l\'angle commentée', /angle = clock \* TOUR \+ drag;/, '// angle = clock * TOUR + drag;'],
+    ['ligne du glisser dans un bloc de commentaire', /if \(o\.drag\) attachDrag[^\n]*/, '/*\n    $&\n    */'],
+    ['ligne de l\'angle dans un bloc de commentaire', /angle = clock \* TOUR \+ drag;/, '/*\n        $&\n        */']
 ];
 for (const [name, from, to] of ROTATION_DEFECTS) {
     test(`témoin : ${name} est signalé`, () => {
