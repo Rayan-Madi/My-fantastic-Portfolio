@@ -97,9 +97,10 @@ img { max-width: 100%; }
 
 /* ─── Mouvement ───────────────────────────────────────────
    Une seule règle d'apparition : à l'entrée dans le viewport,
-   une fois. Pas de cascade au chargement — c'est ça qui
-   faisait « template animé » et qui retardait la lecture.   */
-.reveal { opacity: 0; transform: translateY(9px); }
+   une fois. Elle ne s'applique qu'avec JavaScript (classe js
+   posée dans <head>) : sans JS, tout reste visible. Le premier
+   écran n'en porte jamais, pour ne pas attendre Three.js.   */
+.js .reveal { opacity: 0; transform: translateY(9px); }
 .reveal.in {
     opacity: 1;
     transform: none;
@@ -108,7 +109,7 @@ img { max-width: 100%; }
 
 @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }
-    .reveal, .reveal.in { opacity: 1; transform: none; transition: none; }
+    .js .reveal, .reveal.in { opacity: 1; transform: none; transition: none; }
     *, *::before, *::after {
         animation-duration: .001ms !important;
         transition-duration: .001ms !important;

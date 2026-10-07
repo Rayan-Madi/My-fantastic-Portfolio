@@ -1,10 +1,13 @@
 /* ═══════════════════════════════════════════════════════
    Interface commune aux trois pages : menu, apparition au
    scroll, liseré de la barre de navigation.
+   Exécuté tout de suite : le script est en fin de <body>, le
+   DOM est prêt. Attendre la fin de l'analyse du document
+   revenait à attendre le téléchargement de Three.js, car les
+   scripts module passent avant.
    ═══════════════════════════════════════════════════════ */
 
-document.addEventListener('DOMContentLoaded', () => {
-
+(() => {
     // ─── Menu mobile ──────────────────────────────────────
     const burger = document.getElementById('hamburger-icon');
     const links = document.querySelector('.nav-links');
@@ -29,7 +32,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && links.classList.contains('open')) setOpen(false);
+            if (e.code === 'Escape' && links.classList.contains('open')) setOpen(false);
         });
     }
 
@@ -56,4 +59,4 @@ document.addEventListener('DOMContentLoaded', () => {
         addEventListener('scroll', onScroll, { passive: true });
         onScroll();
     }
-});
+})();

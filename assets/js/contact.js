@@ -4,7 +4,7 @@
    que d'afficher une alerte qui ne mène nulle part.
    ═══════════════════════════════════════════════════════ */
 
-document.addEventListener('DOMContentLoaded', () => {
+(() => {
     const form = document.getElementById('contact-form');
     if (!form) return;
 
@@ -42,4 +42,4 @@ document.addEventListener('DOMContentLoaded', () => {
             label.textContent = initial;
         }
     });
-});
+})();
