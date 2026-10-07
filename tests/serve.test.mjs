@@ -1,8 +1,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { spawn } from 'node:child_process';
 import { createServer as createNetServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +27,7 @@ before(async () => {
     writeFileSync(join(dir, 'docs', 'secret.md'), 'secret');
     mkdirSync(join(dir, '.secret'));
     writeFileSync(join(dir, '.secret', 'x.txt'), 'cache');
+    writeFileSync(join(dir, '.env'), 'TOKEN=cache');
     mkdirSync(join(dir, 'lent'));
     writeFileSync(join(dir, 'lent', 'x.js'), '1');
     writeFileSync(join(dir, '_redirects'),
@@ -96,6 +97,36 @@ test('remontée hors du site refusée', async () => {
 
 test('fichiers cachés (segment commençant par un point) refusés comme un fichier absent', async () => {
     for (const chemin of ['/.secret/x.txt', '/%2esecret/x.txt', '/docs/..%2f.secret/x.txt', '/%5C.secret%5Cx.txt']) {
+        const r = await fetch(`${base}${chemin}`);
+        assert.equal(r.status, 404, chemin);
+        const corps = await r.text();
+        assert.doesNotMatch(corps, /cache/, chemin);
+        assert.match(corps, /introuvable/, `${chemin} : la page 404 habituelle`);
+    }
+});
+
+// Sous Windows, NTFS donne souvent aux fichiers cachés un nom court 8.3 sans
+// point (.secret devient SECRET~1, .env devient ENV~1) : l'adresse n'a alors
+// aucun segment qui commence par un point.
+const NOMS_COURTS = [['SECRET~1', 'x.txt'], ['secret~1', 'x.txt'], ['ENV~1'], ['SECRET~1', 'x.txt::$DATA']];
+
+/** Le nom court mène-t-il vraiment au fichier caché sur le disque ? */
+function atteintUnCache(segments) {
+    try {
+        const reel = realpathSync.native(join(dir, ...segments.map(s => s.replace(/::\$DATA$/, ''))));
+        return relative(realpathSync.native(dir), reel).split(sep).some(s => s.startsWith('.'))
+            && readFileSync(reel, 'utf8').includes('cache');
+    } catch { return false; }
+}
+
+test('fichiers cachés atteints par leur nom court Windows (8.3) refusés aussi', async t => {
+    const cas = NOMS_COURTS.filter(atteintUnCache);
+    if (cas.length === 0) return t.skip('pas de noms courts 8.3 sur ce volume (ou hors Windows)');
+    // Témoin : sur ce disque, chaque nom court ouvre bien un fichier caché ;
+    // un 404 vient donc de la garde, pas d'un nom qui n'existerait pas.
+    assert.equal(cas.length, NOMS_COURTS.length, 'tous les noms courts du test existent sur ce disque');
+    for (const segments of cas) {
+        const chemin = '/' + segments.join('/');
         const r = await fetch(`${base}${chemin}`);
         assert.equal(r.status, 404, chemin);
         const corps = await r.text();

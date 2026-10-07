@@ -13,10 +13,11 @@
 //
 // Ajouter ?nojs à une adresse sert la page sans aucun script. Les requêtes
 // partielles (Range) sont servies, Safari iOS en a besoin pour lire un mp4.
-// Les chemins à segment caché (.git, .claude, …) répondent 404.
+// Les fichiers cachés (.git, .claude, …) répondent 404, y compris sous leur
+// nom court Windows (GIT~1, CLAUDE~1) : la garde regarde aussi le vrai nom.
 import { createServer } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
-import { extname, join, normalize, sep } from 'node:path';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { extname, join, normalize, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SITE = fileURLToPath(new URL('..', import.meta.url));
@@ -84,6 +85,17 @@ export function avertissementLent(value) {
 // « . » et « .. » ne sont pas des noms : la garde de remontée plus bas s'en charge.
 const estCache = segment => segment.startsWith('.') && segment !== '.' && segment !== '..';
 
+/**
+ * Vrai si le fichier trouvé est caché sous son vrai nom. Sous Windows,
+ * l'adresse peut l'atteindre sans aucun point : nom court 8.3 (SECRET~1 pour
+ * .secret, GIT~1 pour .git), éventuellement suivi de « ::$DATA ». realpath de
+ * fs/promises (natif) rend le nom long sur le disque, contrairement à
+ * realpathSync en JavaScript.
+ */
+async function cacheSurLeDisque(base, full) {
+    return relative(await realpath(base), await realpath(full)).split(sep).some(estCache);
+}
+
 async function resolveFile(base, pathname) {
     let path;
     try { path = decodeURIComponent(pathname); } catch { return null; }
@@ -95,8 +107,9 @@ async function resolveFile(base, pathname) {
         const full = normalize(join(base, candidate));
         if (!full.startsWith(base)) return null;
         try {
-            if ((await stat(full)).isFile()) return full;
-        } catch { /* candidat suivant */ }
+            if (!(await stat(full)).isFile()) continue;
+        } catch { continue; }
+        return await cacheSurLeDisque(base, full) ? null : full;
     }
     return null;
 }
