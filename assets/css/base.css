@@ -244,10 +244,15 @@ header.stuck { border-bottom-color: var(--line); }
 
 @media (max-width: 720px) {
     .navbar { grid-template-columns: 1fr auto; }
-    .hamburger { display: block; justify-self: end; }
-    .nav-links {
+    .nav-links a { padding: 13px 0; font-size: 16px; }
+
+    /* Avec JS : menu replié derrière le hamburger, en panneau
+       pleine largeur sous la barre */
+    .js .hamburger { display: block; justify-self: end; }
+    .js .nav-links {
         position: absolute;
         top: 100%; left: 0; right: 0;
+        justify-self: stretch;
         flex-direction: column;
         gap: 0;
         background: rgba(20, 23, 28, .96);
@@ -257,8 +262,19 @@ header.stuck { border-bottom-color: var(--line); }
         padding: 8px var(--gut) 18px;
         display: none;
     }
-    .nav-links.open { display: flex; }
-    .nav-links a { padding: 13px 0; font-size: 12px; }
+    .js .nav-links.open { display: flex; }
+
+    /* Sans JS : pas de hamburger (il ne s'ouvrirait pas), les trois
+       liens restent dans la barre et passent sous le logo au besoin */
+    html:not(.js) .navbar {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        row-gap: 4px;
+    }
+    html:not(.js) .nav-links { gap: 22px; }
+    html:not(.js) .nav-links a { padding: 8px 0; }
 }
 
 /* ─── Boutons ──────────────────────────────────────────── */
