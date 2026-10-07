@@ -108,8 +108,11 @@ function touchProblems(replace = {}) {
     return out;
 }
 
-// Un script qui pose touch-action passerait outre la feuille.
-const SETS_TOUCH_ACTION = /touchAction|['"]touch-action['"]/;
+// Un script qui pose touch-action passerait outre la feuille, quelle que
+// soit la forme : style.touchAction, setProperty, cssText, attribut style.
+// Aucun script n'en parle aujourd'hui, donc toute mention compte, même
+// en commentaire : un faux rouge se voit, un faux vert non.
+const SETS_TOUCH_ACTION = /touchAction|touch-action/;
 const siteScripts = () => [
     ...readdirSync(new URL('../assets/js/', import.meta.url)).filter(f => f.endsWith('.js'))
         .map(f => [`assets/js/${f}`, readText(`assets/js/${f}`)]),
@@ -150,12 +153,21 @@ for (const [name, sheet, defect, expected] of TOUCH_DEFECTS) {
     });
 }
 
-test('témoin : scene.js qui pose touch-action sur le canevas est signalé', () => {
-    const scripts = siteScripts().map(([file, src]) => file === 'assets/js/scene.js'
-        ? [file, src.replace(/(if \(o\.drag\) attachDrag)/, "o.canvas.style.touchAction = 'none';\n    $1")] : [file, src]);
-    assert.notEqual(scripts.find(([f]) => f === 'assets/js/scene.js')[1], readText('assets/js/scene.js'), 'le défaut doit modifier scene.js');
-    assert.deepEqual(scriptProblems(scripts), ['assets/js/scene.js pose touch-action']);
-});
+// Chaque façon de poser touch-action depuis scene.js doit être signalée.
+const SCRIPT_DEFECTS = [
+    ['style.touchAction', "o.canvas.style.touchAction = 'none';"],
+    ['style.setProperty', "o.canvas.style.setProperty('touch-action', 'none');"],
+    ['style.cssText', "o.host.style.cssText += ';touch-action: none';"],
+    ['attribut style', "o.host.setAttribute('style', 'touch-action:none');"]
+];
+for (const [name, line] of SCRIPT_DEFECTS) {
+    test(`témoin : scene.js qui pose touch-action par ${name} est signalé`, () => {
+        const scripts = siteScripts().map(([file, src]) => file === 'assets/js/scene.js'
+            ? [file, src.replace(/(if \(o\.drag\) attachDrag)/, `${line}\n    $1`)] : [file, src]);
+        assert.notEqual(scripts.find(([f]) => f === 'assets/js/scene.js')[1], readText('assets/js/scene.js'), 'le défaut doit modifier scene.js');
+        assert.deepEqual(scriptProblems(scripts), ['assets/js/scene.js pose touch-action']);
+    });
+}
 
 // Contre-témoins : la même chose écrite autrement, rien de signalé.
 const TOUCH_SAME = [

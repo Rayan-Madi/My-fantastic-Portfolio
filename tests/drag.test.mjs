@@ -3,21 +3,43 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { attachDrag } from '../assets/js/drag.js';
 
-function setup() {
+function setup(attach = attachDrag) {
     const target = new EventTarget(), win = new EventTarget(), deltas = [];
-    const drag = attachDrag(target, win, dx => deltas.push(dx));
+    const drag = attach(target, win, dx => deltas.push(dx));
     const fire = (where, type, clientX = 0, isPrimary = true) =>
         where.dispatchEvent(Object.assign(new Event(type), { clientX, isPrimary }));
     return { target, win, deltas, drag, fire };
 }
 
-test('glissé horizontal du pointeur principal : écarts transmis', () => {
-    const { target, win, deltas, fire } = setup();
+// Les tests 1 et 4 lisent aussi dragging pendant le glissé. Écrits en
+// fonctions de attach : le témoin « dragging figé », en fin de fichier,
+// les rejoue sur un drag.js défectueux.
+const DRAGGING_AFTER_DOWN = 'dragging vrai après le pointerdown principal';
+const DRAGGING_AFTER_CANCEL = 'dragging toujours vrai après l\'annulation du second doigt';
+
+function primaryDrag(attach) {
+    const { target, win, deltas, drag, fire } = setup(attach);
     fire(target, 'pointerdown', 100);
+    assert.equal(drag.dragging, true, DRAGGING_AFTER_DOWN);
     fire(win, 'pointermove', 130);
     fire(win, 'pointermove', 110);
     assert.deepEqual(deltas, [30, -20]);
-});
+}
+
+function nonPrimaryIgnored(attach) {
+    const { target, win, deltas, drag, fire } = setup(attach);
+    fire(target, 'pointerdown', 100, false);
+    fire(win, 'pointermove', 150, false);
+    assert.deepEqual(deltas, []);
+    fire(target, 'pointerdown', 100);
+    fire(win, 'pointermove', 300, false);
+    fire(win, 'pointercancel', 300, false);
+    assert.equal(drag.dragging, true, DRAGGING_AFTER_CANCEL);
+    fire(win, 'pointermove', 120);
+    assert.deepEqual(deltas, [20]);
+}
+
+test('glissé horizontal du pointeur principal : écarts transmis', () => primaryDrag(attachDrag));
 
 test('pointercancel (défilement repris par le navigateur) arrête le glissé', () => {
     const { target, win, deltas, drag, fire } = setup();
@@ -36,17 +58,7 @@ test('pointerup arrête le glissé', () => {
     assert.deepEqual(deltas, []);
 });
 
-test('pointeurs non principaux ignorés (second doigt)', () => {
-    const { target, win, deltas, fire } = setup();
-    fire(target, 'pointerdown', 100, false);
-    fire(win, 'pointermove', 150, false);
-    assert.deepEqual(deltas, []);
-    fire(target, 'pointerdown', 100);
-    fire(win, 'pointermove', 300, false);
-    fire(win, 'pointercancel', 300, false);
-    fire(win, 'pointermove', 120);
-    assert.deepEqual(deltas, [20]);
-});
+test('pointeurs non principaux ignorés (second doigt)', () => nonPrimaryIgnored(attachDrag));
 
 test('pas de glissé sans pointerdown sur la cible', () => {
     const { win, deltas, fire } = setup();
@@ -92,13 +104,33 @@ test('second doigt posé seul sur la galaxie : aucun glissé', () => {
     assert.deepEqual(secondFingerAlone(attachDrag), { dragging: false, deltas: [] });
 });
 
-// Témoin : drag.js sans le filtre isPrimary de pointerdown, chargé tel
-// quel ; les deux scénarios doivent alors donner autre chose.
-test('témoin : pointerdown sans filtre isPrimary est signalé par les deux scénarios', async () => {
+// drag.js avec un défaut, chargé tel quel par URL data:.
+async function brokenDrag(from, to) {
     const src = readFileSync(new URL('../assets/js/drag.js', import.meta.url), 'utf8');
-    const broken = src.replace(/if \(!e\.isPrimary\) return;\s*dragging = true;/, 'dragging = true;');
+    const broken = src.replace(from, to);
     assert.notEqual(broken, src, 'le défaut doit modifier drag.js');
-    const { attachDrag: unguarded } = await import(`data:text/javascript,${encodeURIComponent(broken)}`);
+    return (await import(`data:text/javascript,${encodeURIComponent(broken)}`)).attachDrag;
+}
+
+// Témoin : drag.js sans le filtre isPrimary de pointerdown ; les deux
+// scénarios doivent alors donner autre chose.
+test('témoin : pointerdown sans filtre isPrimary est signalé par les deux scénarios', async () => {
+    const unguarded = await brokenDrag(/if \(!e\.isPrimary\) return;\s*dragging = true;/, 'dragging = true;');
     assert.notDeepEqual(secondFingerMidDrag(unguarded), [10, 10], 'saut de caméra non signalé');
     assert.notDeepEqual(secondFingerAlone(unguarded), { dragging: false, deltas: [] }, 'glissé du second doigt non signalé');
+});
+
+/* ─── dragging lu en direct ────────────────────────────────
+   L'interface promet { readonly dragging } qui suit le glissé. scene.js
+   ne le lit pas aujourd'hui ; une copie prise à la création
+   ({ dragging }, toujours faux) passait tous les tests, qui n'attendaient
+   que faux. Témoin : les tests 1 et 4, rejoués sur cette copie, doivent
+   tomber sur leur lecture de dragging, et pas ailleurs. */
+// Node ajoute l'écart (« false !== true ») après le message donné.
+const failsWith = message => err => err instanceof assert.AssertionError && err.message.startsWith(message);
+
+test('témoin : dragging figé à la création est signalé par les tests 1 et 4', async () => {
+    const frozen = await brokenDrag(/return \{ get dragging\(\) \{ return dragging; \} \};/, 'return { dragging };');
+    assert.throws(() => primaryDrag(frozen), failsWith(DRAGGING_AFTER_DOWN));
+    assert.throws(() => nonPrimaryIgnored(frozen), failsWith(DRAGGING_AFTER_CANCEL));
 });
