@@ -4,8 +4,6 @@
    Chaque page ajoute ensuite son propre fichier.
    ═══════════════════════════════════════════════════════ */
 
-@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap');
-
 :root {
     --bg:      #14171c;
     --surface: #1c2027;
