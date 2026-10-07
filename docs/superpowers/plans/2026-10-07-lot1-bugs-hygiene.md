@@ -307,10 +307,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSiteServer, parseRedirects, matchRule, stripScripts } from '../tools/serve.mjs';
 
-let dir, server, base;
+let outer, dir, server, base;
 
 before(async () => {
-    dir = mkdtempSync(join(tmpdir(), 'site-'));
+    // Le site est un sous-dossier : un fichier existe juste au-dessus, hors
+    // du site, pour que le test de remontée échoue vraiment sans la garde.
+    outer = mkdtempSync(join(tmpdir(), 'site-'));
+    dir = join(outer, 'site');
+    mkdirSync(dir);
+    writeFileSync(join(outer, 'hors-site.txt'), 'dehors');
     writeFileSync(join(dir, 'index.html'), '<h1>accueil</h1><script>boom()</script>');
     writeFileSync(join(dir, 'page.html'), '<h1>page</h1>');
     writeFileSync(join(dir, '404.html'), '<h1>introuvable</h1>');
@@ -329,7 +334,7 @@ before(async () => {
 after(() => {
     server.closeAllConnections();
     server.close();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(outer, { recursive: true, force: true });
 });
 
 test('règles de _redirects lues avec leur code et leur forçage', () => {
@@ -379,7 +384,9 @@ test('aucun cache', async () => {
 });
 
 test('remontée hors du site refusée', async () => {
-    assert.equal((await fetch(`${base}/..%2f..%2f..%2fWindows%2fwin.ini`)).status, 404);
+    const r = await fetch(`${base}/..%2fhors-site.txt`);
+    assert.equal(r.status, 404);
+    assert.doesNotMatch(await r.text(), /dehors/);
 });
 
 test('--lent retarde les fichiers du préfixe donné', async () => {
@@ -530,7 +537,7 @@ Expected : PASS, 13 tests.
 
 - [ ] **Step 11 : casser exprès**
 
-Dans `serve.mjs`, remplacer `rule.force || !file` par `!file` : « règle forcée : un fichier existant de docs/ répond 404 » doit tomber. Rétablir, tout vert.
+Dans `serve.mjs`, remplacer `rule.force || !file` par `!file` : « règle forcée : un fichier existant de docs/ répond 404 » doit tomber. Rétablir. Puis commenter `if (!full.startsWith(base)) return null;` : « remontée hors du site refusée » doit tomber (200, « dehors »). Rétablir, tout vert.
 
 - [ ] **Step 12 : test de non-régression des liens**
 
