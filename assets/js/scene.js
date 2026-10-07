@@ -8,6 +8,7 @@
    ═══════════════════════════════════════════════════════ */
 
 import * as THREE from '../vendor/three.module.js';
+import { attachDrag } from './drag.js';
 
 const MAX_NODES = 8;
 const WHITE = new THREE.Color('#ffffff');
@@ -22,6 +23,7 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
  * @param {boolean}           o.labels    étiquettes HTML cliquables sur les nœuds
  * @param {HTMLElement}       o.labelBox  conteneur des étiquettes
  * @param {boolean}           o.dive      la caméra plonge à mesure qu'on scrolle
+ * @param {boolean}           o.drag      glisser horizontalement fait tourner la scène (accueil)
  * @param {object}            o.hud       { left, right } éléments du relevé technique
  * @param {number}            o.camY      hauteur de caméra
  * @param {number}            o.radius    distance de caméra
@@ -174,15 +176,12 @@ export function initScene(o) {
     // ─── Caméra ───────────────────────────────────────────
     const camY = o.camY ?? 112;
     const radius = o.radius ?? 400;
-    let angle = 0, drag = 0, dragging = false, lastX = 0, dive = 0;
+    let angle = 0, drag = 0, dive = 0;
 
-    o.host.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; });
-    addEventListener('pointerup', () => dragging = false);
-    addEventListener('pointermove', e => {
-        if (!dragging) return;
-        drag += (e.clientX - lastX) * .006;
-        lastX = e.clientX;
-    });
+    // Glisser pour tourner : accueil seulement. Sur Projets et Contact,
+    // l'hôte englobe le haut de page (formulaire compris) : la scène y
+    // reste décorative et ne capte aucun geste.
+    if (o.drag) attachDrag(o.host, window, dx => { drag += dx * .006; });
 
     function resize() {
         const box = o.canvas.getBoundingClientRect();
@@ -217,7 +216,7 @@ export function initScene(o) {
         frames++; acc += dt;
         if (acc > 400) { fps = Math.round(1000 / (acc / frames)); acc = 0; frames = 0; }
 
-        if (o.dive) {
+        if (o.dive && !reduceMotion) {
             const r = o.host.getBoundingClientRect();
             const p = Math.min(Math.max(-r.top / Math.max(r.height, 1), 0), 1);
             dive += (p - dive) * .08;

@@ -21,6 +21,9 @@
     width: 100%;
     height: clamp(300px, 36vw, 460px);
     overflow: hidden;
+    /* Le navigateur garde le défilement vertical et le zoom ; le
+       glisser horizontal reste à la scène */
+    touch-action: pan-y pinch-zoom;
 }
 
 #scene {
