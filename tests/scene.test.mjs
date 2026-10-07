@@ -174,6 +174,10 @@ function listened(log) {
     return target;
 }
 
+// Three.js complet, ou minifié de la même révision (tâche 13) : mêmes
+// exports, même doublure. Tout autre import fait planter la scène.
+const THREE_SPECS = ['../vendor/three.module.js', '../vendor/three.module.min.js'];
+
 // Pose de repos fixée (camY, radius) et un nœud, tels qu'une page les passe.
 const POSE = { camY: 100, radius: 300 };
 const NODE = { name: 'ESSAI', stack: 'test', url: 'mesprojets.html', color: '#35d6e8', x: 60, z: -40, h: 30, m: 20 };
@@ -181,13 +185,14 @@ const NODE = { name: 'ESSAI', stack: 'test', url: 'mesprojets.html', color: '#35
 function runScene(options, { src = SCENE, reduce = false, hostTop = 0 } = {}) {
     const { made, THREE } = fakeThree();
     const listeners = { host: [], canvas: [], window: [], document: [] };
-    const host = Object.assign(listened(listeners.host), { getBoundingClientRect: () => ({ top: hostTop, width: 1000, height: 600 }) });
+    let top = hostTop;   // haut de l'hôte dans la fenêtre, déplacé par scrollTo
+    const host = Object.assign(listened(listeners.host), { getBoundingClientRect: () => ({ top, width: 1000, height: 600 }) });
     const canvas = Object.assign(listened(listeners.canvas), { style: {}, getBoundingClientRect: () => ({ width: 1000, height: 600 }) });
     const win = listened(listeners.window);
     const document = Object.assign(listened(listeners.document), { hidden: false, createElement: () => anything() });
     // Une requête inconnue fait échouer : pas de réponse inventée.
     const media = { '(prefers-reduced-motion: reduce)': reduce, '(prefers-reduced-motion: no-preference)': !reduce, '(max-width: 820px)': false };
-    const modules = { '../vendor/three.module.js': THREE, './drag.js': { attachDrag } };
+    const modules = { ...Object.fromEntries(THREE_SPECS.map(spec => [spec, THREE])), './drag.js': { attachDrag } };
     let now = 0, queued = [];
     const initScene = runInNewContext(asScript(src), {
         __import: spec => { if (!(spec in modules)) throw new Error(`import inattendu : ${spec}`); return modules[spec]; },
@@ -203,6 +208,7 @@ function runScene(options, { src = SCENE, reduce = false, hostTop = 0 } = {}) {
     return {
         host, win, listeners,
         step() { now += 16; const due = queued; queued = []; due.forEach(cb => cb(now)); },
+        scrollTo(hostTopNow) { top = hostTopNow; },
         camera: () => ({ ...made.cameras[0].position }),
         heights: () => made.meshes.map(m => m.position.y)
     };
@@ -322,21 +328,33 @@ for (const [name, from, to] of WIRING_DEFECTS) {
 }
 
 /* ─── Mouvement réduit : rien ne bouge de lui-même ─────────
-   Hôte défilé de moitié (la plongée a de quoi agir), quatre images. En
-   mouvement réduit, rien ne change d'une image à l'autre : ni l'angle de
+   La page défile pendant que la scène tourne : deux scènes, l'une partie
+   de l'hôte défilé de moitié, l'autre du haut de page, puis chacune
+   défile vers deux autres positions (haut, moitié, hôte défilé en
+   entier), deux images à chaque position. En mouvement réduit, aucune
+   image d'aucune des deux scènes ne diffère de la première : ni l'angle de
    la caméra (rotation), ni sa hauteur (plongée), ni celle du nœud
-   (respiration). Un décalage fixe n'est pas un mouvement : la respiration
-   calculée sans garde, horloge arrêtée, pose le nœud un peu plus haut et
-   l'y laisse. Sans mouvement réduit, les trois mouvements se voient : la
-   doublure n'est pas aveugle, et une préférence lue à l'envers est
-   signalée. */
+   (respiration). Une caméra qui saute à la position de défilement sans
+   transition, ou qui en dépend dès le chargement, est donc vue : regarder
+   seulement d'une image à l'autre, hôte immobile, la laissait passer. Un
+   décalage fixe n'est pas un mouvement : la respiration calculée sans
+   garde, horloge arrêtée, pose le nœud un peu plus haut dans les deux
+   scènes et l'y laisse. Sans mouvement réduit, les trois mouvements se
+   voient : la doublure n'est pas aveugle, et une préférence lue à
+   l'envers est signalée. */
+const SCROLL_RUNS = [[-300, 0, -600], [0, -600, -300]];
 function motion(reduce, src = SCENE) {
-    const scene = runScene({ dive: true }, { src, reduce, hostTop: -300 });
     const frames = [];
-    for (let i = 0; i < 4; i++) {
-        scene.step();
-        const cam = scene.camera();
-        frames.push({ rotation: round(angleOf(cam)), plongée: round(cam.y), respiration: scene.heights().map(round).join() });
+    for (const tops of SCROLL_RUNS) {
+        const scene = runScene({ dive: true }, { src, reduce, hostTop: tops[0] });
+        for (const top of tops) {
+            scene.scrollTo(top);
+            for (let i = 0; i < 2; i++) {
+                scene.step();
+                const cam = scene.camera();
+                frames.push({ rotation: round(angleOf(cam)), plongée: round(cam.y), respiration: scene.heights().map(round).join() });
+            }
+        }
     }
     const moves = key => frames.some(f => f[key] !== frames[0][key]);
     return { rotation: moves('rotation'), plongée: moves('plongée'), respiration: moves('respiration') };
@@ -372,13 +390,45 @@ const MOTION_DEFECTS = [
     ['horloge en lecture inversée', 'if (!reduceMotion) clock', 'if (reduceMotion) clock'],
     ['horloge en lecture doublement niée', 'if (!reduceMotion) clock', 'if (!!reduceMotion) clock'],
     ['horloge qui avance sans garde', 'if (!reduceMotion) clock', 'if (true) clock'],
-    ['respiration en lecture inversée', 'if (!reduceMotion) {', 'if (reduceMotion) {']
+    ['respiration en lecture inversée', 'if (!reduceMotion) {', 'if (reduceMotion) {'],
+    // Plongée qui suit le défilement sans transition : constante d'une image à
+    // l'autre tant que l'hôte ne bouge pas, elle ne se voit qu'en défilant.
+    ['plongée sans garde, sautant au défilement en mouvement réduit',
+        /if \(o\.dive && !reduceMotion\) \{([\s\S]*?)dive \+= \(p - dive\) \* \.08;/,
+        'if (o.dive) {$1dive = reduceMotion ? p : dive + (p - dive) * .08;'],
+    ['caméra déplacée selon le défilement après coup, garde intacte', CAMERA_LINE,
+        '$&\n        if (o.dive && reduceMotion) camera.position.y += Math.min(Math.max(-o.host.getBoundingClientRect().top / 600, 0), 1) * 130;'],
+    ['plongée posée une fois au chargement en mouvement réduit', 'let angle = 0, drag = 0, dive = 0;',
+        '$&\n    if (o.dive && reduceMotion) dive = Math.min(Math.max(-o.host.getBoundingClientRect().top / 600, 0), 1);']
 ];
 for (const [name, from, to] of MOTION_DEFECTS) {
     test(`témoin : ${name} est signalé`, () => {
         assert.ok(motionProblems(brokenScene(from, to)).length > 0, 'défaut non signalé');
     });
 }
+
+/* ─── Three.js minifié (tâche 13) ──────────────────────────
+   La tâche 13 fait importer à scene.js three.module.min.js, même révision,
+   mêmes exports : la doublure de THREE répond aux deux chemins, et la
+   scène exécutée doit se comporter pareil avec l'un ou l'autre. Les deux
+   chemins sont écrits en toutes lettres ici : en retirer un de la doublure
+   fait tomber son test. Tout autre import fait toujours planter. */
+const THREE_IMPORT = /(import \* as THREE from ')[^']+(';)/;
+const withThree = spec => SCENE.replace(THREE_IMPORT, `$1${spec}$2`);
+for (const spec of ['../vendor/three.module.js', '../vendor/three.module.min.js']) {
+    test(`Three.js importé de ${spec} : glisser, écoutes et mouvement réduit inchangés`, () => {
+        const src = withThree(spec);
+        assert.ok(src.includes(`import * as THREE from '${spec}';`), 'import de THREE introuvable dans scene.js');
+        assert.deepEqual(outcome(() => dragTurns(src)), TURNED);
+        assert.deepEqual(wiringProblems(src), []);
+        assert.deepEqual(motionProblems(src), []);
+    });
+}
+
+test('témoin : Three.js importé d\'un autre fichier, la scène plante', () => {
+    const src = brokenScene(THREE_IMPORT, '$1../vendor/three.js$2');
+    assert.equal(outcome(() => { runScene({}, { src }); return 'tourne'; }), 'plante : import inattendu : ../vendor/three.js');
+});
 
 /* ─── Bande de galaxie au toucher ──────────────────────────
    Le navigateur combine la touch-action de l'élément touché et celle de
