@@ -6,8 +6,9 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { runInNewContext, Script } from 'node:vm';
+import { register } from 'node:module';
 import { attachDrag } from '../assets/js/drag.js';
-import { PAGES, loadPage, parseHTML, byTag, byId, descendants, text, readText } from './helpers/html.mjs';
+import { PAGES, ROOT, loadPage, parseHTML, byTag, byId, descendants, text, readText, fileExists } from './helpers/html.mjs';
 import { loadCSS, rulesFor, pageRules } from './helpers/css.mjs';
 import { cascaded } from './helpers/cascade.mjs';
 
@@ -174,16 +175,16 @@ function listened(log) {
     return target;
 }
 
-// Three.js complet, ou minifié de la même révision (tâche 13) : mêmes
-// exports, même doublure. Tout autre import fait planter la scène.
-const THREE_SPECS = ['../vendor/three.module.js', '../vendor/three.module.min.js'];
+// Three.js minifié (tâche 13) : la doublure répond à ce seul chemin. Tout
+// autre import, l'ancien three.module.js compris, fait planter la scène.
+const THREE_SPEC = '../vendor/three.module.min.js';
 
 // Pose de repos fixée (camY, radius) et un nœud, tels qu'une page les passe.
 const POSE = { camY: 100, radius: 300 };
 const NODE = { name: 'ESSAI', stack: 'test', url: 'mesprojets.html', color: '#35d6e8', x: 60, z: -40, h: 30, m: 20 };
 
-function runScene(options, { src = SCENE, reduce = false, hostTop = 0 } = {}) {
-    const { made, THREE } = fakeThree();
+function runScene(options, { src = SCENE, reduce = false, hostTop = 0, three = fakeThree } = {}) {
+    const { made, THREE } = three();
     const listeners = { host: [], canvas: [], window: [], document: [] };
     let top = hostTop;   // haut de l'hôte dans la fenêtre, déplacé par scrollTo
     const host = Object.assign(listened(listeners.host), { getBoundingClientRect: () => ({ top, width: 1000, height: 600 }) });
@@ -192,10 +193,11 @@ function runScene(options, { src = SCENE, reduce = false, hostTop = 0 } = {}) {
     const document = Object.assign(listened(listeners.document), { hidden: false, createElement: () => anything() });
     // Une requête inconnue fait échouer : pas de réponse inventée.
     const media = { '(prefers-reduced-motion: reduce)': reduce, '(prefers-reduced-motion: no-preference)': !reduce, '(max-width: 820px)': false };
-    const modules = { ...Object.fromEntries(THREE_SPECS.map(spec => [spec, THREE])), './drag.js': { attachDrag } };
+    const modules = { [THREE_SPEC]: THREE, './drag.js': { attachDrag } };
     let now = 0, queued = [];
+    const imports = [];
     const initScene = runInNewContext(asScript(src), {
-        __import: spec => { if (!(spec in modules)) throw new Error(`import inattendu : ${spec}`); return modules[spec]; },
+        __import: spec => { if (!(spec in modules)) throw new Error(`import inattendu : ${spec}`); imports.push(spec); return modules[spec]; },
         matchMedia: q => { if (!(q in media)) throw new Error(`matchMedia : requête inattendue ${q}`); return { matches: media[q] }; },
         document, window: win,
         addEventListener: (...args) => win.addEventListener(...args),
@@ -206,7 +208,7 @@ function runScene(options, { src = SCENE, reduce = false, hostTop = 0 } = {}) {
     }, { filename: 'assets/js/scene.js' });
     initScene({ canvas, host, nodes: [NODE], ...POSE, ...options });
     return {
-        host, win, listeners,
+        host, win, listeners, imports,
         step() { now += 16; const due = queued; queued = []; due.forEach(cb => cb(now)); },
         scrollTo(hostTopNow) { top = hostTopNow; },
         camera: () => ({ ...made.cameras[0].position }),
@@ -235,8 +237,8 @@ function brokenScene(from, to) {
    brief étape 6) à chacune des trois images suivantes : les écarts
    s'additionnent, l'angle reste acquis, et c'est la caméra qui tourne. */
 const TURNED = Array(3).fill(round(100 * .006));
-function dragTurns(src = SCENE) {
-    const still = runScene({ drag: true }, { src }), turned = runScene({ drag: true }, { src });
+function dragTurns(src = SCENE, three = fakeThree) {
+    const still = runScene({ drag: true }, { src, three }), turned = runScene({ drag: true }, { src, three });
     still.step(); turned.step();
     pointer(turned.host, 'pointerdown', 100);
     pointer(turned.win, 'pointermove', 160);
@@ -407,28 +409,23 @@ for (const [name, from, to] of MOTION_DEFECTS) {
     });
 }
 
-/* ─── Three.js minifié (tâche 13) ──────────────────────────
-   La tâche 13 fait importer à scene.js three.module.min.js, même révision,
-   mêmes exports : la doublure de THREE répond aux deux chemins, et la
-   scène exécutée doit se comporter pareil avec l'un ou l'autre. Les deux
-   chemins sont écrits en toutes lettres ici : en retirer un de la doublure
-   fait tomber son test. Tout autre import fait toujours planter. */
+/* ─── Three.js minifié (tâche 13) : ce que scene.js importe ──
+   scene.js exécutée demande three.module.min.js et drag.js, rien
+   d'autre : la doublure ne répond qu'à ces deux chemins. L'ancien
+   three.module.js, supprimé, fait planter la scène comme tout autre
+   fichier. */
 const THREE_IMPORT = /(import \* as THREE from ')[^']+(';)/;
-const withThree = spec => SCENE.replace(THREE_IMPORT, `$1${spec}$2`);
-for (const spec of ['../vendor/three.module.js', '../vendor/three.module.min.js']) {
-    test(`Three.js importé de ${spec} : glisser, écoutes et mouvement réduit inchangés`, () => {
-        const src = withThree(spec);
-        assert.ok(src.includes(`import * as THREE from '${spec}';`), 'import de THREE introuvable dans scene.js');
-        assert.deepEqual(outcome(() => dragTurns(src)), TURNED);
-        assert.deepEqual(wiringProblems(src), []);
-        assert.deepEqual(motionProblems(src), []);
+
+test('scene.js exécutée importe Three.js de three.module.min.js, puis drag.js, rien d\'autre', () => {
+    assert.deepEqual(outcome(() => runScene({}).imports), [THREE_SPEC, './drag.js']);
+});
+
+for (const spec of ['../vendor/three.module.js', '../vendor/three.js']) {
+    test(`témoin : Three.js importé de ${spec}, la scène plante`, () => {
+        const src = brokenScene(THREE_IMPORT, `$1${spec}$2`);
+        assert.equal(outcome(() => runScene({}, { src }).imports), `plante : import inattendu : ${spec}`);
     });
 }
-
-test('témoin : Three.js importé d\'un autre fichier, la scène plante', () => {
-    const src = brokenScene(THREE_IMPORT, '$1../vendor/three.js$2');
-    assert.equal(outcome(() => { runScene({}, { src }); return 'tourne'; }), 'plante : import inattendu : ../vendor/three.js');
-});
 
 /* ─── Bande de galaxie au toucher ──────────────────────────
    Le navigateur combine la touch-action de l'élément touché et celle de
@@ -640,16 +637,141 @@ for (const [name, sheet, change] of TOUCH_SAME) {
     });
 }
 
-test('scene.js charge Three.js minifié, r169, autonome', () => {
-    const scene = readText('assets/js/scene.js');
-    assert.match(scene, /from '\.\.\/vendor\/three\.module\.min\.js';/);
-    assert.doesNotMatch(scene, /three\.module\.js'/);
-    const lib = readText('assets/vendor/three.module.min.js');
-    assert.match(lib, /@license[\s\S]{0,80}Three\.js Authors/);
-    // Minifié : REVISION est une constante renommée, exportée sous son nom
-    const id = lib.match(/[,{]\s*([\w$]+) as REVISION[,}]/)?.[1];
-    assert.ok(id, 'REVISION doit être exporté');
-    const value = lib.match(new RegExp(`(?:^|[,{\\s;])${id.replace(/\$/g, '\\$')}="(\\d+)"`))?.[1];
-    assert.equal(value, '169');
-    assert.doesNotMatch(lib, /\bfrom\s*["']\.\//, 'le fichier ne doit rien importer');
+/* ─── Three.js minifié (tâche 13, spec 3.8) : l'ancien fichier ──
+   three.module.js (1,3 Mo) est supprimé et plus aucun fichier du site
+   ne le cite : import statique ou dynamique, guillemets simples ou
+   doubles, modulepreload, en-tête Netlify. Fichiers du site : les pages,
+   ce que Netlify lit à la racine, et tout .html, .css, .js ou .mjs sous
+   assets/. proto/ n'en fait pas partie : ses maquettes prennent Three.js
+   sur unpkg, jamais dans assets/vendor. */
+const LIB = 'assets/vendor/three.module.min.js', FULL = 'assets/vendor/three.module.js';
+const CITES_FULL = /three\.module\.js/;   // three.module.min.js n'y répond pas
+const siteTexts = () => [
+    ...[...PAGES, '404.html', '_headers', '_redirects', 'netlify.toml'].filter(f => fileExists(f)).map(f => [f, readText(f)]),
+    ...readdirSync(new URL('assets/', ROOT), { recursive: true }).map(f => `assets/${f.replaceAll('\\', '/')}`)
+        .filter(f => /\.(html|css|m?js)$/.test(f)).map(f => [f, readText(f)])
+];
+function fullBuildProblems(texts = siteTexts(), exists = fileExists) {
+    return [
+        ...(exists(FULL) ? [`${FULL} existe encore`] : []),
+        ...texts.filter(([, src]) => CITES_FULL.test(src)).map(([file]) => `${file} cite three.module.js`)
+    ];
+}
+
+test('Three.js : l\'ancien three.module.js est supprimé, aucun fichier du site ne le cite', () => {
+    assert.deepEqual(fullBuildProblems(), []);
+});
+
+test('témoin : three.module.js remis dans assets/vendor, signalé', () => {
+    assert.deepEqual(fullBuildProblems(siteTexts(), f => f === FULL || fileExists(f)), [`${FULL} existe encore`]);
+});
+
+// Chaque façon de citer l'ancien fichier, posée dans un fichier du site.
+const FULL_DEFECTS = [
+    ['import() dynamique entre guillemets doubles dans scene.js', 'assets/js/scene.js',
+        s => s.replace('const MAX_NODES = 8;', '$&\nconst full = () => import("../vendor/three.module.js");')],
+    ['import de REVISION en plus dans scene.js', 'assets/js/scene.js',
+        s => s.replace('import { attachDrag }', "import { REVISION } from '../vendor/three.module.js';\n$&")],
+    ['modulepreload dans index.html', 'index.html',
+        s => s.replace('</head>', '<link rel="modulepreload" href="assets/vendor/three.module.js">\n$&')]
+];
+for (const [name, file, change] of FULL_DEFECTS) {
+    test(`témoin : ${name}, signalé`, () => {
+        const texts = siteTexts().map(([f, src]) => [f, f === file ? change(src) : src]);
+        assert.notEqual(texts.find(([f]) => f === file)[1], readText(file), 'le défaut doit modifier le fichier');
+        assert.deepEqual(fullBuildProblems(texts, f => f !== FULL && fileExists(f)), [`${file} cite three.module.js`]);
+    });
+}
+
+/* ─── Three.js minifié (tâche 13, spec 3.8) : la bibliothèque ──
+   three.module.min.js est chargé pour de vrai, comme module ES, par le
+   chargeur de Node ; un crochet refuse tout import qu'il ferait. On
+   exige l'en-tête de licence MIT (texte exact de l'officiel), aucun
+   import, REVISION "169", et la scène qui tourne dessus : glisser de
+   100 px la fait tourner de 0,6 rad, comme avec la doublure. Seul le
+   moteur de rendu reste une doublure : Node n'a pas WebGL. */
+const LICENSE = '/**\n * @license\n * Copyright 2010-2024 Three.js Authors\n * SPDX-License-Identifier: MIT\n */\n';
+
+// Crochet du chargeur de Node (module.register, présent dans tout Node 22) :
+// un fichier nommé three.module.min.js est lu comme module ES, et tout
+// import qu'il ferait est refusé : statique ou dynamique, relatif, parent,
+// nu, node:, URL absolue. Il vaut pour ce seul processus : node --test
+// lance chaque fichier de test à part.
+const ALONE_HOOKS = `
+const lib = url => typeof url === 'string' && url.endsWith('/three.module.min.js');
+export async function resolve(specifier, context, next) {
+    if (lib(context.parentURL)) throw new Error('import refusé : ' + specifier);
+    const found = await next(specifier, context);
+    return lib(found.url) ? { ...found, format: 'module' } : found;
+}`;
+register(`data:text/javascript,${encodeURIComponent(ALONE_HOOKS)}`);
+
+// La vraie bibliothèque, sauf WebGLRenderer ; caméras et sphères notées comme par fakeThree.
+const realThree = lib => () => {
+    if (typeof lib.WebGLRenderer !== 'function') throw new Error('WebGLRenderer absent de la bibliothèque');
+    const made = { cameras: [], meshes: [] };
+    const THREE = {
+        ...lib,
+        WebGLRenderer: class { info = { render: { triangles: 0, calls: 0 } }; setClearAlpha() {} setPixelRatio() {} setSize() {} render() {} },
+        PerspectiveCamera: class extends lib.PerspectiveCamera { constructor(...a) { super(...a); made.cameras.push(this); } },
+        Mesh: class extends lib.Mesh { constructor(...a) { super(...a); made.meshes.push(this); } }
+    };
+    return { made, THREE };
+};
+
+async function libProblems(url = new URL(LIB, ROOT).href) {
+    const out = [];
+    if (!readFileSync(new URL(url), 'utf8').replace(/\r\n/g, '\n').startsWith(LICENSE)) out.push('en-tête de licence MIT absent');
+    let lib;
+    try { lib = await import(url); } catch (e) { return [...out, `ne se charge pas seule : ${e.message}`]; }
+    if (lib.REVISION !== '169') out.push(`REVISION = ${lib.REVISION}, attendu 169`);
+    const turns = outcome(() => dragTurns(SCENE, realThree(lib)));
+    if (!isDeepStrictEqual(turns, TURNED)) out.push(`scène sur cette bibliothèque : ${JSON.stringify(turns)}`);
+    return out;
+}
+
+// La bibliothèque modifiée, posée seule dans un dossier temporaire.
+async function libProblemsOf(text) {
+    const dir = mkdtempSync(join(tmpdir(), 'three-'));
+    try {
+        writeFileSync(join(dir, 'three.module.min.js'), text);
+        return await libProblems(pathToFileURL(join(dir, 'three.module.min.js')).href);
+    } finally {
+        rmSync(dir, { recursive: true });
+    }
+}
+
+test('three.module.min.js chargé pour de vrai : licence MIT, aucun import, REVISION "169", la scène tourne dessus', async () => {
+    assert.deepEqual(await libProblems(), []);
+});
+
+const libText = () => readText(LIB).replace(/\r\n/g, '\n');
+const afterLicense = code => s => s.replace(LICENSE, LICENSE + code);
+const DRAG_URL = new URL('assets/js/drag.js', ROOT).href;
+const LIB_DEFECTS = [
+    ['en-tête de licence retiré', s => s.replace(LICENSE, ''), 'en-tête de licence MIT absent'],
+    ['révision 170', s => s.replace('="169"', '="170"'), 'REVISION = 170'],
+    ['REVISION plus exporté', s => s.replace(/,[\w$]+ as REVISION,/, ','), 'REVISION = undefined'],
+    ['import d\'un fichier voisin, sans nom', afterLicense('import"./x.js";'), 'import refusé : ./x.js'],
+    ['import d\'un fichier parent', afterLicense('import"../x.js";'), 'import refusé : ../x.js'],
+    ['import d\'un paquet par son nom', afterLicense('import"three";'), 'import refusé : three'],
+    ['import d\'un module de Node', afterLicense('import"node:fs";'), 'import refusé : node:fs'],
+    ['import d\'un fichier qui existe, par URL absolue', afterLicense(`import"${DRAG_URL}";`), `import refusé : ${DRAG_URL}`],
+    ['import() dynamique au chargement', afterLicense('await import("./x.js");'), 'import refusé : ./x.js'],
+    ['remplacée par un bouchon : licence et REVISION seuls', () => `${LICENSE}const t="169";export{t as REVISION};\n`, 'scène sur cette bibliothèque'],
+    ['tronquée de moitié, export final gardé', s => { const i = s.lastIndexOf('export{'); return `${s.slice(0, i >> 1)};${s.slice(i)}`; }, 'ne se charge pas seule']
+];
+for (const [name, defect, expected] of LIB_DEFECTS) {
+    test(`témoin : bibliothèque ${name}, signalé`, async () => {
+        const base = libText(), text = defect(base);
+        assert.notEqual(text, base, 'le défaut doit modifier la bibliothèque');
+        const found = await libProblemsOf(text);
+        assert.ok(found.some(p => p.includes(expected)), `attendu « ${expected} », signalé : ${JSON.stringify(found)}`);
+    });
+}
+
+test('contre-témoin : la même bibliothèque en fins de ligne CRLF (core.autocrlf), rien de signalé', async () => {
+    const base = libText(), text = base.replace(/\n/g, '\r\n');
+    assert.notEqual(text, base, 'la retouche doit modifier la bibliothèque');
+    assert.deepEqual(await libProblemsOf(text), []);
 });
