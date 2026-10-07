@@ -13,11 +13,20 @@ const PRIVATE = ['/docs/*', '/proto/*', '/tests/*', '/tools/*', '/README.md', '/
 const PROTOS = readdirSync(new URL('proto/', ROOT)).filter(f => f.endsWith('.html')).map(f => `proto/${f}`);
 const WITH_CV = ['index.html', 'contact.html'];
 
-// Remplace l'unique occurrence de `from` dans le texte d'un fichier (témoins).
-function swap(rel, from, to) {
-    const src = readText(rel);
-    assert.equal(src.split(from).length, 2, `${rel} : motif du témoin absent ou répété`);
-    return src.replace(from, to);
+// Fins de ligne d'un checkout : LF, ou CRLF comme les écrit Git sous Windows
+// avec core.autocrlf=true (pas de .gitattributes). Chaque témoin tourne sur
+// les deux, quel que soit le checkout de la machine.
+const EOL = { LF: s => s.replace(/\r\n/g, '\n'), CRLF: s => s.replace(/\r?\n/g, '\r\n') };
+
+// Remplace l'unique occurrence de `from` dans le texte d'un fichier (témoins),
+// fichier relu avec les fins de ligne `eol`. Dans un fichier en CRLF, motif et
+// remplacement écrits en LF passent en CRLF : le témoin pose son défaut avec
+// les fins de ligne du fichier. Un CRLF voulu dans `to` reste tel quel.
+function swap(rel, from, to, eol) {
+    const src = EOL[eol](readText(rel));
+    const native = src.includes('\r\n') ? EOL.CRLF : s => s;
+    assert.equal(src.split(native(from)).length, 2, `${rel} : motif du témoin absent ou répété`);
+    return src.replace(native(from), () => native(to));
 }
 
 /* ─── CV ───────────────────────────────────────────────── */
@@ -57,8 +66,8 @@ for (const [name, page, from, to, expected] of [
         `<a href="./${CV}" class="btn btn-ghost" download="cv.pdf">`,
         [`contact.html : href="./${CV}"`, 'contact.html : download="cv.pdf"']]
 ]) {
-    test(`témoin CV : ${name}, est signalé`, () => {
-        assert.deepEqual(cvProblems({ [page]: swap(page, from, to) }), expected);
+    for (const eol of Object.keys(EOL)) test(`témoin CV : ${name} (${eol}), est signalé`, () => {
+        assert.deepEqual(cvProblems({ [page]: swap(page, from, to, eol) }), expected);
     });
 }
 
@@ -130,8 +139,8 @@ for (const [name, to, expected] of [
     ['clé exclude répétée, vide la seconde fois', `${EXCLUDE_LINE}\nexclude: []`, []],
     ['docs réintroduit par include', `${EXCLUDE_LINE}\ninclude: [docs]`, ['proto', 'tests', 'tools', 'README.md']]
 ]) {
-    test(`témoin _config.yml : ${name}, est signalé`, () => {
-        assert.deepEqual(jekyllExcluded(swap('_config.yml', EXCLUDE_LINE, to)), expected);
+    for (const eol of Object.keys(EOL)) test(`témoin _config.yml : ${name} (${eol}), est signalé`, () => {
+        assert.deepEqual(jekyllExcluded(swap('_config.yml', EXCLUDE_LINE, to, eol)), expected);
     });
 }
 
@@ -140,8 +149,8 @@ for (const [name, to] of [
     ['même liste en items « - », guillemets et CRLF', `exclude:\r\n  - docs\r\n  - 'proto'\r\n  - "tests"\r\n  - tools\r\n  - README.md\r\n`],
     ['exclude vide en commentaire', `${EXCLUDE_LINE}\n# exclude: []`]
 ]) {
-    test(`contre-témoin _config.yml : ${name}, accepté`, () => {
-        assert.deepEqual(jekyllExcluded(swap('_config.yml', EXCLUDE_LINE, to)), EXCLUDED);
+    for (const eol of Object.keys(EOL)) test(`contre-témoin _config.yml : ${name} (${eol}), accepté`, () => {
+        assert.deepEqual(jekyllExcluded(swap('_config.yml', EXCLUDE_LINE, to, eol)), EXCLUDED);
     });
 }
 
@@ -218,8 +227,8 @@ for (const [name, from, to, expected] of [
     ['url() locale dans un attribut style', '<main>', '<main style="background-image: url(\'assets/img/avatar.webp\')">',
         ['assets/img/avatar.webp']]
 ]) {
-    test(`témoin 404 : ${name}, est signalé`, () => {
-        assert.deepEqual(notInline(swap('404.html', from, to)), expected);
+    for (const eol of Object.keys(EOL)) test(`témoin 404 : ${name} (${eol}), est signalé`, () => {
+        assert.deepEqual(notInline(swap('404.html', from, to, eol)), expected);
     });
 }
 
@@ -300,8 +309,27 @@ for (const [name, from, to, expected] of [
     ['contour de focus en #3a404a (1,72:1)', 'outline: 2px solid #e6e9ee;', 'outline: 2px solid #3a404a;',
         ['a:focus-visible à 375px', 'a:focus-visible à 1440px']]
 ]) {
-    test(`témoin 404 : ${name}, est signalé`, () => {
-        assert.deepEqual(tooLow(swap('404.html', from, to)), expected);
+    for (const eol of Object.keys(EOL)) test(`témoin 404 : ${name} (${eol}), est signalé`, () => {
+        assert.deepEqual(tooLow(swap('404.html', from, to, eol)), expected);
+    });
+}
+
+/* ─── Témoins et fins de ligne ─────────────────────────── */
+
+// Contre-témoin : chaque variante tourne sur ses propres fins de ligne, quel
+// que soit le checkout (qui peut mêler les deux : un fichier réécrit par un
+// outil reste en LF, les autres suivent core.autocrlf). Les trois fichiers
+// couvrent les deux cas sur un tel checkout. Un motif sur deux lignes, remis
+// à l'identique, est trouvé dans
+// les deux variantes ; la variante LF n'a aucun CR et garde les lignes du
+// fichier, la variante CRLF est la même en CRLF partout.
+for (const [rel, from] of [['404.html', '<main>\n'], ['_config.yml', `${EXCLUDE_LINE}\n`],
+    ['proto/accueil.html', '<!DOCTYPE html>\n']]) {
+    test(`contre-témoin fins de ligne : ${rel} relu en LF puis en CRLF`, () => {
+        const lf = swap(rel, from, from, 'LF'), crlf = swap(rel, from, from, 'CRLF');
+        assert.equal(lf.includes('\r'), false, 'CR dans la variante LF');
+        assert.deepEqual(lf.split('\n'), readText(rel).split(/\r?\n/));
+        assert.equal(crlf, lf.replaceAll('\n', '\r\n'), 'variante CRLF');
     });
 }
 
