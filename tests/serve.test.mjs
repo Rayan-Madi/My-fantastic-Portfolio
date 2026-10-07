@@ -95,6 +95,18 @@ test('remontée hors du site refusée', async () => {
     assert.doesNotMatch(await r.text(), /dehors/);
 });
 
+test('« . » et « .. » laissés à la garde de remontée : un chemin qui reste dans le site est servi', async () => {
+    // Contrôle positif : si la garde des fichiers cachés refusait aussi « . »
+    // et « .. », le test de remontée ci-dessus resterait vert sans plus rien
+    // prouver sur startsWith(base). Hors de docs/, dont la règle forcée
+    // répondrait 404 de toute façon.
+    for (const chemin of ['/sous/..%2fpage.html', '/.%2fpage.html', '/sous/.%2f..%2fpage.html']) {
+        const r = await fetch(`${base}${chemin}`);
+        assert.equal(r.status, 200, chemin);
+        assert.match(await r.text(), /<h1>page<\/h1>/, chemin);
+    }
+});
+
 test('fichiers cachés (segment commençant par un point) refusés comme un fichier absent', async () => {
     for (const chemin of ['/.secret/x.txt', '/%2esecret/x.txt', '/docs/..%2f.secret/x.txt', '/%5C.secret%5Cx.txt']) {
         const r = await fetch(`${base}${chemin}`);
