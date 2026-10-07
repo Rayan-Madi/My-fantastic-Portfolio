@@ -85,7 +85,8 @@ test('HTML : imbrication, éléments vides et contenu de script', () => {
     const doc = parseHTML(`<div class="a"><img src="x.png"><p class="b">un <em>deux</em></p>
         <script>const s = '<div class="faux">';</script></div><p class="c">trois</p>`);
     const [a] = byClass(doc, 'a');
-    assert.equal(byClass(a, 'b').length, 1, 'le <p> suit le <img> dans .a');
+    assert.equal(byClass(doc, 'b')[0].parent, a, 'le <p> est un enfant direct de .a, pas du <img>');
+    assert.equal(byTag(doc, 'img')[0].children.length, 0, '<img> est un élément vide');
     assert.equal(byClass(a, 'c').length, 0, '.c est hors de .a');
     assert.equal(byClass(doc, 'faux').length, 0, 'le contenu de <script> n\'est pas du HTML');
     assert.equal(norm(text(byClass(doc, 'b')[0])), 'un deux');
@@ -288,11 +289,11 @@ export function rulesFor(rules, selector, { media } = {}) {
 - [ ] **Step 5 : lancer, constater le vert**
 
 Run : `node --test "tests/**/*.test.mjs"`
-Expected : PASS, 5 tests.
+Expected : PASS, 4 tests.
 
 - [ ] **Step 6 : casser exprès pour vérifier les témoins**
 
-Dans `html.mjs`, retirer `'img'` de `VOID` : le premier test doit tomber (« le <p> suit le <img> dans .a »). Retirer la branche `RAW` : il doit tomber sur `.faux`. Rétablir, relancer, tout vert.
+Dans `html.mjs`, retirer `'img'` de `VOID` : le premier test doit tomber (« le <p> est un enfant direct de .a, pas du <img> »). Retirer la branche `RAW` : il doit tomber sur `.faux`. Rétablir, relancer, tout vert.
 
 - [ ] **Step 7 : écrire les tests du serveur**
 
@@ -525,7 +526,7 @@ if (isMain) {
 - [ ] **Step 10 : lancer, constater le vert**
 
 Run : `node --test "tests/**/*.test.mjs"`
-Expected : PASS, 14 tests.
+Expected : PASS, 13 tests.
 
 - [ ] **Step 11 : casser exprès**
 
