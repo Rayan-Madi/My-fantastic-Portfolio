@@ -61,12 +61,12 @@ function navProblems(doc, rules, width, { js, open = false }) {
     const [navbar] = byClass(doc, 'navbar'), [links] = byClass(doc, 'nav-links'), [burger] = byClass(doc, 'hamburger');
     const anchors = byTag(links, 'a');
     if (anchors.length !== 3) out.push(`${anchors.length} liens au lieu de 3`);
-    // Lien visible : ni lui ni aucun ancêtre n'est retiré, rendu invisible,
+    // Élément visible : ni lui ni aucun ancêtre n'est retiré, rendu invisible,
     // ou replié à une hauteur ou une largeur nulle qui rogne son contenu.
     const zero = v => v !== undefined && /^[+-]?0*\.?0+(?:[a-z]+|%)?$/i.test(v);
-    const visible = () => anchors.forEach((a, i) => {
-        for (let n = a; n && n.tag !== '#root'; n = n.parent) {
-            const who = `lien ${i + 1}, <${n.tag}${n.attrs.class ? '.' + n.attrs.class : ''}>`;
+    const shown = (el, label) => {
+        for (let n = el; n && n.tag !== '#root'; n = n.parent) {
+            const who = `${label}, <${n.tag}${n.attrs.class ? '.' + n.attrs.class : ''}>`;
             check(n, 'display', v => v !== 'none', who);
             check(n, 'visibility', v => v !== 'hidden' && v !== 'collapse', who);
             check(n, 'opacity', v => v === undefined || Number(v) > 0, who);
@@ -79,7 +79,14 @@ function navProblems(doc, rules, width, { js, open = false }) {
                 .filter(p => zero(get(p)));
             if (shut.length) out.push(`${width}px, ${who} : ${shut.map(p => `${p} = ${get(p)}`).join(', ')} et overflow ${x} ${y}`);
         }
-    });
+    };
+    const visible = () => anchors.forEach((a, i) => shown(a, `lien ${i + 1}`));
+    // Avec JS, le hamburger est le seul moyen d'ouvrir le menu : affiché,
+    // et visible comme les liens (lui et ses ancêtres).
+    const burgerShown = () => {
+        check(burger, 'display', v => v !== undefined && v !== 'none', '.hamburger');
+        shown(burger, '.hamburger');
+    };
     anchors.forEach((a, i) => check(a, 'font-size', v => v === '16px', `lien ${i + 1}`));
 
     if (!js) {
@@ -89,10 +96,10 @@ function navProblems(doc, rules, width, { js, open = false }) {
         check(links, 'position', v => v !== 'absolute' && v !== 'fixed', '.nav-links');
         visible();
     } else if (!open) {
-        check(burger, 'display', v => v !== undefined && v !== 'none', '.hamburger');
+        burgerShown();
         check(links, 'display', v => v === 'none', '.nav-links fermé');
     } else {
-        check(burger, 'display', v => v !== undefined && v !== 'none', '.hamburger');
+        burgerShown();
         check(links, 'display', v => v === 'flex', '.nav-links ouvert');
         check(links, 'position', v => v === 'absolute', '.nav-links ouvert');
         check(links, 'top', v => v === '100%', '.nav-links ouvert');   // sous la barre, pas sur le hamburger
@@ -140,6 +147,9 @@ const DEFECTS = [
     ['liens à 12 px sans JS', { js: false }, add('html:not(.js) .nav-links a { font: 500 12px/1 sans-serif; }')],
     ['menu jamais replié avec JS', { js: true }, drop(/(\.js \.nav-links \{[^}]*?)display: none;/, '$1')],
     ['hamburger absent avec JS', { js: true }, drop(/\.js \.hamburger \{[^}]*\}/)],
+    ['hamburger invisible avec JS, menu replié', { js: true }, add('.js .hamburger { visibility: hidden; }')],
+    ['hamburger transparent avec JS, menu ouvert', { js: true, open: true }, add('.js .hamburger { opacity: 0; }')],
+    ['barre transparente avec JS, menu replié (ancêtre du hamburger)', { js: true }, add('.js .navbar { opacity: 0; }')],
     ['liens à 12 px dans le menu ouvert', { js: true, open: true }, add('.js .nav-links a { font-size: 12px; }')],
     ['panneau ouvert en display: block', { js: true, open: true }, add('.js .nav-links.open { display: block; }')],
     ['panneau plus en position absolue', { js: true, open: true }, drop(/position: absolute;\s*top: 100%; left: 0; right: 0;/)],
