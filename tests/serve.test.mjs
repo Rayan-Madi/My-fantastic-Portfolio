@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -28,10 +28,18 @@ before(async () => {
     mkdirSync(join(dir, '.secret'));
     writeFileSync(join(dir, '.secret', 'x.txt'), 'cache');
     writeFileSync(join(dir, '.env'), 'TOKEN=cache');
+    // Dossier caché qui mène à un dossier visible : son vrai nom n'a aucun
+    // point. Une jonction ne demande aucun droit d'administrateur sous
+    // Windows ; ailleurs, c'est un lien symbolique ordinaire.
+    mkdirSync(join(dir, 'public'));
+    writeFileSync(join(dir, 'public', 'x.txt'), 'via-lien');
+    symlinkSync(join(dir, 'public'), join(dir, '.lien'), 'junction');
     mkdirSync(join(dir, 'lent'));
     writeFileSync(join(dir, 'lent', 'x.js'), '1');
+    // /casse : un code invalide (faute de frappe), writeHead lèvera dans send.
     writeFileSync(join(dir, '_redirects'),
-        '# fichiers de travail\n/docs/*  /404.html  404!\n/ancien%20nom.pdf  /nouveau.pdf  301!\n');
+        '# fichiers de travail\n/docs/*  /404.html  404!\n/ancien%20nom.pdf  /nouveau.pdf  301!\n'
+        + '/casse  /page.html  1000!\n');
     server = createSiteServer({ root: dir, slow: { prefix: '/lent/', ms: 300 } });
     await new Promise(r => server.listen(0, '127.0.0.1', r));
     base = `http://127.0.0.1:${server.address().port}`;
@@ -78,6 +86,21 @@ test('redirection 301 d\'un ancien chemin encodé', async () => {
     assert.equal(r.headers.get('location'), '/nouveau.pdf');
 });
 
+test('code invalide dans _redirects : 500, et le serveur répond encore ensuite', async () => {
+    // Témoin : la règle est bien lue avec ce code, qui n'est pas une redirection.
+    assert.deepEqual(parseRedirects('/casse  /page.html  1000!'),
+        [{ from: '/casse', to: '/page.html', status: 1000, force: true }]);
+    // writeHead(1000) lève dans send : sans « return await send », le rejet
+    // échappe au catch, la requête reste sans réponse et le vrai serveur
+    // (node tools/serve.mjs) s'arrête sur ce rejet non géré.
+    const r = await fetch(`${base}/casse`, { signal: AbortSignal.timeout(3000) });
+    assert.equal(r.status, 500);
+    assert.match(await r.text(), /ERR_HTTP_INVALID_STATUS_CODE/);
+    const ensuite = await fetch(`${base}/page`, { signal: AbortSignal.timeout(3000) });
+    assert.equal(ensuite.status, 200);
+    assert.match(await ensuite.text(), /<h1>page<\/h1>/);
+});
+
 test('?nojs sert la page sans aucun script', async () => {
     const html = await (await fetch(`${base}/?nojs`)).text();
     assert.match(html, /accueil/);
@@ -113,6 +136,25 @@ test('fichiers cachés (segment commençant par un point) refusés comme un fich
         assert.equal(r.status, 404, chemin);
         const corps = await r.text();
         assert.doesNotMatch(corps, /cache/, chemin);
+        assert.match(corps, /introuvable/, `${chemin} : la page 404 habituelle`);
+    }
+});
+
+test('dossier caché qui mène à un dossier visible (jonction, lien) : refusé sur le nom de l\'adresse', async () => {
+    // Le vrai nom sur le disque est public/x.txt, sans point : la garde du
+    // vrai nom laisse passer, seule la garde sur les segments de l'adresse
+    // peut refuser ces chemins.
+    // Témoin : le lien mène bien au fichier, et ce fichier est servi sous son vrai nom.
+    assert.equal(readFileSync(join(dir, '.lien', 'x.txt'), 'utf8'), 'via-lien');
+    const visible = await fetch(`${base}/public/x.txt`);
+    assert.equal(visible.status, 200);
+    assert.equal(await visible.text(), 'via-lien');
+    // %5C : l'antislash décodé sépare aussi les segments sous Windows.
+    for (const chemin of ['/.lien/x.txt', '/%2elien/x.txt', '/%5C.lien%5Cx.txt']) {
+        const r = await fetch(`${base}${chemin}`);
+        assert.equal(r.status, 404, chemin);
+        const corps = await r.text();
+        assert.doesNotMatch(corps, /via-lien/, chemin);
         assert.match(corps, /introuvable/, `${chemin} : la page 404 habituelle`);
     }
 });
@@ -155,7 +197,9 @@ test('Accept-Ranges: bytes sur une réponse de fichier, Cache-Control no-store c
     assert.equal(await r.text(), 'pdf');
 });
 
-const partiel = (plage, chemin = '/nouveau.pdf') => fetch(`${base}${chemin}`, { headers: { Range: plage } });
+// Délai : un Content-Length plus grand que le corps envoyé ferait attendre le client sans fin.
+const partiel = (plage, chemin = '/nouveau.pdf') =>
+    fetch(`${base}${chemin}`, { headers: { Range: plage }, signal: AbortSignal.timeout(3000) });
 
 test('Range bytes=0-1 : 206 avec exactement ces octets', async () => {
     const r = await partiel('bytes=0-1');
@@ -180,6 +224,14 @@ test('Range bytes=-1 (suffixe) : le dernier octet', async () => {
     assert.equal(r.status, 206);
     assert.equal(r.headers.get('content-range'), 'bytes 2-2/3');
     assert.equal(await r.text(), 'f');
+});
+
+test('Range bytes=-10 (suffixe plus long que le fichier) : tout le fichier en 206', async () => {
+    const r = await partiel('bytes=-10');
+    assert.equal(r.status, 206);
+    assert.equal(r.headers.get('content-range'), 'bytes 0-2/3');
+    assert.equal(r.headers.get('content-length'), '3');
+    assert.equal(await r.text(), 'pdf');
 });
 
 test('plage insatisfaisable : 416 avec Content-Range bytes */taille', async () => {
