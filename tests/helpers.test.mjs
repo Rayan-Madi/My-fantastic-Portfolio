@@ -128,3 +128,17 @@ test('cascade : spécificité, ordre, !important, style en ligne, @media et racc
     assert.throws(() => cascaded(parseCSS('@media (orientation: portrait) { a { color: red } }'), a, 'color', { width: 400 }), /non géré/);
     assert.throws(() => cascaded(rules, ul, 'display', {}), /largeur/);
 });
+
+test('cascade : raccourci overflow (une valeur pour les deux axes, ou x puis y)', () => {
+    const doc = parseHTML(`<ul class="nav-links"><li><a>x</a></li></ul>`);
+    const [ul] = byClass(doc, 'nav-links'), [li] = byTag(doc, 'li'), [a] = byTag(doc, 'a');
+    const rules = parseCSS(`
+        .nav-links { overflow: hidden; }
+        li { overflow: clip auto; }
+        a { overflow-y: hidden; }
+        a { overflow: visible; }`);
+    const axes = el => ['overflow-x', 'overflow-y'].map(p => cascaded(rules, el, p, { width: 400 }));
+    assert.deepEqual(axes(ul), ['hidden', 'hidden'], 'une seule valeur vaut pour les deux axes');
+    assert.deepEqual(axes(li), ['clip', 'auto'], 'deux valeurs : x puis y');
+    assert.deepEqual(axes(a), ['visible', 'visible'], 'le raccourci posé après remplace la propriété longue');
+});

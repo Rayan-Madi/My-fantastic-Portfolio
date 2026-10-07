@@ -61,13 +61,23 @@ function navProblems(doc, rules, width, { js, open = false }) {
     const [navbar] = byClass(doc, 'navbar'), [links] = byClass(doc, 'nav-links'), [burger] = byClass(doc, 'hamburger');
     const anchors = byTag(links, 'a');
     if (anchors.length !== 3) out.push(`${anchors.length} liens au lieu de 3`);
-    // Lien visible : ni lui ni aucun ancêtre n'est retiré ou rendu invisible.
+    // Lien visible : ni lui ni aucun ancêtre n'est retiré, rendu invisible,
+    // ou replié à une hauteur ou une largeur nulle qui rogne son contenu.
+    const zero = v => v !== undefined && /^[+-]?0*\.?0+(?:[a-z]+|%)?$/i.test(v);
     const visible = () => anchors.forEach((a, i) => {
         for (let n = a; n && n.tag !== '#root'; n = n.parent) {
             const who = `lien ${i + 1}, <${n.tag}${n.attrs.class ? '.' + n.attrs.class : ''}>`;
             check(n, 'display', v => v !== 'none', who);
             check(n, 'visibility', v => v !== 'hidden' && v !== 'collapse', who);
             check(n, 'opacity', v => v === undefined || Number(v) > 0, who);
+            // Un axe rogne s'il n'est pas en visible, ou si l'autre axe n'est
+            // ni visible ni clip (visible devient alors auto).
+            const get = prop => cascaded(rules, n, prop, { width });
+            const x = get('overflow-x') ?? 'visible', y = get('overflow-y') ?? 'visible';
+            const clips = (me, other) => me !== 'visible' || !['visible', 'clip'].includes(other);
+            const shut = [...(clips(y, x) ? ['height', 'max-height'] : []), ...(clips(x, y) ? ['width', 'max-width'] : [])]
+                .filter(p => zero(get(p)));
+            if (shut.length) out.push(`${width}px, ${who} : ${shut.map(p => `${p} = ${get(p)}`).join(', ')} et overflow ${x} ${y}`);
         }
     });
     anchors.forEach((a, i) => check(a, 'font-size', v => v === '16px', `lien ${i + 1}`));
@@ -85,6 +95,7 @@ function navProblems(doc, rules, width, { js, open = false }) {
         check(burger, 'display', v => v !== undefined && v !== 'none', '.hamburger');
         check(links, 'display', v => v === 'flex', '.nav-links ouvert');
         check(links, 'position', v => v === 'absolute', '.nav-links ouvert');
+        check(links, 'top', v => v === '100%', '.nav-links ouvert');   // sous la barre, pas sur le hamburger
         check(links, 'left', v => v === '0', '.nav-links ouvert');
         check(links, 'right', v => v === '0', '.nav-links ouvert');
         check(links, 'justify-self', v => v === 'stretch', '.nav-links ouvert');
@@ -132,6 +143,18 @@ const DEFECTS = [
     ['liens à 12 px dans le menu ouvert', { js: true, open: true }, add('.js .nav-links a { font-size: 12px; }')],
     ['panneau ouvert en display: block', { js: true, open: true }, add('.js .nav-links.open { display: block; }')],
     ['panneau plus en position absolue', { js: true, open: true }, drop(/position: absolute;\s*top: 100%; left: 0; right: 0;/)],
+    ['panneau posé sur la barre (top: 100% devenu top: 0)', { js: true, open: true }, drop(/top: 100%;/, 'top: 0;')],
+    ['panneau remonté par une règle ajoutée', { js: true, open: true }, add('.js .nav-links { top: 0; }')],
+    ['liens repliés sans JS (max-height: 0 et overflow: hidden)', { js: false },
+        add('.nav-links { max-height: 0; overflow: hidden; }')],
+    ['panneau ouvert replié (max-height: 0 et overflow: hidden)', { js: true, open: true },
+        add('.js .nav-links { max-height: 0; overflow: hidden; }')],
+    ['éléments de liste à hauteur nulle (height: 0 et overflow-y: clip)', { js: false },
+        add('.nav-links li { height: 0; overflow-y: clip; }')],
+    ['liste à largeur nulle sans JS (width: 0 et overflow-x: hidden)', { js: false },
+        add('html:not(.js) .nav-links { width: 0; overflow-x: hidden; }')],
+    ['panneau ouvert replié par overflow-x seul (overflow-y visible devient auto)', { js: true, open: true },
+        add('.js .nav-links { max-height: 0; overflow-x: auto; }')],
     ['panneau sans justify-self: stretch', { js: true, open: true }, drop(/justify-self: stretch;/)],
     ['panneau de largeur fixe', { js: true, open: true }, add('.js .nav-links { width: 240px; }')]
 ];

@@ -1,9 +1,10 @@
 // Cascade minimale pour les tests : quelle valeur une propriété reçoit
 // pour un élément de la page, à une largeur d'écran donnée. Sélecteurs
 // simples, spécificité, ordre, !important, style en ligne, @media de
-// largeur et de mouvement réduit, quelques raccourcis. Pas de mise en
-// page, pas d'héritage. Toute syntaxe inconnue lève une erreur « non
-// géré » : un test qui échoue bruyamment plutôt qu'une règle ignorée.
+// largeur et de mouvement réduit, quelques raccourcis (font, flex-flow,
+// place-self, inset, overflow, all). Pas de mise en page, pas
+// d'héritage. Toute syntaxe inconnue lève une erreur « non géré » : un
+// test qui échoue bruyamment plutôt qu'une règle ignorée.
 import { parseCSS } from './css.mjs';
 
 const isEl = n => n && !n.tag.startsWith('#');
@@ -193,6 +194,9 @@ const SHORTHANDS = {
     'flex-wrap': { 'flex-flow': v => tokens(v).find(t => /^(no)?wrap(-reverse)?$/i.test(t)) ?? 'nowrap' },
     'justify-self': { 'place-self': v => tokens(v)[1] ?? tokens(v)[0] },
     'align-self': { 'place-self': v => tokens(v)[0] },
+    // overflow : une valeur pour les deux axes, ou x puis y
+    'overflow-x': { overflow: v => tokens(v)[0] },
+    'overflow-y': { overflow: v => tokens(v)[1] ?? tokens(v)[0] },
     top: { inset: v => four(tokens(v), 0) },
     right: { inset: v => four(tokens(v), 1) },
     bottom: { inset: v => four(tokens(v), 2) },
