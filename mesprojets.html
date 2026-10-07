@@ -195,7 +195,7 @@
     </footer>
 
     <!-- Lightbox vidéo -->
-    <div class="video-lightbox" id="video-lightbox" role="dialog" aria-modal="true" aria-hidden="true">
+    <dialog class="video-lightbox" id="video-lightbox" aria-labelledby="video-lightbox-title">
         <div class="video-lightbox-backdrop" data-close></div>
         <div class="video-lightbox-inner">
             <button type="button" class="video-lightbox-close" data-close aria-label="Fermer la vidéo">
@@ -204,7 +204,7 @@
             <p class="video-lightbox-title" id="video-lightbox-title"></p>
             <video id="video-lightbox-player" controls playsinline preload="none"></video>
         </div>
-    </div>
+    </dialog>
 
     <script src="assets/js/ui.js"></script>
     <script src="assets/js/video-lightbox.js"></script>

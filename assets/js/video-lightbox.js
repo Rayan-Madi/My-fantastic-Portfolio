@@ -1,4 +1,6 @@
-// Lightbox vidéo : ouvre un clip de démo au clic sur un bouton .play-demo
+// Lightbox vidéo : un <dialog> ouvert par showModal(). Le navigateur
+// garde le focus dedans et ferme sur Échap ; tout le nettoyage passe
+// par l'événement close, quelle que soit la cause de fermeture.
 (function () {
     const lightbox = document.getElementById('video-lightbox');
     if (!lightbox) return;
@@ -12,22 +14,18 @@
         titleEl.textContent = title || '';
         if (poster) { player.poster = poster; } else { player.removeAttribute('poster'); }
         player.src = src;
-        lightbox.classList.add('open');
-        lightbox.setAttribute('aria-hidden', 'false');
         document.body.style.overflow = 'hidden';
-        // Lecture différée (le src vient d'être posé)
-        player.play().catch(function () { /* autoplay bloqué : l'utilisateur cliquera play */ });
+        lightbox.showModal();
+        player.play().catch(function () { /* lecture bloquée : le visiteur cliquera play */ });
     }
 
-    function close() {
+    lightbox.addEventListener('close', function () {
         player.pause();
         player.removeAttribute('src');
         player.load(); // libère le buffer
-        lightbox.classList.remove('open');
-        lightbox.setAttribute('aria-hidden', 'true');
         document.body.style.overflow = '';
         if (lastTrigger) lastTrigger.focus();
-    }
+    });
 
     document.querySelectorAll('.play-demo').forEach(function (btn) {
         btn.addEventListener('click', function (e) {
@@ -38,11 +36,6 @@
     });
 
     lightbox.querySelectorAll('[data-close]').forEach(function (el) {
-        el.addEventListener('click', close);
-    });
-
-    document.addEventListener('keydown', function (e) {
-        // Escape est indépendant de la disposition clavier (AZERTY/QWERTY)
-        if (e.code === 'Escape' && lightbox.classList.contains('open')) close();
+        el.addEventListener('click', function () { lightbox.close(); });
     });
 })();
