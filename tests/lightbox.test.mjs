@@ -1,7 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadPage, byId, byClass, readText } from './helpers/html.mjs';
-import { loadCSS, rulesFor } from './helpers/css.mjs';
+import { Script, createContext } from 'node:vm';
+import { loadPage, parseHTML, byId, byClass, byTag, descendants, text, readText } from './helpers/html.mjs';
+import { loadCSS, parseCSS, pageRules, rulesFor } from './helpers/css.mjs';
+import { cascaded, matches as selects } from './helpers/cascade.mjs';
+
+const PAGE = 'mesprojets.html';
+const LIGHTBOX_JS = 'assets/js/video-lightbox.js';
+const UI_JS = 'assets/js/ui.js';
+const PROJETS_CSS = 'assets/css/projets.css';
 
 test('lightbox = <dialog> nommé par son titre, sans ARIA superflu', () => {
     const dialog = byId(loadPage('mesprojets.html'), 'video-lightbox');
@@ -12,13 +19,326 @@ test('lightbox = <dialog> nommé par son titre, sans ARIA superflu', () => {
     assert.ok(byId(dialog, 'video-lightbox-title'));
 });
 
-test('video-lightbox.js : showModal, nettoyage à close, Échap laissé au navigateur', () => {
-    const js = readText('assets/js/video-lightbox.js');
-    assert.match(js, /\.showModal\(\)/);
-    assert.match(js, /addEventListener\('close'/);
-    assert.doesNotMatch(js, /keydown|Escape/);
-    assert.doesNotMatch(js, /classList\.(add|remove)\('open'\)/);
+/* ─── Page factice ─────────────────────────────────────────
+   Le test du brief cherchait showModal et l'écoute close dans le texte
+   du script : rebrancher × et le fond sur `close`, qui vise alors
+   window.close et ne ferme rien, restait vert. Ici les scripts
+   classiques de la vraie page tournent, dans l'ordre de leurs balises,
+   sur un DOM minimal bâti depuis son balisage (helpers/html.mjs), et
+   l'on agit comme le visiteur : Entrée sur le bouton, Échap, clic sur ×,
+   sur le fond, dans la boîte.
+   Le <dialog> imite le navigateur : showModal() rend le reste de la page
+   inerte (ni focus ni clic) et met le focus dans le dialog ; Échap non
+   annulé envoie cancel puis ferme ; close part dans une tâche suivante.
+   window.close() existe et ne fait rien. Le navigateur peut aussi rendre
+   le focus à la fermeture ; la doublure ne le fait pas : le script doit
+   le garantir partout. */
+const isEl = n => Boolean(n) && !n.tag.startsWith('#');
+const selectorList = sel => sel.split(',').map(s => s.trim());
+const focusable = n => ['button', 'input', 'select', 'textarea'].includes(n.tag) || 'tabindex' in n.attrs
+    || (n.tag === 'a' && 'href' in n.attrs) || (n.tag === 'video' && 'controls' in n.attrs);
+
+class FakeTarget {
+    constructor(page) { this.page = page; this.listeners = []; }
+    addEventListener(type, fn) {
+        if (!fn) return;   // le navigateur ignore un écouteur nul
+        // Script d'origine lu dans la pile : vm nomme chaque script par son chemin.
+        const stack = new Error().stack;
+        this.page.registered.push({ type, from: this.page.scripts.find(src => stack.includes(src)) });
+        this.listeners.push({ type, fn });
+    }
+    removeEventListener(type, fn) { this.listeners = this.listeners.filter(l => l.type !== type || l.fn !== fn); }
+}
+
+class FakeElement extends FakeTarget {
+    constructor(page, node) {
+        super(page);
+        this.node = node;
+        const attrs = node.attrs, names = () => (attrs.class || '').split(/\s+/).filter(Boolean);
+        // Comme CSSStyleDeclaration : '' pour une propriété non posée.
+        this.style = new Proxy({}, { get: (t, p) => typeof p === 'string' ? t[p] ?? '' : t[p] });
+        this.classList = {
+            contains: c => names().includes(c),
+            add: (...cs) => { attrs.class = [...new Set([...names(), ...cs])].join(' '); },
+            remove: (...cs) => { attrs.class = names().filter(c => !cs.includes(c)).join(' '); },
+            toggle: (c, force = !names().includes(c)) => { force ? this.classList.add(c) : this.classList.remove(c); return force; }
+        };
+        this.dataset = new Proxy({}, {
+            get: (_, p) => typeof p === 'string' ? attrs[`data-${p.replace(/[A-Z]/g, m => '-' + m.toLowerCase())}`] : undefined
+        });
+    }
+    get tagName() { return this.node.tag.toUpperCase(); }
+    getAttribute(name) { return this.node.attrs[name] ?? null; }
+    setAttribute(name, value) { this.node.attrs[name] = String(value); }
+    removeAttribute(name) { delete this.node.attrs[name]; }
+    hasAttribute(name) { return name in this.node.attrs; }
+    get parentElement() { return isEl(this.node.parent) ? this.page.wrap(this.node.parent) : null; }
+    get children() { return this.node.children.filter(isEl).map(this.page.wrap); }
+    get textContent() { return text(this.node); }
+    set textContent(value) { this.node.children = [{ tag: '#text', text: String(value), parent: this.node }]; }
+    querySelectorAll(sel) { return this.page.select(this.node, sel); }
+    querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; }
+    matches(sel) { return selectorList(sel).some(s => selects(this.node, s)); }
+    closest(sel) { for (let e = this; e; e = e.parentElement) if (e.matches(sel)) return e; return null; }
+    contains(other) { for (let n = other?.node; n; n = n.parent) if (n === this.node) return true; return false; }
+    focus() { if (focusable(this.node) && !this.page.inert(this)) this.page.focused = this; }
+}
+
+class FakeDialog extends FakeElement {
+    modal = false;
+    get open() { return this.hasAttribute('open'); }
+    show() { if (!this.open) { this.setAttribute('open', ''); this.focusFirst(); } }
+    showModal() {
+        if (this.open && this.modal) return;
+        if (this.open) throw new Error('InvalidStateError : dialog déjà ouvert sans modal');
+        this.setAttribute('open', '');
+        this.modal = true;
+        this.page.modal = this;
+        this.focusFirst();
+    }
+    // Focus initial : premier élément atteignable du dialog, sinon le dialog.
+    focusFirst() {
+        const first = [...descendants(this.node)].find(focusable);
+        this.page.focused = first ? this.page.wrap(first) : this;
+    }
+    close() {
+        if (!this.open) return;
+        this.removeAttribute('open');
+        this.modal = false;
+        if (this.page.modal === this) this.page.modal = null;
+        this.page.queue(() => this.page.fire(this, 'close'));
+    }
+}
+
+class FakeVideo extends FakeElement {
+    paused = true;
+    loads = [];   // src présent à chaque load()
+    get src() { return this.getAttribute('src') ?? ''; }
+    set src(value) { this.setAttribute('src', value); }
+    get poster() { return this.getAttribute('poster') ?? ''; }
+    set poster(value) { this.setAttribute('poster', value); }
+    play() { this.paused = false; return Promise.resolve(); }
+    pause() { this.paused = true; }
+    load() { this.paused = true; this.loads.push(this.getAttribute('src')); }   // load() remet aussi en pause
+}
+
+// `replace` substitue le texte de la page ou d'un script (témoins).
+function makePage(replace = {}) {
+    const read = rel => replace[rel] ?? readText(rel);
+    const doc = parseHTML(read(PAGE));
+    const wraps = new Map(), tasks = [];
+    const page = {
+        scripts: byTag(doc, 'script').filter(s => s.attrs.src && s.attrs.type !== 'module').map(s => s.attrs.src),
+        registered: [], modal: null, focused: null,
+        wrap: node => {
+            if (!wraps.has(node)) {
+                const Kind = { dialog: FakeDialog, video: FakeVideo }[node.tag] ?? FakeElement;
+                wraps.set(node, new Kind(page, node));
+            }
+            return wraps.get(node);
+        },
+        select: (root, sel) => [...descendants(root)].filter(n => selectorList(sel).some(s => selects(n, s))).map(page.wrap),
+        inert: el => page.modal !== null && !page.modal.contains(el),
+        queue: task => tasks.push(task),
+        flush: () => { while (tasks.length) tasks.shift()(); }
+    };
+    const win = new FakeTarget(page);
+    const document = Object.assign(new FakeTarget(page), {
+        body: page.wrap(byTag(doc, 'body')[0]),
+        getElementById: id => { const n = byId(doc, id); return n && page.wrap(n); },
+        querySelectorAll: sel => page.select(doc, sel),
+        querySelector: sel => page.select(doc, sel)[0] ?? null
+    });
+    Object.defineProperty(document, 'activeElement', { get: () => page.focused ?? document.body });
+    page.document = document;
+
+    page.fire = (target, type, { bubbles = false, cancelable = false, ...more } = {}) => {
+        let stopped = false;
+        const ev = {
+            type, target, bubbles, cancelable, defaultPrevented: false, ...more,
+            preventDefault() { if (cancelable) ev.defaultPrevented = true; },
+            stopPropagation() { stopped = true; },
+            stopImmediatePropagation() { stopped = true; }
+        };
+        const path = [target];
+        if (bubbles) {
+            for (let e = target.parentElement; e; e = e.parentElement) path.push(e);
+            path.push(document, win);
+        }
+        for (const at of path) {
+            ev.currentTarget = at;
+            for (const l of [...at.listeners]) {
+                if (l.type === type) typeof l.fn === 'function' ? l.fn.call(at, ev) : l.fn.handleEvent(ev);
+            }
+            if (stopped) break;
+        }
+        return ev;
+    };
+
+    // Gestes du visiteur. Derrière un dialog modal, un clic n'atteint
+    // rien ; Entrée sur un bouton le clique ; Échap non annulé demande la
+    // fermeture du dialog modal (cancel, puis close s'il n'est pas annulé).
+    page.click = el => {
+        if (!page.inert(el)) page.fire(el, 'click', { bubbles: true, cancelable: true });
+        page.flush();
+    };
+    page.press = code => {
+        const target = document.activeElement;
+        const ev = page.fire(target, 'keydown', { bubbles: true, cancelable: true, code, key: code });
+        if (!ev.defaultPrevented && code === 'Enter' && target.tagName === 'BUTTON') {
+            page.fire(target, 'click', { bubbles: true, cancelable: true });
+        }
+        const dialog = page.modal;
+        if (!ev.defaultPrevented && code === 'Escape' && dialog
+            && !page.fire(dialog, 'cancel', { cancelable: true }).defaultPrevented) dialog.close();
+        page.flush();
+    };
+
+    const sandbox = {
+        document, scrollY: 0,
+        addEventListener: (...args) => win.addEventListener(...args),
+        removeEventListener: (...args) => win.removeEventListener(...args),
+        close: () => {},   // window.close() sur une fenêtre ouverte par le visiteur : sans effet
+        IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} }
+    };
+    sandbox.window = sandbox;
+    createContext(sandbox);
+    for (const src of page.scripts) new Script(read(src), { filename: src }).runInContext(sandbox);
+    page.flush();
+    return page;
+}
+
+/* Chaque bouton « DÉMO VIDÉO », ouvert au clavier puis fermé de chacune
+   des trois façons ; écarts au comportement attendu, [] si tout va bien. */
+const KEYBOARD = ['keydown', 'keyup', 'keypress'];
+const describe = el => el.tagName.toLowerCase() + (el.getAttribute('class') ? '.' + el.getAttribute('class').split(' ')[0] : '');
+
+function lightboxProblems(replace = {}) {
+    const out = [];
+    try {
+        const page = makePage(replace), { document } = page;
+        const dialog = document.getElementById('video-lightbox');
+        const player = document.getElementById('video-lightbox-player');
+        const title = document.getElementById('video-lightbox-title');
+        const buttons = document.querySelectorAll('.play-demo');
+        if (!(dialog instanceof FakeDialog) || !(player instanceof FakeVideo) || !title || !buttons.length) {
+            return ['dialog, lecteur, titre ou boutons .play-demo introuvables'];
+        }
+        const ways = {
+            'Échap': () => page.press('Escape'),
+            '×': () => page.click(dialog.querySelector('.video-lightbox-close')),
+            'fond': () => page.click(dialog.querySelector('.video-lightbox-backdrop'))
+        };
+        for (const btn of buttons) {
+            for (const [way, closeIt] of Object.entries(ways)) {
+                const check = (ok, msg) => { if (!ok) out.push(`${btn.dataset.title}, ${way} : ${msg}`); };
+                btn.focus();
+                page.press('Enter');
+                check(dialog.open, 'reste fermé après Entrée sur le bouton');
+                check(dialog.modal, 'ouvert sans showModal() : la page derrière reste active');
+                check(dialog.contains(document.activeElement), 'focus hors du dialog');
+                check(player.getAttribute('src') === btn.dataset.video, `src = ${player.getAttribute('src')}`);
+                check(btn.dataset.poster ? player.getAttribute('poster') === btn.dataset.poster : !player.hasAttribute('poster'),
+                    `affiche = ${player.getAttribute('poster')}`);
+                check(title.textContent === btn.dataset.title, `titre = ${title.textContent}`);
+                check(!player.paused, 'lecture non lancée');
+                check(document.body.style.overflow === 'hidden', 'page défilable sous la lightbox');
+                for (const attr of ['role', 'aria-modal', 'aria-hidden']) check(!dialog.hasAttribute(attr), `${attr} posé sur le dialog`);
+                check(!dialog.classList.contains('open'), 'classe open : l\'état passe par l\'attribut open');
+                for (const inside of [dialog.querySelector('.video-lightbox-inner'), title, player]) {
+                    page.click(inside);
+                    check(dialog.open, `un clic sur ${describe(inside)} ferme`);
+                }
+                const loads = player.loads.length;
+                closeIt();
+                check(!dialog.open, 'reste ouvert');
+                check(player.paused, 'vidéo pas en pause');
+                check(player.getAttribute('src') === null, 'src conservé');
+                check(player.loads.length > loads && player.loads.at(-1) === null, 'tampon pas libéré (load() sans src)');
+                check(document.body.style.overflow === '', 'défilement de la page pas rendu');
+                check(document.activeElement === btn, 'focus pas rendu au bouton');
+                if (dialog.open) { dialog.close(); page.flush(); }   // repartir fermé
+            }
+        }
+        const keyed = page.registered.filter(l => l.from === LIGHTBOX_JS && KEYBOARD.includes(l.type));
+        if (keyed.length) out.push(`${LIGHTBOX_JS} écoute ${keyed.map(l => l.type).join(', ')} : Échap revient au navigateur`);
+    } catch (e) {
+        out.push(`plante : ${e.message}`);
+    }
+    return [...new Set(out)];
+}
+
+test('Projets : lightbox ouverte au clavier en modal, fermée par Échap, × ou le fond, nettoyée à chaque fermeture', () => {
+    assert.deepEqual(lightboxProblems(), []);
 });
+
+/* Témoins : la même vérification, rejouée sur une page ou un script
+   défectueux, doit échouer pour la raison attendue. Le défaut doit
+   changer le fichier et, pour un script, rester du JavaScript valide. */
+function broken(file, from, to) {
+    const src = readText(file);
+    const out = typeof from === 'function' ? from(src) : src.replace(from, to);
+    assert.notEqual(out, src, `le défaut doit modifier ${file}`);
+    if (file.endsWith('.js')) assert.doesNotThrow(() => new Script(out), 'le défaut doit rester du JavaScript valide');
+    return { [file]: out };
+}
+const beforeEnd = code => src => { const i = src.lastIndexOf('})();'); return src.slice(0, i) + code + '\n' + src.slice(i); };
+
+const LIGHTBOX_WITNESSES = [
+    ['× et fond rebranchés sur close (window.close, avant la tâche)',
+        () => broken(LIGHTBOX_JS, 'function () { lightbox.close(); }', 'close'), ['× : reste ouvert', 'fond : reste ouvert']],
+    ['boucle data-close supprimée',
+        () => broken(LIGHTBOX_JS, "lightbox.querySelectorAll('[data-close]')", '[]'), ['× : reste ouvert', 'fond : reste ouvert']],
+    ['data-close retiré du bouton ×',
+        () => broken(PAGE, 'class="video-lightbox-close" data-close', 'class="video-lightbox-close"'), ['× : reste ouvert']],
+    ['data-close retiré du fond',
+        () => broken(PAGE, 'class="video-lightbox-backdrop" data-close', 'class="video-lightbox-backdrop"'), ['fond : reste ouvert']],
+    ['show() au lieu de showModal()',
+        () => broken(LIGHTBOX_JS, 'lightbox.showModal();', 'lightbox.show();'), ['ouvert sans showModal()']],
+    ['classe open au lieu de showModal()',
+        () => broken(LIGHTBOX_JS, 'lightbox.showModal();', "lightbox.classList.add('open');"), ['reste fermé après Entrée']],
+    ['classe open ajoutée en plus',
+        () => broken(LIGHTBOX_JS, 'lightbox.showModal();', "lightbox.showModal(); lightbox.classList.add('open');"), ['classe open']],
+    ['aria-hidden posé par le script',
+        () => broken(LIGHTBOX_JS, 'lightbox.showModal();', "lightbox.showModal(); lightbox.setAttribute('aria-hidden', 'false');"), ['aria-hidden posé']],
+    ['écoute close vidée',
+        () => broken(LIGHTBOX_JS, "lightbox.addEventListener('close', function () {",
+            "lightbox.addEventListener('close', function () {}); if (false) (function () {"), ['src conservé', 'focus pas rendu']],
+    ['nettoyage seulement sur × et fond (ancien schéma) : Échap laisse la vidéo',
+        () => broken(LIGHTBOX_JS, src => src
+            .replace("lightbox.addEventListener('close', function () {", 'const cleanup = (function () {')
+            .replace('function () { lightbox.close(); }', 'function () { cleanup(); lightbox.close(); }')),
+        ['Échap : src conservé']],
+    ['focus non rendu au bouton',
+        () => broken(LIGHTBOX_JS, 'if (lastTrigger) lastTrigger.focus();', ''), ['focus pas rendu au bouton']],
+    ['défilement non rendu',
+        () => broken(LIGHTBOX_JS, "document.body.style.overflow = '';", ''), ['défilement de la page pas rendu']],
+    ['tampon non libéré',
+        () => broken(LIGHTBOX_JS, 'player.load();', ''), ['tampon pas libéré']],
+    ['lecture non lancée',
+        () => broken(LIGHTBOX_JS, 'player.play().catch(', 'Promise.resolve().catch('), ['lecture non lancée']],
+    ['écoute keydown Échap remise (ancien code)',
+        () => broken(LIGHTBOX_JS, beforeEnd("    document.addEventListener('keydown', function (e) { if (e.code === 'Escape' && lightbox.classList.contains('open')) lightbox.close(); });")),
+        ['écoute keydown']],
+    ['cancel annulé : Échap ne ferme plus',
+        () => broken(LIGHTBOX_JS, beforeEnd("    lightbox.addEventListener('cancel', function (e) { e.preventDefault(); });")),
+        ['Échap : reste ouvert']],
+    ['ui.js annule Échap',
+        () => broken(UI_JS, "if (e.code === 'Escape' && links.classList.contains('open')) setOpen(false);",
+            "if (e.code === 'Escape') { e.preventDefault(); if (links.classList.contains('open')) setOpen(false); }"),
+        ['Échap : reste ouvert']],
+    ['script de la lightbox absent de la page',
+        () => broken(PAGE, '<script src="assets/js/video-lightbox.js"></script>', ''), ['reste fermé après Entrée']]
+];
+
+for (const [name, defect, expected] of LIGHTBOX_WITNESSES) {
+    test(`témoin lightbox : ${name}`, () => {
+        const problems = lightboxProblems(defect());
+        for (const fragment of expected) {
+            assert.ok(problems.some(p => p.includes(fragment)), `attendu « ${fragment} », obtenu ${JSON.stringify(problems)}`);
+        }
+    });
+}
 
 test('projets.css : dialog neutralisé, ouvert en flex, fond du top layer transparent', () => {
     const rules = loadCSS('assets/css/projets.css');
@@ -27,4 +347,176 @@ test('projets.css : dialog neutralisé, ouvert en flex, fond du top layer transp
     assert.deepEqual(base.filter(r => r.decls.display === 'none'), []);
     assert.ok(rulesFor(rules, '.video-lightbox[open]').some(r => r.decls.display === 'flex'));
     assert.ok(rulesFor(rules, '.video-lightbox::backdrop').some(r => r.decls.background === 'transparent'));
+});
+
+/* ─── Boîte du dialog : la cascade réelle ──────────────────
+   Le test ci-dessus lit trois déclarations d'une règle : sans width ni
+   height, le dialog retombait sur la taille de son contenu, en haut à
+   gauche, et un clic hors de la boîte n'atteignait plus le voile ; il
+   restait vert. Ici, valeurs que la page donne aux vrais éléments
+   (toutes feuilles liées, helpers/cascade.mjs) par-dessus la feuille du
+   navigateur pour <dialog> (spec HTML, section Rendu) recopiée
+   ci-dessous : une propriété que l'auteur ne fixe plus reprend la valeur
+   du navigateur, comme dans la page. Propriétés physiques (page de
+   gauche à droite) ; :modal y est écrit [open], showModal() étant la
+   seule ouverture (tests d'exécution plus haut). Puis une mise en page
+   minimale d'un élément en position absolue ou fixe (CSS 2, 10.3.7 et
+   10.6.4) : où tombe chaque boîte dans une fenêtre W×H. */
+const UA_DIALOG = parseCSS(`
+    dialog:not([open]) { display: none; }
+    dialog { display: block; position: absolute; left: 0; right: 0; width: fit-content; height: fit-content;
+             margin: auto; border: solid; padding: 1em; background: Canvas; color: CanvasText; }
+    dialog[open] { position: fixed; overflow: auto; top: 0; bottom: 0;
+                   max-width: calc(100% - 6px - 2em); max-height: calc(100% - 6px - 2em); }
+`);
+const INITIAL = {
+    display: 'inline', position: 'static', 'z-index': 'auto', 'box-sizing': 'content-box', border: 'none',
+    background: 'transparent', 'align-items': 'normal', 'justify-content': 'normal',
+    left: 'auto', right: 'auto', top: 'auto', bottom: 'auto', width: 'auto', height: 'auto', 'max-width': 'none', 'max-height': 'none'
+};
+for (const side of ['top', 'right', 'bottom', 'left']) INITIAL[`margin-${side}`] = INITIAL[`padding-${side}`] = '0';
+
+const EM = 16;   // police de la racine : seul le calc() du navigateur (2em) s'en sert
+// Longueur en px : px, %, vw, vh, em, calc() fait de sommes et de différences ; NaN sinon (fit-content…).
+function length(v, ref, view) {
+    const calc = /^calc\((.*)\)$/.exec(v ?? '');
+    if (calc) {
+        const t = calc[1].trim().split(/\s+/);
+        let sum = length(t[0], ref, view);
+        for (let i = 1; i < t.length; i += 2) sum += ({ '+': 1, '-': -1 }[t[i]] ?? NaN) * length(t[i + 1], ref, view);
+        return sum;
+    }
+    const m = /^(-?\d*\.?\d+)(px|%|vw|vh|em|rem)?$/.exec(v ?? '');
+    if (!m) return NaN;
+    const n = Number(m[1]);
+    return m[2] === undefined ? (n === 0 ? 0 : NaN)
+        : { px: n, '%': n * ref / 100, vw: n * view.W / 100, vh: n * view.H / 100, em: n * EM, rem: n * EM }[m[2]];
+}
+const isNone = v => /^(0(px)?|none)$/.test(v);
+
+// [début, fin] de la boîte de bordure sur un axe du bloc conteneur
+// (taille `size`) ; null si un bord est auto (position statique, non modélisée).
+function span(get, size, view, [start, end, dim]) {
+    const len = v => length(v, size, view), margin = v => v === 'auto' ? 0 : len(v);
+    if (get(start) === 'auto' || get(end) === 'auto') return null;
+    const a = len(get(start)), b = len(get(end)), m1 = get(`margin-${start}`), m2 = get(`margin-${end}`);
+    const extra = get('box-sizing') === 'border-box' ? 0
+        : len(get(`padding-${start}`)) + len(get(`padding-${end}`)) + (isNone(get('border')) ? 0 : 2 * 3);   // bordure medium
+    const stretch = get(dim) === 'auto';
+    let inner = stretch ? size - a - b - margin(m1) - margin(m2) - extra : len(get(dim));
+    const max = get(`max-${dim}`) === 'none' ? Infinity : len(get(`max-${dim}`));
+    const clamped = inner > max;
+    if (clamped) inner = max;
+    const outer = inner + extra, free = size - a - b - outer;
+    let before;
+    if (stretch && !clamped) before = margin(m1);
+    else if (m1 === 'auto' && m2 === 'auto') before = free < 0 && start === 'left' ? 0 : free / 2;
+    else if (m1 === 'auto') before = free - len(m2);
+    else before = len(m1);
+    return [a + before, a + before + outer];
+}
+
+const VIEWS = [{ W: 375, H: 667 }, { W: 820, H: 1180 }, { W: 1280, H: 800 }];
+const AXES = [['en largeur', 'W', ['left', 'right', 'width']], ['en hauteur', 'H', ['top', 'bottom', 'height']]];
+const round = x => Math.round(x * 100) / 100;
+// Boîte exactement sur [0, size] ; une taille inconnue (NaN) ne couvre rien.
+const covers = (box, size) => Boolean(box) && Math.abs(box[0]) <= .5 && Math.abs(box[1] - size) <= .5;
+// Ordre de peinture entre le voile (absolu) et la boîte (élément flex du
+// dialog) : un élément positionné, ou un élément flex dont z-index n'est
+// pas auto, passe au-dessus des blocs ordinaires ; à égalité, l'ordre du DOM.
+const layer = (get, flexItem) => {
+    const z = get('z-index'), positioned = get('position') !== 'static';
+    if (z !== 'auto' && (positioned || flexItem)) return Number(z);
+    return positioned ? 0 : -Infinity;
+};
+
+function boxProblems(replace = {}) {
+    const doc = loadPage(PAGE), rules = pageRules(doc, replace), out = [];
+    const dialog = byId(doc, 'video-lightbox');
+    const kids = dialog.children.filter(isEl);
+    const [backdrop] = byClass(dialog, 'video-lightbox-backdrop'), [inner] = byClass(dialog, 'video-lightbox-inner');
+    if (!backdrop || !inner) return ['voile ou boîte introuvable'];
+    for (const view of VIEWS) {
+        const at = `${view.W}×${view.H}`;
+        const getter = node => prop =>
+            cascaded(rules, node, prop, { width: view.W }) ?? cascaded(UA_DIALOG, node, prop, { width: view.W }) ?? INITIAL[prop];
+        delete dialog.attrs.open;
+        const closed = getter(dialog)('display');
+        if (closed !== 'none') out.push(`${at}, fermé : display ${closed}, le dialog couvre la page`);
+
+        dialog.attrs.open = '';
+        const get = getter(dialog), getB = getter(backdrop), getI = getter(inner);
+        if (get('display') !== 'flex' || get('align-items') !== 'center' || get('justify-content') !== 'center') {
+            out.push(`${at} : ouvert en ${get('display')}, align-items ${get('align-items')}, justify-content ${get('justify-content')} : boîte pas centrée`);
+        }
+        if (get('position') !== 'fixed') out.push(`${at} : position ${get('position')}, le dialog suit le défilement`);
+        if (!isNone(get('border'))) out.push(`${at} : bordure ${get('border')} : un clic dessus vise le dialog, pas le voile`);
+        if (!/^(transparent|none)$/.test(get('background'))) out.push(`${at} : fond ${get('background')} sous le voile`);
+        for (const [axis, key, keys] of AXES) {
+            const size = view[key], box = span(get, size, view, keys);
+            if (!covers(box, size)) {
+                out.push(`${at} : dialog ${axis} sur ${box ? box.map(round).join(' à ') : '?'} px, pas 0 à ${size} : un clic hors de la boîte peut manquer le voile`);
+            }
+            // Le voile remplit le dialog (bordure nulle : boîte de remplissage = fenêtre).
+            const veil = ['absolute', 'fixed'].includes(getB('position')) ? span(getB, size, view, keys) : null;
+            if (!covers(veil, size)) {
+                out.push(`${at} : voile ${axis} sur ${veil ? veil.map(round).join(' à ') : '?'} px, pas 0 à ${size}`);
+            }
+        }
+        const above = layer(getI, true) - layer(getB, false);
+        if (!(above > 0 || (above === 0 && kids.indexOf(inner) > kids.indexOf(backdrop)))) {
+            out.push(`${at} : boîte sous le voile, un clic sur la vidéo ferme la lightbox`);
+        }
+    }
+    return [...new Set(out)];
+}
+
+test('projets.css (cascade) : fermé, le dialog disparaît ; ouvert, il couvre la fenêtre, le voile le remplit, la boîte centrée passe au-dessus', () => {
+    assert.deepEqual(boxProblems(), []);
+});
+
+// projets.css avec un défaut dans la règle `selector` (en début de ligne).
+function brokenRule(selector, edit) {
+    const css = readText(PROJETS_CSS);
+    const start = css.indexOf(`\n${selector} {`), end = css.indexOf('}', start);
+    assert.ok(start >= 0, `règle ${selector} introuvable`);
+    const rule = css.slice(start, end), changed = edit(rule);
+    assert.notEqual(changed, rule, `le défaut doit modifier ${selector}`);
+    return { [PROJETS_CSS]: css.slice(0, start) + changed + css.slice(end) };
+}
+const drop = (...decls) => rule => decls.reduce((r, d) => r.replace(new RegExp(`\\r?\\n[ \\t]*${d.replace(/[.()%]/g, '\\$&')};`), ''), rule);
+const add = decl => rule => `${rule}    ${decl};\n`;
+const swap = (from, to) => rule => rule.replace(from, to);
+
+const BOX_WITNESSES = [
+    ['width retiré', '.video-lightbox', drop('width: 100%'), ['dialog en largeur']],
+    ['height retiré', '.video-lightbox', drop('height: 100%'), ['dialog en hauteur']],
+    ['width et height retirés', '.video-lightbox', drop('width: 100%', 'height: 100%'), ['dialog en largeur', 'dialog en hauteur']],
+    ['max-width retiré', '.video-lightbox', drop('max-width: none'), ['dialog en largeur']],
+    ['max-height retiré', '.video-lightbox', drop('max-height: none'), ['dialog en hauteur']],
+    ['border retiré', '.video-lightbox', drop('border: 0'), ['bordure solid']],
+    ['background retiré', '.video-lightbox', drop('background: transparent'), ['fond Canvas']],
+    ['display: flex sur la règle de base', '.video-lightbox', add('display: flex'), ['fermé : display flex']],
+    ['[open] sans display: flex', '.video-lightbox[open]', drop('display: flex'), ['boîte pas centrée']],
+    ['[open] sans centrage', '.video-lightbox[open]', drop('align-items: center', 'justify-content: center'), ['boîte pas centrée']],
+    ['voile sans inset', '.video-lightbox-backdrop', drop('inset: 0'), ['voile en largeur', 'voile en hauteur']],
+    ['boîte ni positionnée ni z-index', '.video-lightbox-inner', drop('position: relative', 'z-index: 1'), ['boîte sous le voile']]
+];
+
+for (const [name, selector, edit, expected] of BOX_WITNESSES) {
+    test(`témoin boîte du dialog : ${name}`, () => {
+        const problems = boxProblems(brokenRule(selector, edit));
+        for (const fragment of expected) {
+            assert.ok(problems.some(p => p.includes(fragment)), `attendu « ${fragment} », obtenu ${JSON.stringify(problems)}`);
+        }
+    });
+}
+
+// Contre-témoin : des écritures équivalentes passent, le test lit l'effet, pas le texte.
+test('boîte du dialog : 100vw, hauteur auto entre inset 0, marges auto et position retirée (fixe par le navigateur) passent', () => {
+    const variant = brokenRule('.video-lightbox', rule => [
+        swap('width: 100%;', 'width: 100vw;'), swap('height: 100%;', 'height: auto;'),
+        swap('margin: 0;', 'margin: auto;'), drop('position: fixed')
+    ].reduce((r, f) => f(r), rule));
+    assert.deepEqual(boxProblems(variant), []);
 });
