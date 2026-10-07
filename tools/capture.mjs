@@ -1,0 +1,147 @@
+// Captures de page entière avec Edge sans interface, piloté par le protocole
+// DevTools : vraie émulation mobile sous 768 px, WebGL logiciel pour que
+// la galaxie apparaisse. Aucune dépendance.
+//
+// À partir de 768 px : une seule image de la page entière, <fichier.png>.
+// Sous 768 px (téléphone, 375 x 812) : la page entière écran par écran, à la
+// vraie taille de l'écran, comme sur un vrai téléphone : <fichier>-1.png,
+// <fichier>-2.png, … (accueil-375-1.png). Une capture d'un seul tenant
+// agrandirait la fenêtre : les blocs en 100vh et le fond fixe seraient
+// déformés, et la galaxie, sous le premier écran à 375 px et dont scene.js
+// arrête la boucle hors écran, sortirait vide. Chaque écran est donc pris
+// après un défilement jusqu'à lui et 900 ms pour que la scène se dessine.
+//
+//   node tools/capture.mjs <url> <fichier.png> <largeur>
+//   node tools/capture.mjs --serie <url-de-base> <dossier>
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const EDGE = process.env.EDGE ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+const PAGES = [['accueil', ''], ['projets', 'mesprojets'], ['contact', 'contact']];
+const WIDTHS = [375, 768, 1024, 1440];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Fait défiler toute la page pour déclencher les apparitions au scroll,
+// revient en haut, puis rend la mesure de débordement horizontal, la hauteur
+// de l'écran et celle de la page.
+const SCROLL_THROUGH = `(async () => {
+    const h = document.documentElement.scrollHeight;
+    for (let y = 0; y < h; y += innerHeight / 2) {
+        scrollTo({ top: y, behavior: 'instant' });
+        await new Promise(r => setTimeout(r, 150));
+    }
+    scrollTo({ top: 0, behavior: 'instant' });
+    await new Promise(r => setTimeout(r, 900));
+    const el = document.documentElement;
+    return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, innerHeight, scrollHeight: el.scrollHeight };
+})()`;
+
+function connect(wsUrl) {
+    const ws = new WebSocket(wsUrl);
+    const pending = new Map(), waits = [];
+    let id = 0;
+    ws.onmessage = ev => {
+        const m = JSON.parse(ev.data);
+        if (m.id) {
+            const p = pending.get(m.id);
+            pending.delete(m.id);
+            if (m.error) p.rej(new Error(m.error.message)); else p.res(m.result);
+        } else {
+            waits.filter(w => w.method === m.method).forEach(w => w.res(m.params));
+        }
+    };
+    return {
+        ready: new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; }),
+        send: (method, params = {}) => new Promise((res, rej) => {
+            const i = ++id;
+            pending.set(i, { res, rej });
+            ws.send(JSON.stringify({ id: i, method, params }));
+        }),
+        once: method => new Promise(res => waits.push({ method, res }))
+    };
+}
+
+async function launch() {
+    const port = 9300 + Math.floor(Math.random() * 600);
+    const profile = mkdtempSync(join(tmpdir(), 'capture-'));
+    spawn(EDGE, [
+        '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
+        '--no-first-run', '--hide-scrollbars', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+        'about:blank'
+    ], { stdio: 'ignore' });
+    const json = async path => {
+        for (let i = 0; i < 100; i++) {
+            try {
+                const r = await fetch(`http://127.0.0.1:${port}${path}`);
+                if (r.ok) return r.json();
+            } catch { /* Edge démarre encore */ }
+            await sleep(100);
+        }
+        throw new Error('Edge ne répond pas');
+    };
+    const browser = connect((await json('/json/version')).webSocketDebuggerUrl);
+    const page = connect((await json('/json/list')).find(t => t.type === 'page').webSocketDebuggerUrl);
+    await Promise.all([browser.ready, page.ready]);
+    await page.send('Page.enable');
+    return {
+        page,
+        async close() {
+            await browser.send('Browser.close').catch(() => {});
+            await sleep(500);
+            rmSync(profile, { recursive: true, force: true });
+        }
+    };
+}
+
+async function capture(page, url, out, width) {
+    const mobile = width < 768;
+    await page.send('Emulation.setDeviceMetricsOverride',
+        { width, height: mobile ? 812 : 900, deviceScaleFactor: mobile ? 2 : 1, mobile });
+    await page.send('Emulation.setTouchEmulationEnabled', mobile ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
+    const loaded = page.once('Page.loadEventFired');
+    await page.send('Page.navigate', { url });
+    await loaded;
+    await sleep(2000);
+    const { result } = await page.send('Runtime.evaluate', { expression: SCROLL_THROUGH, awaitPromise: true, returnByValue: true });
+    const m = result.value;
+    const files = [];
+    if (mobile) {
+        // Écran par écran ; le dernier défilement est ramené au bas de la page.
+        const stem = out.replace(/\.png$/i, '');
+        for (let y = 0, k = 1; y < m.scrollHeight; y += m.innerHeight, k++) {
+            await page.send('Runtime.evaluate', { expression: `scrollTo({ top: ${y}, behavior: 'instant' })` });
+            await sleep(900);
+            const shot = await page.send('Page.captureScreenshot', { format: 'png' });
+            files.push(`${stem}-${k}.png`);
+            writeFileSync(files.at(-1), Buffer.from(shot.data, 'base64'));
+        }
+    } else {
+        const { cssContentSize } = await page.send('Page.getLayoutMetrics');
+        const shot = await page.send('Page.captureScreenshot', {
+            format: 'png', captureBeyondViewport: true,
+            clip: { x: 0, y: 0, width, height: Math.ceil(cssContentSize.height), scale: 1 }
+        });
+        files.push(out);
+        writeFileSync(out, Buffer.from(shot.data, 'base64'));
+    }
+    console.log(`${files.join(', ')}  ${m.scrollWidth > m.clientWidth ? `DÉBORDEMENT HORIZONTAL (${m.scrollWidth} > ${m.clientWidth})` : 'ok'}`);
+}
+
+const args = process.argv.slice(2);
+const edge = await launch();
+try {
+    if (args[0] === '--serie') {
+        const [, base, dir] = args;
+        mkdirSync(dir, { recursive: true });
+        for (const [name, path] of PAGES) {
+            for (const width of WIDTHS) await capture(edge.page, new URL(path, base).href, join(dir, `${name}-${width}.png`), width);
+        }
+    } else {
+        const [url, out, width = '1440'] = args;
+        await capture(edge.page, url, out, Number(width));
+    }
+} finally {
+    await edge.close();
+}

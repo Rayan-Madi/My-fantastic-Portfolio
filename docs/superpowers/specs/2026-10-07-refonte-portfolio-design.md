@@ -221,7 +221,11 @@ vers `https://www.linkedin.com/in/rayan-madi-/`. Le texte devient
   `https://madirayanportfolio.netlify.app/`, `<meta name="robots" content="noindex">`,
   ni Dédale ni canonical.
 - **Outils** : `tools/serve.mjs`, serveur statique local en Node sans
-  dépendance, pour les vérifications de la section 8.2.
+  dépendance, pour les vérifications de la section 8.2 (formes courtes,
+  règles de `_redirects`, page 404, `?nojs` pour servir une page sans script,
+  `--lent=<préfixe>` pour simuler un réseau lent) ; `tools/capture.mjs`,
+  captures page entière, écran par écran en téléphone, par Edge sans
+  interface (émulation mobile réelle, WebGL logiciel) pour la section 8.3.
 - **README** : réécrit (stack réelle, lien vers le site, aperçu, lancement
   local, commande de test).
 
@@ -661,9 +665,11 @@ Avec `tools/serve.mjs`, à 375, 768, 1024 et 1440 px de large :
 
 Aucun lot n'est poussé sur `main` avant que Rayan ait vu son rendu réel :
 
-- captures de chaque page touchée par le lot, servie par `tools/serve.mjs`, en
-  format téléphone (375 px) et ordinateur (1440 px), page entière ; 768 et
-  1024 px en plus quand la mise en page change à ces largeurs ;
+- captures de chaque page touchée par le lot, servie par `tools/serve.mjs` et
+  capturée par `tools/capture.mjs --serie`, en format téléphone (375 px) et
+  ordinateur (1440 px), page entière ; à 375 px, la page est capturée écran
+  par écran, comme sur un vrai téléphone ; 768 et 1024 px en plus quand la
+  mise en page change à ces largeurs ;
 - en regard, les mêmes captures de l'état « avant » (site en ligne, prises
   avant le début du lot 1) ;
 - les animations (Dédale, transitions) sont montrées en courtes séquences
