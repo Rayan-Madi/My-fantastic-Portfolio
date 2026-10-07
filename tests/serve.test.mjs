@@ -40,6 +40,11 @@ before(async () => {
     writeFileSync(join(outer, 'dehors', 'x.txt'), 'DEHORS');
     symlinkSync(join(outer, 'dehors'), join(dir, 'vers-dehors'), 'junction');
     symlinkSync(join(outer, 'dehors'), join(dir, '.sortie'), 'junction');
+    // Et une troisième plus bas dans le site : ni premier segment de
+    // l'adresse, ni dossier parent du fichier servi.
+    mkdirSync(join(outer, 'dehors', 'd'));
+    writeFileSync(join(outer, 'dehors', 'd', 'x.txt'), 'DEHORS');
+    symlinkSync(join(outer, 'dehors'), join(dir, 'public', 'lien-profond'), 'junction');
     mkdirSync(join(dir, 'lent'));
     writeFileSync(join(dir, 'lent', 'x.js'), '1');
     // /casse : un code invalide (faute de frappe), writeHead lèvera dans send.
@@ -137,7 +142,9 @@ test('« . » et « .. » laissés à la garde de remontée : un chemin qui rest
 });
 
 test('fichiers cachés (segment commençant par un point) refusés comme un fichier absent', async () => {
-    for (const chemin of ['/.secret/x.txt', '/%2esecret/x.txt', '/docs/..%2f.secret/x.txt', '/%5C.secret%5Cx.txt']) {
+    // « .. » décodé : hors de docs/, dont la règle forcée répondrait 404 avant
+    // toute garde, et ce cas ne pourrait alors jamais échouer.
+    for (const chemin of ['/.secret/x.txt', '/%2esecret/x.txt', '/sous/..%2f.secret/x.txt', '/%5C.secret%5Cx.txt']) {
         const r = await fetch(`${base}${chemin}`);
         assert.equal(r.status, 404, chemin);
         const corps = await r.text();
@@ -210,6 +217,17 @@ test('jonction ou lien du site qui mène dehors : refusé, rien n\'est servi hor
     // Témoin : la jonction mène bien au fichier du dehors.
     assert.equal(readFileSync(join(dir, 'vers-dehors', 'x.txt'), 'utf8'), 'DEHORS');
     await refuseDehors('/vers-dehors/x.txt');
+});
+
+test('lien plus bas dans le site qui mène dehors (ni premier segment, ni dossier parent) : refusé aussi', async () => {
+    // Une garde qui ne regarderait que le premier segment (public) ou que le
+    // dossier parent du fichier (d) ne verrait ici que de vrais dossiers.
+    // Témoin : le seul lien de l'adresse est lien-profond, et il mène bien au dehors.
+    assert.equal(lstatSync(join(dir, 'public')).isSymbolicLink(), false, 'public est un vrai dossier');
+    assert.equal(lstatSync(join(dir, 'public', 'lien-profond')).isSymbolicLink(), true, 'lien-profond est un lien');
+    assert.equal(lstatSync(join(dir, 'public', 'lien-profond', 'd')).isSymbolicLink(), false, 'd est un vrai dossier');
+    assert.equal(readFileSync(join(dir, 'public', 'lien-profond', 'd', 'x.txt'), 'utf8'), 'DEHORS');
+    await refuseDehors('/public/lien-profond/d/x.txt');
 });
 
 /** SORTIE~1 est-il, sur ce disque, le nom court de la jonction cachée .sortie qui mène dehors ? */
