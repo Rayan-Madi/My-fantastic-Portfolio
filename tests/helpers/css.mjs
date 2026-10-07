@@ -1,5 +1,5 @@
 // Analyse CSS minimale pour les tests : règles et blocs @ englobants.
-import { EXTERNAL, byTag, readText } from './html.mjs';
+import { EXTERNAL, all, text, readText } from './html.mjs';
 
 function parseDecls(src) {
     const decls = {};
@@ -39,13 +39,13 @@ export function parseCSS(src) {
 
 export const loadCSS = rel => parseCSS(readText(rel));
 
-// Règles des feuilles locales liées par la page, dans l'ordre des <link> ;
-// une feuille externe (Google Fonts, tâche 9) n'est pas lue : elle ne
-// déclare que des @font-face. `replace` substitue le texte d'une feuille
-// (témoins).
+// Règles des feuilles locales liées par la page et de ses blocs <style>,
+// dans l'ordre du document ; une feuille externe (Google Fonts, tâche 9)
+// n'est pas lue : elle ne déclare que des @font-face. `replace` substitue
+// le texte d'une feuille liée (témoins).
 export function pageRules(doc, replace = {}) {
-    return byTag(doc, 'link').filter(l => l.attrs.rel === 'stylesheet' && !EXTERNAL.test(l.attrs.href))
-        .flatMap(l => parseCSS(replace[l.attrs.href] ?? readText(l.attrs.href)));
+    return all(doc, n => n.tag === 'style' || (n.tag === 'link' && n.attrs.rel === 'stylesheet' && !EXTERNAL.test(n.attrs.href)))
+        .flatMap(n => parseCSS(n.tag === 'style' ? text(n) : replace[n.attrs.href] ?? readText(n.attrs.href)));
 }
 
 export function rulesFor(rules, selector, { media } = {}) {

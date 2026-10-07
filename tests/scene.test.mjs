@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
-import { loadPage, byTag, byId, descendants, text, readText } from './helpers/html.mjs';
+import { runInNewContext } from 'node:vm';
+import { PAGES, loadPage, parseHTML, byTag, byId, descendants, text, readText } from './helpers/html.mjs';
 import { loadCSS, rulesFor, pageRules } from './helpers/css.mjs';
 import { cascaded } from './helpers/cascade.mjs';
 
@@ -14,6 +15,55 @@ test('accueil : glisser activé', () => {
 test('Projets et Contact : scène décorative, sans glisser', () => {
     for (const page of ['mesprojets.html', 'contact.html']) assert.doesNotMatch(moduleScript(page), /drag:/, page);
 });
+
+/* ─── Glisser : l'option que la scène reçoit vraiment ─────
+   Les deux tests ci-dessus cherchent « drag: » dans le texte du module :
+   `// drag: true,` passait sur l'accueil. Ici le module de chaque page
+   est exécuté, initScene et document remplacés par des doublures, et
+   l'on lit l'option drag que la scène reçoit. Seule la ligne d'import de
+   la scène est retirée ; tout autre import fait échouer le test. */
+const SCENE_IMPORT = "import { initScene } from './assets/js/scene.js';";
+function sceneCalls(src) {
+    const body = src.replace(SCENE_IMPORT, '');
+    if (body === src) throw new Error('import de initScene introuvable dans le module');
+    const calls = [];
+    runInNewContext(`'use strict';\n${body}`, {
+        initScene: o => { calls.push(o); return null; },
+        document: { getElementById: id => ({ id }), querySelectorAll: () => [] }
+    });
+    return calls;
+}
+
+function dragProblems(page, src = moduleScript(page)) {
+    const calls = sceneCalls(src);
+    if (calls.length !== 1) return [`${page} : ${calls.length} appel(s) à initScene, 1 attendu`];
+    const { drag } = calls[0], home = page === 'index.html';
+    return (home ? drag === true : !drag) ? [] : [`${page} : drag = ${drag}, attendu ${home ? 'true' : 'absent ou faux'}`];
+}
+
+test('glisser : la scène de l\'accueil reçoit drag: true, celles de Projets et Contact non', () => {
+    assert.deepEqual(PAGES.flatMap(page => dragProblems(page)), []);
+});
+
+const DRAG_DEFECTS = [
+    ['accueil : drag: true commenté par //', 'index.html', s => s.replace(/drag: true,/, '// drag: true,')],
+    ['accueil : drag: true dans un bloc de commentaire', 'index.html', s => s.replace(/drag: true,/, '/*\n            drag: true,\n            */')],
+    ['accueil : drag: false', 'index.html', s => s.replace(/drag: true,/, 'drag: false,')],
+    ['accueil : drag: true sorti de l\'appel à initScene', 'index.html',
+        s => s.replace(/drag: true,/, '').replace('const galaxy = initScene(', 'const reglages = { drag: true };\n        const galaxy = initScene(')],
+    ['accueil : second appel à initScene, sans drag', 'index.html',
+        s => s.replace('// Survoler', "initScene({ canvas: document.getElementById('scene'), host: document.getElementById('scene-band'), nodes: [] });\n\n        // Survoler")],
+    ['Projets : drag: true ajouté', 'mesprojets.html', s => s.replace('camY:', 'drag: true,\n            camY:')],
+    ['Contact : drag: true ajouté', 'contact.html', s => s.replace('camY:', 'drag: true,\n            camY:')]
+];
+for (const [name, page, defect] of DRAG_DEFECTS) {
+    test(`témoin : ${name} est signalé`, () => {
+        const src = moduleScript(page), broken = defect(src);
+        assert.notEqual(broken, src, `le défaut doit modifier le module de ${page}`);
+        const found = dragProblems(page, broken);
+        assert.ok(found.length > 0 && found.every(p => p.startsWith(`${page} : `)), `signalé : ${JSON.stringify(found)}`);
+    });
+}
 
 test('scene.js délègue le glisser à drag.js', () => {
     const js = readText('assets/js/scene.js');
@@ -73,6 +123,29 @@ for (const [name, from, to] of ROTATION_DEFECTS) {
     });
 }
 
+/* ─── Plongée en mouvement réduit : la garde doit être du code vivant ──
+   Le test du brief, plus haut, trouve aussi la garde laissée dans un
+   commentaire, en fin de ligne ou en bloc, derrière un `if (o.dive) {`. */
+const diveProblems = js => liveLine(js, /^[ \t]*if \(o\.dive && !reduceMotion\) \{/m) ? [] : ['plongée non coupée en mouvement réduit'];
+
+test('plongée coupée en mouvement réduit : la garde est du code vivant', () => {
+    assert.deepEqual(diveProblems(readText('assets/js/scene.js')), []);
+});
+
+const DIVE_GUARD_TEXT = /if \(o\.dive && !reduceMotion\) \{/;
+const DIVE_DEFECTS = [
+    ['garde ramenée à if (o.dive)', 'if (o.dive) {'],
+    ['garde gardée en commentaire de fin de ligne', 'if (o.dive) { // if (o.dive && !reduceMotion) {'],
+    ['garde gardée dans un bloc de commentaire', '/*\n        if (o.dive && !reduceMotion) {\n        */\n        if (o.dive) {']
+];
+for (const [name, to] of DIVE_DEFECTS) {
+    test(`témoin : ${name} est signalé`, () => {
+        const js = readText('assets/js/scene.js'), broken = js.replace(DIVE_GUARD_TEXT, to);
+        assert.notEqual(broken, js, 'le défaut doit modifier scene.js');
+        assert.deepEqual(diveProblems(broken), ['plongée non coupée en mouvement réduit']);
+    });
+}
+
 /* ─── Bande de galaxie au toucher ──────────────────────────
    Le navigateur combine la touch-action de l'élément touché et celle de
    tous ses ancêtres : un geste parti du canevas, d'une étiquette ou du
@@ -95,10 +168,25 @@ const keepsScrollAndZoom = v => v === undefined
     || (tokensOf(v).includes('pan-y') && tokensOf(v).includes('pinch-zoom'));
 const who = n => `<${n.tag}${n.attrs.id ? '#' + n.attrs.id : n.attrs.class ? '.' + n.attrs.class : ''}>`;
 
-function touchProblems(replace = {}) {
+// Largeurs lues dans les @media de la page, en plus de TOUCH_WIDTHS : la
+// cascade ne change de valeur qu'à un seuil (min-width ou max-width), donc
+// chaque seuil, un point au milieu de chaque intervalle entre deux seuils
+// et un point de chaque côté des extrêmes couvrent toutes les largeurs.
+// Une plage ajoutée entre deux largeurs fixes est vue à son propre seuil.
+function touchWidths(rules) {
+    const cuts = [...new Set(rules.flatMap(r => r.at)
+        .flatMap(a => [...a.matchAll(/(?:min|max)-width:\s*(\d+(?:\.\d+)?)px/gi)].map(m => Number(m[1]))))]
+        .sort((a, b) => a - b);
+    const between = cuts.slice(1).map((c, i) => (cuts[i] + c) / 2);
+    const outside = cuts.length ? [cuts[0] - 1, cuts.at(-1) + 1] : [];
+    return [...new Set([...TOUCH_WIDTHS, ...cuts, ...between, ...outside])].sort((a, b) => a - b);
+}
+
+// `html` : source de index.html (témoins qui y posent un bloc <style>).
+function touchProblems(replace = {}, html = readText('index.html')) {
     const out = [];
     for (const js of [false, true]) {
-        const doc = loadPage('index.html');
+        const doc = parseHTML(html);
         byTag(doc, 'html')[0].attrs.class = js ? 'js' : '';
         const band = byId(doc, 'scene-band'), labels = byId(doc, 'labels');
         if (!band || !labels) return ['index.html : #scene-band et #labels attendus'];
@@ -107,7 +195,7 @@ function touchProblems(replace = {}) {
         const rules = pageRules(doc, replace);
         const above = [];
         for (let n = band.parent; n && n.tag !== '#root'; n = n.parent) above.push(n);
-        for (const width of TOUCH_WIDTHS) {
+        for (const width of touchWidths(rules)) {
             for (const reducedMotion of [false, true]) {
                 const ta = el => cascaded(rules, el, 'touch-action', { width, reducedMotion });
                 const at = `${width}px${js ? ', JS' : ''}${reducedMotion ? ', mouvement réduit' : ''}`;
@@ -155,7 +243,15 @@ const TOUCH_DEFECTS = [
     ['touch-action: none sur <main>', BASE_CSS, later('main { touch-action: none; }'), '<main>'],
     ['touch-action: none sur la bande en mouvement réduit', ACCUEIL,
         later('@media (prefers-reduced-motion: reduce) { .scene-band { touch-action: none; } }'), 'mouvement réduit, <div#scene-band>'],
-    ['touch-action retiré de la règle de base', ACCUEIL, css => css.replace(/touch-action: pan-y pinch-zoom;/, ''), '<div#scene-band>']
+    ['touch-action retiré de la règle de base', ACCUEIL, css => css.replace(/touch-action: pan-y pinch-zoom;/, ''), '<div#scene-band>'],
+    // Plages qu'une liste fixe de largeurs ne voit pas : entre deux largeurs
+    // du test, au-dessus de la plus grande, au-dessous de la plus petite.
+    ['touch-action: none sur la bande entre 900 et 1100 px', ACCUEIL,
+        later('@media (min-width: 900px) and (max-width: 1100px) { .scene-band { touch-action: none; } }'), '900px, <div#scene-band>'],
+    ['touch-action: none sur la bande en très grand écran', ACCUEIL,
+        later('@media (min-width: 1440px) { .scene-band { touch-action: none; } }'), '1440px, <div#scene-band>'],
+    ['touch-action: none sur la bande en très petit écran', ACCUEIL,
+        later('@media (max-width: 340px) { .scene-band { touch-action: none; } }'), '340px, <div#scene-band>']
 ];
 for (const [name, sheet, defect, expected] of TOUCH_DEFECTS) {
     test(`témoin : ${name} est signalé`, () => {
@@ -165,6 +261,32 @@ for (const [name, sheet, defect, expected] of TOUCH_DEFECTS) {
         assert.ok(found.some(p => p.includes(expected)), `attendu « ${expected} », signalé : ${JSON.stringify(found)}`);
     });
 }
+
+// Un bloc <style> de la page compte comme une feuille, à sa place dans le
+// document : après les <link>, il l'emporte ; avant, accueil.css garde le
+// dernier mot à spécificité égale (contre-témoin plus bas).
+const INDEX = 'index.html';
+const styleBefore = (anchor, css) => html => html.replace(anchor, `<style>${css}</style>\n    $&`);
+const PAGE_STYLE_DEFECTS = [
+    ['bloc <style> dans <head> qui pose touch-action: none sur la bande',
+        styleBefore('</head>', '.scene-band { touch-action: none; }'), '<div#scene-band>'],
+    ['bloc <style> en fin de page qui pose touch-action: none sur le canevas',
+        styleBefore('<script src="assets/js/ui.js">', '#scene { touch-action: none; }'), '<canvas#scene>']
+];
+for (const [name, defect, expected] of PAGE_STYLE_DEFECTS) {
+    test(`témoin : ${name} est signalé`, () => {
+        const html = defect(readText(INDEX));
+        assert.notEqual(html, readText(INDEX), 'le défaut doit modifier index.html');
+        const found = touchProblems({}, html);
+        assert.ok(found.some(p => p.includes(expected)), `attendu « ${expected} », signalé : ${JSON.stringify(found)}`);
+    });
+}
+
+test('contre-témoin : bloc <style> posé avant les feuilles liées, accueil.css l\'emporte, rien de signalé', () => {
+    const html = styleBefore('<link rel="stylesheet" href="assets/css/base.css">', '.scene-band { touch-action: none; }')(readText(INDEX));
+    assert.notEqual(html, readText(INDEX), 'la retouche doit modifier index.html');
+    assert.deepEqual(touchProblems({}, html), []);
+});
 
 // Chaque façon de poser touch-action depuis scene.js doit être signalée.
 const SCRIPT_DEFECTS = [

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadCSS, pageRules, rulesFor } from './helpers/css.mjs';
+import { loadCSS, parseCSS, pageRules, rulesFor } from './helpers/css.mjs';
 import { PAGES, loadPage, parseHTML, byClass, byTag, hasClass, readText } from './helpers/html.mjs';
 import { cascaded } from './helpers/cascade.mjs';
 
@@ -41,6 +41,13 @@ test('pageRules : une feuille externe (Google Fonts) est ignorée, les feuilles 
         + '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">'
         + `<link rel="stylesheet" href="${BASE}"></head>`);
     assert.deepEqual(pageRules(doc), loadCSS(BASE));
+});
+
+test('pageRules : les blocs <style> de la page comptent, à leur place parmi les feuilles liées', () => {
+    const doc = parseHTML('<head><style>a { color: red; }</style>'
+        + `<link rel="stylesheet" href="${BASE}"></head>`
+        + '<body><p>x</p><style>b { color: blue; }</style></body>');
+    assert.deepEqual(pageRules(doc), [...parseCSS('a { color: red; }'), ...loadCSS(BASE), ...parseCSS('b { color: blue; }')]);
 });
 
 // La page avec ou sans la classe js, menu ouvert ou non.
