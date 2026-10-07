@@ -20,6 +20,8 @@ before(async () => {
     writeFileSync(join(dir, 'nouveau.pdf'), 'pdf');
     mkdirSync(join(dir, 'docs'));
     writeFileSync(join(dir, 'docs', 'secret.md'), 'secret');
+    mkdirSync(join(dir, '.secret'));
+    writeFileSync(join(dir, '.secret', 'x.txt'), 'cache');
     mkdirSync(join(dir, 'lent'));
     writeFileSync(join(dir, 'lent', 'x.js'), '1');
     writeFileSync(join(dir, '_redirects'),
@@ -85,6 +87,78 @@ test('remontée hors du site refusée', async () => {
     const r = await fetch(`${base}/..%2fhors-site.txt`);
     assert.equal(r.status, 404);
     assert.doesNotMatch(await r.text(), /dehors/);
+});
+
+test('fichiers cachés (segment commençant par un point) refusés comme un fichier absent', async () => {
+    for (const chemin of ['/.secret/x.txt', '/%2esecret/x.txt', '/docs/..%2f.secret/x.txt', '/%5C.secret%5Cx.txt']) {
+        const r = await fetch(`${base}${chemin}`);
+        assert.equal(r.status, 404, chemin);
+        const corps = await r.text();
+        assert.doesNotMatch(corps, /cache/, chemin);
+        assert.match(corps, /introuvable/, `${chemin} : la page 404 habituelle`);
+    }
+});
+
+test('Accept-Ranges: bytes sur une réponse de fichier, Cache-Control no-store conservé', async () => {
+    const r = await fetch(`${base}/nouveau.pdf`);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('accept-ranges'), 'bytes');
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+    assert.equal(await r.text(), 'pdf');
+});
+
+const partiel = (plage, chemin = '/nouveau.pdf') => fetch(`${base}${chemin}`, { headers: { Range: plage } });
+
+test('Range bytes=0-1 : 206 avec exactement ces octets', async () => {
+    const r = await partiel('bytes=0-1');
+    assert.equal(r.status, 206);
+    assert.equal(r.headers.get('content-range'), 'bytes 0-1/3');
+    assert.equal(r.headers.get('content-length'), '2');
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+    assert.equal(await r.text(), 'pd');
+});
+
+test('Range bytes=1- (fin omise) et fin au-delà de la taille : jusqu\'au dernier octet', async () => {
+    for (const plage of ['bytes=1-', 'bytes=1-99']) {
+        const r = await partiel(plage);
+        assert.equal(r.status, 206, plage);
+        assert.equal(r.headers.get('content-range'), 'bytes 1-2/3', plage);
+        assert.equal(await r.text(), 'df', plage);
+    }
+});
+
+test('Range bytes=-1 (suffixe) : le dernier octet', async () => {
+    const r = await partiel('bytes=-1');
+    assert.equal(r.status, 206);
+    assert.equal(r.headers.get('content-range'), 'bytes 2-2/3');
+    assert.equal(await r.text(), 'f');
+});
+
+test('plage insatisfaisable : 416 avec Content-Range bytes */taille', async () => {
+    for (const plage of ['bytes=5-9', 'bytes=3-', 'bytes=-0']) {
+        const r = await partiel(plage);
+        assert.equal(r.status, 416, plage);
+        assert.equal(r.headers.get('content-range'), 'bytes */3', plage);
+        assert.equal(r.headers.get('cache-control'), 'no-store', plage);
+        await r.text();
+    }
+});
+
+test('plages multiples ou illisibles : réponse 200 complète', async () => {
+    for (const plage of ['bytes=0-0,2-2', 'bytes=abc', 'bytes=-', 'bytes=2-1', 'items=0-1']) {
+        const r = await partiel(plage);
+        assert.equal(r.status, 200, plage);
+        assert.equal(await r.text(), 'pdf', plage);
+    }
+});
+
+test('plage ignorée sur une page 404 et sur une page réécrite par ?nojs', async () => {
+    const absent = await partiel('bytes=0-1', '/nimporte');
+    assert.equal(absent.status, 404);
+    assert.match(await absent.text(), /introuvable/);
+    const sansScript = await partiel('bytes=0-1', '/?nojs');
+    assert.equal(sansScript.status, 200);
+    assert.match(await sansScript.text(), /accueil/);
 });
 
 test('--lent retarde les fichiers du préfixe donné', async () => {

@@ -70,7 +70,9 @@ export const norm = s => s.replace(/\s+/g, ' ').trim();
 export const readText = rel => readFileSync(new URL(rel, ROOT), 'utf8');
 export const loadPage = rel => parseHTML(readText(rel));
 export const fileExists = rel => existsSync(new URL(rel.replace(/^\//, ''), ROOT));
-export const idsInFile = rel => new Set([...readText(rel).matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));
+/** Ids d'un texte HTML : `id="…"` seul, pas `data-id="…"` ni `aria-id="…"`. */
+export const idsIn = text => new Set([...text.matchAll(/(?<![\w-])id="([^"]+)"/g)].map(m => m[1]));
+export const idsInFile = rel => idsIn(readText(rel));
 
 /** Références locales d'une page : href, src, poster, data-video, data-poster. */
 export function localRefs(doc) {
@@ -90,7 +92,8 @@ export function brokenRefs(page, doc, exists = fileExists, idsOf = idsInFile) {
     const broken = [];
     for (const { value } of localRefs(doc)) {
         const [path, frag] = value.split('#');
-        const file = path === '' ? page : path.replace(/^\//, '');
+        // « #x » seul vise la page courante ; la racine du site (« / », « /#x ») est index.html.
+        const file = path === '' ? page : (path.replace(/^\//, '') || 'index.html');
         if (!exists(file)) { broken.push(value); continue; }
         if (frag && !idsOf(file).has(frag)) broken.push(value);
     }

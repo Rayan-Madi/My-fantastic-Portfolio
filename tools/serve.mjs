@@ -3,10 +3,13 @@
 // cache. Aucune dépendance.
 //
 //   node tools/serve.mjs                  http://127.0.0.1:4173/
+//   node tools/serve.mjs --port=4174      autre port (la variable PORT marche aussi)
 //   node tools/serve.mjs --lent=/assets/vendor/   retarde ce dossier de 5 s
 //   HOST=0.0.0.0 node tools/serve.mjs     ouvert au réseau local (téléphone)
 //
-// Ajouter ?nojs à une adresse sert la page sans aucun script.
+// Ajouter ?nojs à une adresse sert la page sans aucun script. Les requêtes
+// partielles (Range) sont servies, Safari iOS en a besoin pour lire un mp4.
+// Les chemins à segment caché (.git, .claude, …) répondent 404.
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
@@ -56,9 +59,15 @@ export function stripScripts(html) {
     return html.replace(/<script\b[\s\S]*?<\/script\s*>/gi, '');
 }
 
+// « . » et « .. » ne sont pas des noms : la garde de remontée plus bas s'en charge.
+const estCache = segment => segment.startsWith('.') && segment !== '.' && segment !== '..';
+
 async function resolveFile(base, pathname) {
     let path;
     try { path = decodeURIComponent(pathname); } catch { return null; }
+    // Aucun fichier caché (.git, .claude, …), même ouvert au réseau local.
+    // Sous Windows, l'antislash sépare aussi les segments.
+    if (path.split(/[\\/]/).some(estCache)) return null;
     const candidates = path.endsWith('/') ? [path + 'index.html'] : [path, path + '.html'];
     for (const candidate of candidates) {
         const full = normalize(join(base, candidate));
@@ -70,7 +79,21 @@ async function resolveFile(base, pathname) {
     return null;
 }
 
-async function send(res, file, status, nojs) {
+/**
+ * Plage « bytes=début-fin », « bytes=début- » ou « bytes=-n » (les n derniers
+ * octets). Renvoie { start, end }, 'hors' si elle sort du fichier, ou null
+ * pour servir le fichier entier (pas d'en-tête, plages multiples, illisible).
+ */
+function byteRange(header, size) {
+    const m = /^bytes=(\d*)-(\d*)$/.exec(header ?? '');
+    if (!m || (m[1] === '' && m[2] === '')) return null;
+    if (m[1] !== '' && m[2] !== '' && Number(m[2]) < Number(m[1])) return null;
+    const start = m[1] === '' ? Math.max(size - Number(m[2]), 0) : Number(m[1]);
+    const end = m[1] === '' || m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
+    return start >= size ? 'hors' : { start, end };
+}
+
+async function send(req, res, file, status, nojs) {
     const headers = { 'Cache-Control': 'no-store' };
     if (!file) {
         res.writeHead(status, { ...headers, 'Content-Type': 'text/plain; charset=utf-8' });
@@ -78,8 +101,25 @@ async function send(res, file, status, nojs) {
     }
     const type = TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream';
     let body = await readFile(file);
-    if (nojs && type.startsWith('text/html')) body = Buffer.from(stripScripts(body.toString('utf8')));
-    res.writeHead(status, { ...headers, 'Content-Type': type });
+    const rewritten = nojs && type.startsWith('text/html');
+    if (rewritten) body = Buffer.from(stripScripts(body.toString('utf8')));
+    headers['Accept-Ranges'] = 'bytes';
+    // Une plage ne s'applique qu'à une réponse 200 non réécrite par ?nojs.
+    const range = status === 200 && !rewritten ? byteRange(req.headers.range, body.length) : null;
+    if (range === 'hors') {
+        res.writeHead(416, { ...headers, 'Content-Range': `bytes */${body.length}` });
+        return res.end();
+    }
+    headers['Content-Type'] = type;
+    if (range) {
+        res.writeHead(206, {
+            ...headers,
+            'Content-Range': `bytes ${range.start}-${range.end}/${body.length}`,
+            'Content-Length': range.end - range.start + 1
+        });
+        return res.end(body.subarray(range.start, range.end + 1));
+    }
+    res.writeHead(status, { ...headers, 'Content-Length': body.length });
     res.end(body);
 }
 
@@ -98,10 +138,10 @@ export function createSiteServer({ root = SITE, slow = null } = {}) {
                     res.writeHead(rule.status, { Location: rule.to, 'Cache-Control': 'no-store' });
                     return res.end();
                 }
-                return send(res, await resolveFile(base, rule.to), rule.status, nojs);
+                return await send(req, res, await resolveFile(base, rule.to), rule.status, nojs);
             }
-            if (file) return send(res, file, 200, nojs);
-            return send(res, await resolveFile(base, '/404.html'), 404, nojs);
+            if (file) return await send(req, res, file, 200, nojs);
+            return await send(req, res, await resolveFile(base, '/404.html'), 404, nojs);
         } catch (err) {
             res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
             res.end(String(err));

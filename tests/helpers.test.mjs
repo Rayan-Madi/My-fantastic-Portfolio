@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseHTML, byClass, byTag, byId, text, norm, localRefs, brokenRefs } from './helpers/html.mjs';
+import { parseHTML, byClass, byTag, byId, text, norm, localRefs, brokenRefs, idsIn } from './helpers/html.mjs';
 import { parseCSS, rulesFor } from './helpers/css.mjs';
 
 test('HTML : imbrication, éléments vides et contenu de script', () => {
@@ -31,6 +31,21 @@ test('liens locaux : externes ignorés, fichiers et fragments absents détectés
     const exists = f => f === 'page.html';
     const idsOf = () => new Set(['ici']);
     assert.deepEqual(brokenRefs('index.html', doc, exists, idsOf), ['absent.html', 'page.html#ailleurs']);
+});
+
+test('liens locaux : la racine du site se résout vers index.html', () => {
+    const doc = parseHTML(`<a href="/#ici">a</a><a href="/">b</a>`);
+    const existsPour = [], idsPour = [];
+    const exists = f => { existsPour.push(f); return true; };
+    const idsOf = f => { idsPour.push(f); return new Set(['ici']); };
+    assert.deepEqual(brokenRefs('contact.html', doc, exists, idsOf), []);
+    assert.deepEqual(existsPour, ['index.html', 'index.html'], 'la racine est index.html, pas la page courante ni un chemin vide');
+    assert.deepEqual(idsPour, ['index.html'], 'le fragment est cherché dans index.html');
+});
+
+test('ids : data-id et autres attributs en -id ne comptent pas', () => {
+    assert.deepEqual(idsIn('<p data-id="faux" id="vrai">'), new Set(['vrai']));
+    assert.deepEqual(idsIn('<p aria-id="faux" xid="faux">'), new Set());
 });
 
 test('CSS : règles, @media imbriqué, @import et @keyframes', () => {
