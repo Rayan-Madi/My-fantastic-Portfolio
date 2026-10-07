@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadCSS, parseCSS, rulesFor } from './helpers/css.mjs';
-import { PAGES, loadPage, byClass, byTag, readText } from './helpers/html.mjs';
+import { PAGES, EXTERNAL, loadPage, parseHTML, byClass, byTag, hasClass, readText } from './helpers/html.mjs';
 import { cascaded } from './helpers/cascade.mjs';
 
 const rules = loadCSS('assets/css/base.css');
@@ -36,12 +36,21 @@ test('sans JS, les liens passent sous le logo s\'ils ne tiennent pas', () => {
 const WIDTHS = [320, 375, 720];
 const BASE = 'assets/css/base.css';
 
-// Règles des feuilles liées par la page, dans l'ordre des <link> ;
-// `replace` substitue le texte d'une feuille (témoins).
+// Règles des feuilles locales liées par la page, dans l'ordre des <link> ;
+// une feuille externe (Google Fonts, tâche 9) n'est pas lue : elle ne
+// déclare que des @font-face. `replace` substitue le texte d'une feuille
+// (témoins).
 function pageRules(doc, replace = {}) {
-    return byTag(doc, 'link').filter(l => l.attrs.rel === 'stylesheet')
+    return byTag(doc, 'link').filter(l => l.attrs.rel === 'stylesheet' && !EXTERNAL.test(l.attrs.href))
         .flatMap(l => parseCSS(replace[l.attrs.href] ?? readText(l.attrs.href)));
 }
+
+test('pageRules : une feuille externe (Google Fonts) est ignorée, les feuilles locales restent lues', () => {
+    const doc = parseHTML('<head>'
+        + '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">'
+        + `<link rel="stylesheet" href="${BASE}"></head>`);
+    assert.deepEqual(pageRules(doc), loadCSS(BASE));
+});
 
 // La page avec ou sans la classe js, menu ouvert ou non.
 function pageIn(page, { js, open = false }) {
@@ -50,6 +59,9 @@ function pageIn(page, { js, open = false }) {
     if (open) byClass(doc, 'nav-links')[0].attrs.class += ' open';
     return doc;
 }
+
+const POSITIONED = ['relative', 'absolute', 'fixed', 'sticky'];
+const tagOf = n => `<${n.tag}${n.attrs.class ? '.' + n.attrs.class : ''}>`;
 
 // Écarts au comportement attendu du menu mobile ; [] si tout va bien.
 function navProblems(doc, rules, width, { js, open = false }) {
@@ -66,7 +78,7 @@ function navProblems(doc, rules, width, { js, open = false }) {
     const zero = v => v !== undefined && /^[+-]?0*\.?0+(?:[a-z]+|%)?$/i.test(v);
     const shown = (el, label) => {
         for (let n = el; n && n.tag !== '#root'; n = n.parent) {
-            const who = `${label}, <${n.tag}${n.attrs.class ? '.' + n.attrs.class : ''}>`;
+            const who = `${label}, ${tagOf(n)}`;
             check(n, 'display', v => v !== 'none', who);
             check(n, 'visibility', v => v !== 'hidden' && v !== 'collapse', who);
             check(n, 'opacity', v => v === undefined || Number(v) > 0, who);
@@ -103,6 +115,18 @@ function navProblems(doc, rules, width, { js, open = false }) {
         check(links, 'display', v => v === 'flex', '.nav-links ouvert');
         check(links, 'position', v => v === 'absolute', '.nav-links ouvert');
         check(links, 'top', v => v === '100%', '.nav-links ouvert');   // sous la barre, pas sur le hamburger
+        // top: 100% ne pose le panneau sous la barre que si son bloc conteneur est
+        // l'en-tête ou la barre, tous deux pleine largeur : le plus proche ancêtre
+        // positionné doit être l'un des deux. Seule `position` compte : un bloc
+        // conteneur créé par un flou ou une transformation n'est pas une ancre.
+        let anchor = links.parent;
+        while (anchor && anchor.tag !== '#root'
+            && !POSITIONED.includes(cascaded(rules, anchor, 'position', { width }))) anchor = anchor.parent;
+        if (!anchor || anchor.tag === '#root') {
+            out.push(`${width}px, .nav-links ouvert : aucun ancêtre positionné, panneau placé contre la fenêtre`);
+        } else if (anchor.tag !== 'header' && !hasClass(anchor, 'navbar')) {
+            out.push(`${width}px, .nav-links ouvert : ancré à ${tagOf(anchor)}, ni à l'en-tête ni à la barre`);
+        }
         check(links, 'left', v => v === '0', '.nav-links ouvert');
         check(links, 'right', v => v === '0', '.nav-links ouvert');
         check(links, 'justify-self', v => v === 'stretch', '.nav-links ouvert');
@@ -133,6 +157,14 @@ for (const page of PAGES) {
 // Témoins : chaque défaut, appliqué à base.css, doit être signalé.
 const add = (rule, media = '(max-width: 720px)') => css => `${css}\n@media ${media} { ${rule} }\n`;
 const drop = (re, keep = '') => css => css.replace(re, keep);
+// Plusieurs retouches à la suite ; chacune doit modifier la feuille.
+const both = (...steps) => css => steps.reduce((c, step) => {
+    const next = step(c);
+    assert.notEqual(next, c, 'chaque étape du défaut doit modifier la feuille');
+    return next;
+}, css);
+const headerStatic = drop(/(^header \{[^}]*?)position: sticky;/m, '$1position: static;');
+const headerNoBlur = drop(/(^header \{[^}]*?)\s*backdrop-filter: blur\(10px\);\s*-webkit-backdrop-filter: blur\(10px\);/m, '$1');
 const DEFECTS = [
     ['liens masqués sans JS (ancien défaut)', { js: false }, add('.nav-links { display: none; }')],
     ['liens masqués via html:not(.js)', { js: false }, add('html:not(.js) .nav-links { display: none; }')],
@@ -166,7 +198,16 @@ const DEFECTS = [
     ['panneau ouvert replié par overflow-x seul (overflow-y visible devient auto)', { js: true, open: true },
         add('.js .nav-links { max-height: 0; overflow-x: auto; }')],
     ['panneau sans justify-self: stretch', { js: true, open: true }, drop(/justify-self: stretch;/)],
-    ['panneau de largeur fixe', { js: true, open: true }, add('.js .nav-links { width: 240px; }')]
+    ['panneau de largeur fixe', { js: true, open: true }, add('.js .nav-links { width: 240px; }')],
+    // Mesuré dans Chromium 152 à 375 × 812, menu ouvert : livré, panneau à y = 63.
+    // En-tête statique : toujours 63, le backdrop-filter de l'en-tête le garde
+    // comme bloc conteneur ; signalé quand même, l'ancre ne doit pas dépendre d'un flou.
+    ['panneau sans ancre : en-tête en position: static', { js: true, open: true }, headerStatic],
+    // Sans le flou en plus : panneau à y = 812, sous la fenêtre.
+    ['panneau sous la fenêtre : en-tête statique et sans flou', { js: true, open: true }, both(headerStatic, headerNoBlur)],
+    // Ancré au <body> : panneau à y = 3088, au bas de la page.
+    ['panneau ancré au <body> : en-tête statique, sans flou, body en position: relative', { js: true, open: true },
+        both(headerStatic, headerNoBlur, add('body { position: relative; }'))]
 ];
 
 for (const [name, state, defect] of DEFECTS) {
@@ -176,3 +217,10 @@ for (const [name, state, defect] of DEFECTS) {
         assert.ok(problemsAt('index.html', state, { [BASE]: css }).length > 0, 'défaut non signalé');
     });
 }
+
+// Contre-témoin : la barre positionnée est une ancre valable, pleine largeur et
+// de même bas que l'en-tête (panneau à y = 63 dans Chromium 152, comme livré).
+test('contre-témoin : panneau ancré à la barre (.navbar en position: relative), rien de signalé', () => {
+    const css = add('.js .navbar { position: relative; }')(readText(BASE));
+    assert.deepEqual(problemsAt('index.html', { js: true, open: true }, { [BASE]: css }), []);
+});
