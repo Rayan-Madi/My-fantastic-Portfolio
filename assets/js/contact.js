@@ -34,7 +34,7 @@
             status.className = 'form-status ok';
         } catch (err) {
             status.innerHTML =
-                'L\'envoi a échoué. Écris-moi directement à ' +
+                'L\'envoi a échoué. Écrivez-moi directement à ' +
                 '<a href="mailto:madirayan75015@gmail.com">madirayan75015@gmail.com</a>.';
             status.className = 'form-status err';
         } finally {

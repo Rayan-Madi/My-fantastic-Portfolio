@@ -54,9 +54,11 @@
                                 <input type="email" id="email" name="email" required placeholder="vous@exemple.com" autocomplete="email">
                             </div>
                             <div class="form-group">
-                                <label for="subject">MESSAGE</label>
-                                <textarea id="subject" name="subject" rows="5" required placeholder="Décrivez votre projet…"></textarea>
+                                <label for="message">MESSAGE</label>
+                                <textarea id="message" name="message" rows="5" required placeholder="Décrivez votre projet…"></textarea>
                             </div>
+                            <input type="hidden" name="subject" value="Nouveau message depuis le portfolio">
+                            <input type="text" name="_gotcha" tabindex="-1" autocomplete="off" style="display:none">
                             <button type="submit" class="btn submit-btn">
                                 <span>Envoyer</span>
                                 <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-arrow"></use></svg>
@@ -82,7 +84,7 @@
                                 </a>
                                 <a href="https://www.linkedin.com/in/rayan-madi-/" target="_blank" rel="noopener">
                                     <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-linkedin"></use></svg>
-                                    linkedin.com/in/rayan-madi
+                                    linkedin.com/in/rayan-madi-
                                 </a>
                                 <a href="https://github.com/Rayan-Madi" target="_blank" rel="noopener">
                                     <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-github"></use></svg>
