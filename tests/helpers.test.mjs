@@ -96,6 +96,22 @@ test('cascade : spécificité', () => {
     assert.deepEqual(specificity('*'), [0, 0, 0]);
 });
 
+test('cascade : :target vise l\'élément dont l\'id est le fragment de l\'adresse', () => {
+    const doc = parseHTML(`<html class="js"><body><article class="reveal" id="battle">b</article>
+        <article class="reveal" id="femed">f</article><article class="reveal">sans id</article></body></html>`);
+    const battle = byId(doc, 'battle'), femed = byId(doc, 'femed'), [, , anon] = byTag(doc, 'article');
+    assert.equal(matches(battle, '.js .reveal:target', { target: 'battle' }), true);
+    assert.equal(matches(femed, '.js .reveal:target', { target: 'battle' }), false);
+    assert.equal(matches(battle, '.reveal:target'), false, 'adresse sans fragment : aucune cible');
+    assert.equal(matches(anon, '.reveal:target'), false, 'sans id ni fragment, pas de cible non plus');
+    assert.equal(matches(battle, '.reveal:not(:target)', { target: 'battle' }), false, 'le fragment passe sous :not()');
+    assert.deepEqual(specificity('.js .reveal:target'), [0, 3, 0]);
+    const rules = parseCSS('.js .reveal:target { transform: none; } .js .reveal { transform: translateY(9px); }');
+    assert.equal(cascaded(rules, battle, 'transform', { width: 1000, target: 'battle' }), 'none', 'la plus spécifique gagne, même placée avant');
+    assert.equal(cascaded(rules, femed, 'transform', { width: 1000, target: 'battle' }), 'translateY(9px)');
+    assert.equal(cascaded(rules, battle, 'transform', { width: 1000 }), 'translateY(9px)');
+});
+
 test('cascade : spécificité, ordre, !important, style en ligne, @media et raccourcis', () => {
     const doc = parseHTML(`<html><body><ul class="nav-links"><li><a>x</a></li></ul><p style="display: none">p</p></body></html>`);
     const [ul] = byClass(doc, 'nav-links'), [a] = byTag(doc, 'a'), [p] = byTag(doc, 'p');
@@ -165,4 +181,26 @@ test('cascade : margin et padding (1 à 4 valeurs), alias logiques des côtés e
     assert.equal(get(c, 'max-width'), '20rem', 'max-inline-size');
     assert.deepEqual(sides(d, 'margin'), ['0', 'auto', '0', 'auto'], 'le raccourci posé après remplace les alias logiques');
     assert.deepEqual(sides(d, 'padding'), [undefined, '6px', undefined, '6px'], 'padding-inline : une valeur pour les deux côtés');
+});
+
+test('cascade : raccourci transition (propriétés et durées, liste à virgules)', () => {
+    const doc = parseHTML(`<p class="a"></p><p class="b"></p><p class="c"></p><p class="d"></p><p class="e"></p>`);
+    const [a, b, c, d, e] = byTag(doc, 'p');
+    const rules = parseCSS(`
+        .a { transition: opacity .5s var(--ease), transform .5s var(--ease); }
+        .b { transition: none; }
+        .c { transition: .3s ease-in 1s; }
+        .d { transition: transform 250ms cubic-bezier(.22, .8, .3, 1); transition-property: opacity; }
+        .e { transition-duration: 2s; transition: color .2s steps(4, end); }`);
+    const get = (el, prop) => cascaded(rules, el, prop, { width: 400 });
+    assert.equal(get(a, 'transition-property'), 'opacity, transform');
+    assert.equal(get(a, 'transition-duration'), '.5s, .5s', 'var() est lue comme fonction de temps');
+    assert.equal(get(b, 'transition-property'), 'none');
+    assert.equal(get(b, 'transition-duration'), '0s', 'durée absente : 0s');
+    assert.equal(get(c, 'transition-property'), 'all', 'propriété absente : all');
+    assert.equal(get(c, 'transition-duration'), '.3s', 'le premier temps est la durée, le second le délai');
+    assert.equal(get(d, 'transition-property'), 'opacity', 'la propriété longue posée après remplace le raccourci');
+    assert.equal(get(d, 'transition-duration'), '250ms');
+    assert.equal(get(e, 'transition-duration'), '.2s', 'le raccourci posé après remplace la propriété longue');
+    assert.equal(get(e, 'transition-property'), 'color');
 });

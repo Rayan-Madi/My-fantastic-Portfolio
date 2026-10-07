@@ -101,6 +101,11 @@ img { max-width: 100%; }
    posée dans <head>) : sans JS, tout reste visible. Le premier
    écran n'en porte jamais, pour ne pas attendre Three.js.   */
 .js .reveal { opacity: 0; transform: translateY(9px); }
+/* Cible d'une ancre (mesprojets#battle) : ni décalage ni glissement. Le
+   navigateur la place sous la barre d'après sa boîte du moment ; décalée
+   de 9 px, ou encore en train de remonter (déjà apparue quand :target
+   arrive), elle finissait à 3 px de la barre. Seul le fondu reste. */
+.js .reveal:target { transform: none; transition-property: opacity; }
 .reveal.in {
     opacity: 1;
     transform: none;

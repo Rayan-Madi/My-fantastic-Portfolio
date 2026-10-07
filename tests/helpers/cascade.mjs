@@ -1,8 +1,9 @@
 // Cascade minimale pour les tests : quelle valeur une propriété reçoit
 // pour un élément de la page, à une largeur d'écran donnée. Sélecteurs
-// simples, spécificité, ordre, !important, style en ligne, @media de
-// largeur et de mouvement réduit, quelques raccourcis (font, flex-flow,
-// place-self, inset, overflow, margin, padding, all) et alias logiques
+// simples (:target d'après le fragment de l'adresse), spécificité, ordre,
+// !important, style en ligne, @media de largeur et de mouvement réduit,
+// quelques raccourcis (font, flex-flow, place-self, inset, overflow,
+// margin, padding, transition, all) et alias logiques
 // (margin-inline, padding-block, inline-size…). Pas de mise en page, pas
 // d'héritage. Toute syntaxe inconnue lève une erreur « non géré » : un
 // test qui échoue bruyamment plutôt qu'une règle ignorée.
@@ -89,7 +90,8 @@ function nth(arg, pos) {
 // Pseudo-classes d'état : la page est lue au repos (ni survol, ni focus).
 const AT_REST = new Set(['hover', 'focus', 'focus-visible', 'focus-within', 'active']);
 
-function matchSimple(el, s) {
+// state.target : fragment de l'adresse (sans « # »), pour :target.
+function matchSimple(el, s, state) {
     switch (s.kind) {
         case 'any': return true;
         case 'tag': return el.tag === s.name;
@@ -99,11 +101,12 @@ function matchSimple(el, s) {
         case 'pseudo-element': return false;   // vise ::before/::after, pas l'élément
     }
     if (AT_REST.has(s.name)) return false;
+    if (s.name === 'target') return state.target !== undefined && el.attrs.id === state.target;
     const sib = siblings(el), pos = sib.indexOf(el) + 1;
     const ofType = sib.filter(n => n.tag === el.tag), posType = ofType.indexOf(el) + 1;
     switch (s.name) {
         case 'root': return el.tag === 'html';
-        case 'not': return !splitList(s.arg).some(sel => matches(el, sel));
+        case 'not': return !splitList(s.arg).some(sel => matches(el, sel, state));
         case 'first-child': return pos === 1;
         case 'last-child': return pos === sib.length;
         case 'only-child': return sib.length === 1;
@@ -115,12 +118,12 @@ function matchSimple(el, s) {
     throw new Error(`pseudo-classe non gérée : :${s.name}`);
 }
 
-function matchFrom(el, parts, k) {
-    if (!parts[k].compound.every(s => matchSimple(el, s))) return false;
+function matchFrom(el, parts, k, state) {
+    if (!parts[k].compound.every(s => matchSimple(el, s, state))) return false;
     if (k === 0) return true;
     const step = { ' ': parentEl, '>': parentEl, '+': prevEl, '~': prevEl }[parts[k].comb];
     const once = parts[k].comb === '>' || parts[k].comb === '+';
-    for (let n = step(el); n; n = once ? null : step(n)) if (matchFrom(n, parts, k - 1)) return true;
+    for (let n = step(el); n; n = once ? null : step(n)) if (matchFrom(n, parts, k - 1, state)) return true;
     return false;
 }
 
@@ -129,10 +132,13 @@ function prevEl(el) {
     return sib[sib.indexOf(el) - 1] ?? null;
 }
 
-/** L'élément (nœud de helpers/html.mjs) est-il visé par ce sélecteur ? */
-export function matches(el, selector) {
+/**
+ * L'élément (nœud de helpers/html.mjs) est-il visé par ce sélecteur ?
+ * state = { target } : fragment de l'adresse ; sans lui, :target ne vise rien.
+ */
+export function matches(el, selector, state = {}) {
     const parts = parseComplex(selector);
-    return matchFrom(el, parts, parts.length - 1);
+    return matchFrom(el, parts, parts.length - 1, state);
 }
 
 /** Spécificité [ids, classes/attributs/pseudo-classes, types/pseudo-éléments]. */
@@ -188,6 +194,12 @@ const tokens = v => {
 const SIZE = /^((?:\d*\.?\d+)(?:px|r?em|%|pt|vw|vh|ch|ex)|(?:xx?-|xxx-)?(?:small|large)|medium|smaller|larger|(?:calc|clamp|min|max)\(.*\))(?:\/.*)?$/i;
 // inset : 1 à 4 valeurs, dans l'ordre haut, droite, bas, gauche
 const four = (t, i) => t[i] ?? (i === 3 ? t[1] ?? t[0] : t[0]);
+// transition : liste à virgules « propriété durée fonction délai » ; le
+// premier temps est la durée. Un var() y est lu comme fonction de temps
+// (seul usage du site : var(--ease)).
+const TIME = /^[+-]?(?:\d*\.)?\d+m?s$/i;
+const EASING = /^(?:ease(?:-in|-out|-in-out)?|linear|step-start|step-end|normal|allow-discrete|(?:cubic-bezier|steps|linear|var)\(.*\))$/i;
+const eachTransition = (v, pick) => splitList(v).map(item => pick(tokens(item))).join(', ');
 
 // propriété longue -> { raccourci: valeur longue extraite de la valeur du raccourci }
 const SHORTHANDS = {
@@ -202,6 +214,9 @@ const SHORTHANDS = {
     right: { inset: v => four(tokens(v), 1) },
     bottom: { inset: v => four(tokens(v), 2) },
     left: { inset: v => four(tokens(v), 3) },
+    // propriété absente : all ; durée absente : 0s
+    'transition-property': { transition: v => eachTransition(v, t => t.find(x => !TIME.test(x) && !EASING.test(x)) ?? 'all') },
+    'transition-duration': { transition: v => eachTransition(v, t => t.find(x => TIME.test(x)) ?? '0s') },
     // Alias logiques : page en français, écriture horizontale de gauche à droite
     width: { 'inline-size': v => v },
     'max-width': { 'max-inline-size': v => v }
@@ -236,7 +251,8 @@ function compare(a, b) {
 /**
  * Valeur déclarée gagnante de `prop` pour `el`, ou undefined si aucune
  * règle ne la fixe. `rules` vient de parseCSS (feuilles concaténées dans
- * l'ordre des <link>) ; env = { width, reducedMotion }.
+ * l'ordre des <link>) ; env = { width, reducedMotion, target }, target étant
+ * le fragment de l'adresse pour :target.
  */
 export function cascaded(rules, el, prop, env = {}) {
     if (typeof env.width !== 'number') throw new Error('largeur d\'écran requise (env.width)');
@@ -251,7 +267,7 @@ export function cascaded(rules, el, prop, env = {}) {
     rules.forEach((rule, order) => {
         if (rule.at.some(a => a.startsWith('@keyframes'))) return;
         if (!rule.at.every(a => mediaMatches(a, env))) return;
-        const specs = rule.selectors.filter(s => matches(el, s)).map(specificity);
+        const specs = rule.selectors.filter(s => matches(el, s, env)).map(specificity);
         if (!specs.length) return;
         const spec = [0, ...specs.sort(compare).at(-1)];
         Object.entries(rule.decls).forEach(([name, raw], i) => offer(name, raw, spec, order, i));
