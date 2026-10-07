@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { PAGES, loadPage, parseHTML, byTag, byId, descendants, text, readText } from './helpers/html.mjs';
 import { loadCSS, rulesFor, pageRules } from './helpers/css.mjs';
@@ -93,11 +96,11 @@ function liveLine(js, re) {
     return before.lastIndexOf('/*') <= before.lastIndexOf('*/');
 }
 
+const DRAG_CALL = /^[ \t]*if \(o\.drag\) attachDrag\(o\.host, window, dx => \{ drag \+= dx \* \.006; \}\);/m;
+
 function rotationProblems(js) {
     const out = [];
-    if (!liveLine(js, /^[ \t]*if \(o\.drag\) attachDrag\(o\.host, window, dx => \{ drag \+= dx \* \.006; \}\);/m)) {
-        out.push('écart du glisser non ajouté à drag');
-    }
+    if (!liveLine(js, DRAG_CALL)) out.push('écart du glisser non ajouté à drag');
     if (!liveLine(js, /^[ \t]*angle = clock \* TOUR \+ drag;/m)) out.push('drag absent de l\'angle de caméra');
     return out;
 }
@@ -123,6 +126,49 @@ for (const [name, from, to] of ROTATION_DEFECTS) {
     });
 }
 
+/* ─── Glisser : un seul branchement, celui que garde o.drag ──
+   rotationProblems prouve que l'appel gardé existe, pas qu'il est le seul :
+   un second attachDrag sans garde, posé dessous, ferait tourner la scène
+   de toutes les pages et capterait les gestes au-dessus du formulaire de
+   contact. Le nom attachDrag n'apparaît donc que deux fois, dans l'import
+   et dans l'appel gardé, tous deux du code vivant : un second appel, un
+   alias ou un .call comptent, même en commentaire (un faux rouge se voit,
+   un faux vert non). Et la scène ne réécrit pas o.drag : la garde lirait
+   alors une valeur que la page n'a pas donnée. */
+const DRAG_IMPORT = /^import \{ attachDrag \} from '\.\/drag\.js';/m;
+function dragWiringProblems(js) {
+    const out = [];
+    if (!liveLine(js, DRAG_IMPORT)) out.push('import de attachDrag absent ou commenté');
+    if (!liveLine(js, DRAG_CALL)) out.push('appel de attachDrag gardé par if (o.drag) absent ou commenté');
+    const uses = js.match(/\battachDrag\b/g)?.length ?? 0;
+    if (uses !== 2) out.push(`attachDrag cité ${uses} fois, 2 attendus (import et appel gardé)`);
+    if (/\bo\.drag\s*[|&?]*=(?!=)/.test(js)) out.push('o.drag réécrit dans scene.js');
+    return out;
+}
+
+test('glisser : scene.js ne branche les gestes que si la page passe drag', () => {
+    assert.deepEqual(dragWiringProblems(readText('assets/js/scene.js')), []);
+});
+
+const unguarded = target => `$&\n    attachDrag(${target}, window, dx => { drag += dx * .006; });`;
+const DRAG_WIRING_DEFECTS = [
+    ['second appel sans garde, sur l\'hôte', DRAG_CALL, unguarded('o.host')],
+    ['second appel sans garde, sur le canevas', DRAG_CALL, unguarded('o.canvas')],
+    ['second appel par un alias', DRAG_CALL, '$&\n    const brancher = attachDrag;\n    brancher(o.canvas, window, () => {});'],
+    ['garde toujours vraie : if (o.drag || true)', 'if (o.drag) attachDrag', 'if (o.drag || true) attachDrag'],
+    ['garde retirée', 'if (o.drag) attachDrag', 'attachDrag'],
+    ['o.drag forcé à true avant la garde', 'if (o.drag) attachDrag', 'o.drag = true;\n    if (o.drag) attachDrag'],
+    ['o.drag forcé par ??=', 'if (o.drag) attachDrag', 'o.drag ??= true;\n    if (o.drag) attachDrag'],
+    ['import commenté', DRAG_IMPORT, '// $&']
+];
+for (const [name, from, to] of DRAG_WIRING_DEFECTS) {
+    test(`témoin : ${name} est signalé`, () => {
+        const js = readText('assets/js/scene.js'), broken = js.replace(from, to);
+        assert.notEqual(broken, js, 'le défaut doit modifier scene.js');
+        assert.ok(dragWiringProblems(broken).length > 0, 'défaut non signalé');
+    });
+}
+
 /* ─── Plongée en mouvement réduit : la garde doit être du code vivant ──
    Le test du brief, plus haut, trouve aussi la garde laissée dans un
    commentaire, en fin de ligne ou en bloc, derrière un `if (o.dive) {`. */
@@ -143,6 +189,46 @@ for (const [name, to] of DIVE_DEFECTS) {
         const js = readText('assets/js/scene.js'), broken = js.replace(DIVE_GUARD_TEXT, to);
         assert.notEqual(broken, js, 'le défaut doit modifier scene.js');
         assert.deepEqual(diveProblems(broken), ['plongée non coupée en mouvement réduit']);
+    });
+}
+
+/* ─── Mouvement réduit : reduceMotion lit bien la préférence ──
+   La garde de plongée, l'horloge de rotation et la respiration des nœuds
+   lisent toutes reduceMotion ; les tests ci-dessus ne voient que le nom.
+   Lue sur no-preference, ou forcée à false, la scène bougerait pour qui a
+   demandé le contraire. La définition est du code vivant au niveau du
+   module, et chaque autre mention est une lecture !reduceMotion : une
+   réaffectation, une constante ou un paramètre du même nom qui la masque,
+   une lecture inversée ou doublement niée sont signalés. Une lecture
+   légitime écrite autrement serait un faux rouge, visible. */
+const REDUCE_DEF = /^const reduceMotion = matchMedia\('\(prefers-reduced-motion: reduce\)'\)\.matches;/m;
+function reduceMotionProblems(js) {
+    const out = [];
+    if (!liveLine(js, REDUCE_DEF)) out.push('reduceMotion ne lit pas prefers-reduced-motion: reduce au niveau du module');
+    const bare = [...js.matchAll(/(!*)\breduceMotion\b/g)].filter(m => m[1] !== '!').length;
+    if (bare !== 1) out.push(`reduceMotion cité ${bare} fois sans être lu en !reduceMotion, 1 attendu (sa définition)`);
+    return out;
+}
+
+test('mouvement réduit : reduceMotion lit prefers-reduced-motion: reduce et n\'est jamais réécrit', () => {
+    assert.deepEqual(reduceMotionProblems(readText('assets/js/scene.js')), []);
+});
+
+const SCENE_START = 'export function initScene(o) {';
+const REDUCE_DEFECTS = [
+    ['préférence lue sur no-preference', '(prefers-reduced-motion: reduce)', '(prefers-reduced-motion: no-preference)'],
+    ['reduceMotion forcé à false au niveau du module', REDUCE_DEF, 'const reduceMotion = false;'],
+    ['reduceMotion masqué par une constante dans initScene', SCENE_START, `${SCENE_START}\n    const reduceMotion = false;`],
+    ['reduceMotion masqué par un paramètre de initScene', SCENE_START, 'export function initScene(o, reduceMotion = false) {'],
+    ['définition dans un bloc de commentaire', REDUCE_DEF, '/*\n$&\n*/'],
+    ['lecture inversée dans la boucle', 'if (!reduceMotion) clock', 'if (reduceMotion) clock'],
+    ['lecture doublement niée dans la boucle', 'if (!reduceMotion) clock', 'if (!!reduceMotion) clock']
+];
+for (const [name, from, to] of REDUCE_DEFECTS) {
+    test(`témoin : ${name} est signalé`, () => {
+        const js = readText('assets/js/scene.js'), broken = js.replace(from, to);
+        assert.notEqual(broken, js, 'le défaut doit modifier scene.js');
+        assert.ok(reduceMotionProblems(broken).length > 0, 'défaut non signalé');
     });
 }
 
@@ -212,12 +298,19 @@ function touchProblems(replace = {}, html = readText('index.html')) {
 // Un script qui pose touch-action passerait outre la feuille, quelle que
 // soit la forme : style.touchAction, setProperty, cssText, attribut style.
 // Aucun script n'en parle aujourd'hui, donc toute mention compte, même
-// en commentaire : un faux rouge se voit, un faux vert non.
+// en commentaire : un faux rouge se voit, un faux vert non. Scripts lus :
+// chaque fichier sous assets/js, sous-dossiers compris, et chaque <script>
+// en ligne de index.html, module ou classique (celui du <head> en est un).
 const SETS_TOUCH_ACTION = /touchAction|touch-action/;
-const siteScripts = () => [
-    ...readdirSync(new URL('../assets/js/', import.meta.url)).filter(f => f.endsWith('.js'))
-        .map(f => [`assets/js/${f}`, readText(`assets/js/${f}`)]),
-    ['index.html (module)', moduleScript('index.html')]
+const inlineScripts = html => byTag(parseHTML(html), 'script').filter(s => !('src' in s.attrs))
+    .map((s, i) => [`index.html (script en ligne n°${i + 1}, ${s.attrs.type === 'module' ? 'module' : 'classique'})`, text(s)]);
+// `dir` : dossier lu à la place de assets/js (témoin du sous-dossier).
+const JS_DIR = new URL('../assets/js/', import.meta.url);
+const siteScripts = (html = readText('index.html'), dir = JS_DIR) => [
+    ...readdirSync(dir, { recursive: true })
+        .map(f => f.replaceAll('\\', '/')).filter(f => f.endsWith('.js'))
+        .map(f => [`assets/js/${f}`, readFileSync(new URL(f, dir), 'utf8')]),
+    ...inlineScripts(html)
 ];
 const scriptProblems = scripts => scripts.filter(([, src]) => SETS_TOUCH_ACTION.test(src)).map(([file]) => `${file} pose touch-action`);
 
@@ -303,6 +396,37 @@ for (const [name, line] of SCRIPT_DEFECTS) {
         assert.deepEqual(scriptProblems(scripts), ['assets/js/scene.js pose touch-action']);
     });
 }
+
+// Un <script> en ligne de index.html, classique ou module, doit être lu.
+const TOUCH_SET = "document.getElementById('scene-band').style.touchAction = 'none';";
+const PAGE_SCRIPT_DEFECTS = [
+    ['script classique avant ui.js', '<script src="assets/js/ui.js">', `<script>${TOUCH_SET}</script>\n    $&`,
+        'index.html (script en ligne n°2, classique) pose touch-action'],
+    ['script classique du <head>', "classList.add('js');", `$& ${TOUCH_SET}`,
+        'index.html (script en ligne n°1, classique) pose touch-action'],
+    ['script module', 'const galaxy = initScene(', `${TOUCH_SET}\n        $&`,
+        'index.html (script en ligne n°2, module) pose touch-action']
+];
+for (const [name, from, to, expected] of PAGE_SCRIPT_DEFECTS) {
+    test(`témoin : ${name} de index.html qui pose touch-action est signalé`, () => {
+        const html = readText(INDEX).replace(from, to);
+        assert.notEqual(html, readText(INDEX), 'le défaut doit modifier index.html');
+        assert.deepEqual(scriptProblems(siteScripts(html)), [expected]);
+    });
+}
+
+test('témoin : script d\'un sous-dossier de assets/js qui pose touch-action est signalé', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'scene-test-'));
+    try {
+        mkdirSync(join(dir, 'galaxie'));
+        writeFileSync(join(dir, 'galaxie', 'toucher.js'), TOUCH_SET);
+        writeFileSync(join(dir, 'sain.js'), '// rien à signaler');
+        assert.deepEqual(scriptProblems(siteScripts(undefined, pathToFileURL(dir + '/'))),
+            ['assets/js/galaxie/toucher.js pose touch-action']);
+    } finally {
+        rmSync(dir, { recursive: true });
+    }
+});
 
 // Contre-témoins : la même chose écrite autrement, rien de signalé.
 const TOUCH_SAME = [
