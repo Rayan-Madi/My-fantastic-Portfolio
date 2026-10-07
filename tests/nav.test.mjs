@@ -62,6 +62,9 @@ function pageIn(page, { js, open = false }) {
 
 const POSITIONED = ['relative', 'absolute', 'fixed', 'sticky'];
 const tagOf = n => `<${n.tag}${n.attrs.class ? '.' + n.attrs.class : ''}>`;
+// Un axe rogne s'il n'est pas en visible, ou si l'autre axe n'est ni
+// visible ni clip (visible devient alors auto).
+const clips = (me, other) => me !== 'visible' || !['visible', 'clip'].includes(other);
 
 // Écarts au comportement attendu du menu mobile ; [] si tout va bien.
 function navProblems(doc, rules, width, { js, open = false }) {
@@ -82,11 +85,8 @@ function navProblems(doc, rules, width, { js, open = false }) {
             check(n, 'display', v => v !== 'none', who);
             check(n, 'visibility', v => v !== 'hidden' && v !== 'collapse', who);
             check(n, 'opacity', v => v === undefined || Number(v) > 0, who);
-            // Un axe rogne s'il n'est pas en visible, ou si l'autre axe n'est
-            // ni visible ni clip (visible devient alors auto).
             const get = prop => cascaded(rules, n, prop, { width });
             const x = get('overflow-x') ?? 'visible', y = get('overflow-y') ?? 'visible';
-            const clips = (me, other) => me !== 'visible' || !['visible', 'clip'].includes(other);
             const shut = [...(clips(y, x) ? ['height', 'max-height'] : []), ...(clips(x, y) ? ['width', 'max-width'] : [])]
                 .filter(p => zero(get(p)));
             if (shut.length) out.push(`${width}px, ${who} : ${shut.map(p => `${p} = ${get(p)}`).join(', ')} et overflow ${x} ${y}`);
@@ -124,8 +124,24 @@ function navProblems(doc, rules, width, { js, open = false }) {
             && !POSITIONED.includes(cascaded(rules, anchor, 'position', { width }))) anchor = anchor.parent;
         if (!anchor || anchor.tag === '#root') {
             out.push(`${width}px, .nav-links ouvert : aucun ancêtre positionné, panneau placé contre la fenêtre`);
-        } else if (anchor.tag !== 'header' && !hasClass(anchor, 'navbar')) {
-            out.push(`${width}px, .nav-links ouvert : ancré à ${tagOf(anchor)}, ni à l'en-tête ni à la barre`);
+        } else {
+            if (anchor.tag !== 'header' && !hasClass(anchor, 'navbar')) {
+                out.push(`${width}px, .nav-links ouvert : ancré à ${tagOf(anchor)}, ni à l'en-tête ni à la barre`);
+            }
+            // Le panneau est placé sous la boîte de l'ancre (top: 100%) et tient
+            // dans sa largeur (left: 0, right: 0) : il disparaît en entier dès
+            // que l'ancre rogne l'axe vertical ou limite sa peinture à sa boîte.
+            // Seule l'ancre compte : un élément entre les deux (la barre non
+            // positionnée) ne rogne pas un descendant en position absolue.
+            const get = prop => cascaded(rules, anchor, prop, { width });
+            const x = get('overflow-x') ?? 'visible', y = get('overflow-y') ?? 'visible';
+            const cut = [
+                ...(clips(y, x) ? [`overflow ${x} ${y}`] : []),
+                ...(/\b(paint|content|strict)\b/.test(get('contain') ?? '') ? [`contain: ${get('contain')}`] : []),
+                // Toute valeur autre que none est signalée, à dessein plus strict que le navigateur.
+                ...((get('clip-path') ?? 'none') !== 'none' ? [`clip-path: ${get('clip-path')}`] : [])
+            ];
+            if (cut.length) out.push(`${width}px, .nav-links ouvert : ${tagOf(anchor)} rogne le panneau placé sous sa boîte (${cut.join(', ')})`);
         }
         check(links, 'left', v => v === '0', '.nav-links ouvert');
         check(links, 'right', v => v === '0', '.nav-links ouvert');
@@ -207,7 +223,20 @@ const DEFECTS = [
     ['panneau sous la fenêtre : en-tête statique et sans flou', { js: true, open: true }, both(headerStatic, headerNoBlur)],
     // Ancré au <body> : panneau à y = 3088, au bas de la page.
     ['panneau ancré au <body> : en-tête statique, sans flou, body en position: relative', { js: true, open: true },
-        both(headerStatic, headerNoBlur, add('body { position: relative; }'))]
+        both(headerStatic, headerNoBlur, add('body { position: relative; }'))],
+    // Rognage par l'ancre, mesuré dans Chromium 152 à 375 × 812, menu ouvert :
+    // au centre du premier lien, elementFromPoint rend le <h1> du héros au lieu du lien.
+    ['panneau rogné par l\'en-tête (overflow: hidden)', { js: true, open: true }, add('header { overflow: hidden; }')],
+    ['panneau rogné par la barre devenue ancre (position: relative et overflow: hidden)', { js: true, open: true },
+        add('.js .navbar { position: relative; overflow: hidden; }')],
+    ['panneau rogné par l\'en-tête en overflow-x seul (overflow-y visible devient auto)', { js: true, open: true },
+        add('header { overflow-x: hidden; }')],
+    ['panneau rogné par l\'en-tête (contain: paint)', { js: true, open: true }, add('header { contain: paint; }')],
+    ['panneau rogné par l\'en-tête (contain: content, qui comprend paint)', { js: true, open: true },
+        add('header { contain: content; }')],
+    ['panneau rogné par l\'en-tête (contain: strict, qui comprend paint)', { js: true, open: true },
+        add('header { contain: strict; }')],
+    ['panneau rogné par l\'en-tête (clip-path: inset(0))', { js: true, open: true }, add('header { clip-path: inset(0); }')]
 ];
 
 for (const [name, state, defect] of DEFECTS) {
@@ -224,3 +253,21 @@ test('contre-témoin : panneau ancré à la barre (.navbar en position: relative
     const css = add('.js .navbar { position: relative; }')(readText(BASE));
     assert.deepEqual(problemsAt('index.html', { js: true, open: true }, { [BASE]: css }), []);
 });
+
+// Contre-témoins du rognage, mesurés dans Chromium 152 à 375 × 812, menu
+// ouvert : le premier lien reste sous le pointeur dans les trois cas.
+const NOT_CLIPPING = [
+    // Le panneau tient dans la largeur de l'en-tête : rogner l'axe x seul ne
+    // le touche pas, et clip ne fait pas passer l'axe y de visible à auto.
+    ['en-tête en overflow-x: clip', add('header { overflow-x: clip; }')],
+    // Barre non positionnée : le panneau, en position absolue, échappe à son overflow.
+    ['barre non positionnée en overflow: hidden', add('.js .navbar { overflow: hidden; }')],
+    ['en-tête en contain: layout (sans paint)', add('header { contain: layout; }')]
+];
+for (const [name, defect] of NOT_CLIPPING) {
+    test(`contre-témoin : ${name}, rien de signalé`, () => {
+        const css = defect(readText(BASE));
+        assert.notEqual(css, readText(BASE), 'la retouche doit modifier la feuille');
+        assert.deepEqual(problemsAt('index.html', { js: true, open: true }, { [BASE]: css }), []);
+    });
+}
