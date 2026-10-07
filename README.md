@@ -1,21 +1,42 @@
-# 🌐 Rayan Madi – Portfolio Fullstack
+# Portfolio de Rayan Madi
 
-> Portfolio en ligne regroupant mes projets, compétences et expériences.
+Site personnel : projets, parcours et contact. Développeur full-stack à Paris,
+en recherche d'alternance 2026-2027.
 
----
+En ligne : https://madirayanportfolio.netlify.app/
 
-## 🛠️ Stack technique
-- **HTML5**, **CSS3** — structure et styles responsives
-- **JavaScript** — interactivité côté client
-- **React** — pour des projets dynamiques
-- **Python** — scripts et backend
-- **MySQL** — gestion de bases de données
-- **PowerShell** — automatisation et scripting
-- **Figma** — prototypage UI/UX
+![Aperçu du portfolio](assets/img/og-banner.png)
 
----
+## Stack
 
-## 📄 Contenu
-- 🏠 **Accueil** — présentation rapide
-- 💼 **Projets** — liste de réalisations avec aperçus et détails
-- 📬 **Contact** — formulaire et liens professionnels
+- HTML, CSS et JavaScript, sans framework ni étape de build : les fichiers
+  sont servis tels quels.
+- Three.js (r169) pour la galaxie de projets en WebGL.
+- Formspree pour le formulaire de contact.
+- Hébergement Netlify, déployé à chaque push sur `main` ; miroir GitHub Pages.
+
+## Lancer en local
+
+Node 22 ou plus récent, aucune dépendance à installer.
+
+```bash
+node tools/serve.mjs
+```
+
+Puis ouvrir http://127.0.0.1:4173/. Le serveur applique les règles de
+`_redirects` comme Netlify ; ajouter `?nojs` à une adresse sert la page sans
+aucun script.
+
+## Tests
+
+```bash
+node --test "tests/**/*.test.mjs"
+```
+
+## Organisation
+
+- `index.html`, `mesprojets.html`, `contact.html`, `404.html` : les pages.
+- `assets/` : styles, scripts, images, vidéos et CV.
+- `tools/` : serveur de développement et captures d'écran.
+- `tests/` : tests automatiques, Node seul.
+- `docs/` et `proto/` : conception et prototypes, non publiés.
