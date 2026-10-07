@@ -4,7 +4,9 @@ import { readdirSync, readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { runInNewContext } from 'node:vm';
+import { isDeepStrictEqual } from 'node:util';
+import { runInNewContext, Script } from 'node:vm';
+import { attachDrag } from '../assets/js/drag.js';
 import { PAGES, loadPage, parseHTML, byTag, byId, descendants, text, readText } from './helpers/html.mjs';
 import { loadCSS, rulesFor, pageRules } from './helpers/css.mjs';
 import { cascaded } from './helpers/cascade.mjs';
@@ -98,151 +100,283 @@ test('bande de galaxie : défilement vertical et zoom laissés au navigateur', (
         .some(r => r.decls['touch-action'] === 'pan-y pinch-zoom'));
 });
 
-/* ─── Glisser : l'écart fait tourner la caméra ─────────────
-   Le branchement ci-dessus s'arrête à `window,` : un rappel vide ou un
-   angle qui ignore `drag` passaient. Chaque ligne doit être du code vivant :
-   en début de ligne (rien devant, donc pas derrière //) et hors d'un
-   commentaire de bloc resté ouvert. */
-function liveLine(js, re) {
-    const m = re.exec(js);
-    if (!m) return false;
-    const before = js.slice(0, m.index);
-    return before.lastIndexOf('/*') <= before.lastIndexOf('*/');
+/* ─── Scène exécutée ───────────────────────────────────────
+   Les gardes de rotation, de branchement et de mouvement réduit lisaient
+   des lignes de scene.js : une autre écriture du même défaut passait (une
+   caméra placée sans l'angle, drag remis à zéro après chaque image). La
+   scène tourne donc pour de vrai, dans un contexte vm : THREE remplacé par
+   une doublure qui garde la position de la caméra et des sphères, le
+   navigateur par de petites doublures (matchMedia, document, window,
+   requestAnimationFrame, IntersectionObserver), drag.js tel quel. Les
+   images avancent à la main, 16 ms chacune, et l'on lit ce que la page
+   montrerait : la caméra, la hauteur du nœud, les écouteurs posés sur
+   l'hôte, le canevas, window et document. Seuls les imports et l'export
+   sont réécrits ; un import mis en commentaire le reste, et le nom manque
+   à l'exécution comme dans le navigateur. Math.random rend 0 : la phase
+   de respiration du nœud est fixe. */
+const SCENE = readText('assets/js/scene.js');
+const IMPORTS = /import\s+(?:\*\s+as\s+(\w+)|(\{[^}]*\}))\s+from\s+'([^']+)';/g;
+const asScript = src => `'use strict';\nMath.random = () => 0;\n${src
+    .replace(IMPORTS, (_, ns, names, spec) => `const ${ns ?? names} = __import('${spec}');`)
+    .replace('export function initScene(', 'function initScene(')}\n;initScene`;
+
+// Doublure à tout faire : propriété, appel ou new rendent une doublure,
+// et une doublure lue comme nombre (opacité réécrite par +=) vaut 0.
+function anything() {
+    const props = new Map();
+    return new Proxy(function () {}, {
+        get(_, key) {
+            if (key === Symbol.toPrimitive) return () => 0;
+            if (key === 'then') return undefined;
+            if (!props.has(key)) props.set(key, anything());
+            return props.get(key);
+        },
+        set(_, key, value) { props.set(key, value); return true; },
+        apply: () => anything(),
+        construct: () => anything()
+    });
 }
 
-const DRAG_CALL = /^[ \t]*if \(o\.drag\) attachDrag\(o\.host, window, dx => \{ drag \+= dx \* \.006; \}\);/m;
-
-function rotationProblems(js) {
-    const out = [];
-    if (!liveLine(js, DRAG_CALL)) out.push('écart du glisser non ajouté à drag');
-    if (!liveLine(js, /^[ \t]*angle = clock \* TOUR \+ drag;/m)) out.push('drag absent de l\'angle de caméra');
-    return out;
+// THREE : seuls les objets dont on lit la position sont de vraies classes.
+class Vec3 {
+    constructor(x = 0, y = 0, z = 0) { this.set(x, y, z); }
+    set(x, y, z) { Object.assign(this, { x, y, z }); return this; }
+    copy(v) { return this.set(v.x, v.y, v.z); }
+    project() { return this; }
+}
+function fakeThree() {
+    const made = { cameras: [], meshes: [] };
+    class Object3D {
+        constructor(material) { this.material = material ?? anything(); this.position = new Vec3(); this.scale = anything(); }
+        lookAt() {}
+        updateProjectionMatrix() {}
+        computeLineDistances() {}
+    }
+    const own = {
+        Vector3: Vec3,
+        PerspectiveCamera: class extends Object3D { constructor() { super(); made.cameras.push(this); } },
+        Mesh: class extends Object3D { constructor(geometry, material) { super(material); made.meshes.push(this); } },
+        Sprite: class extends Object3D { constructor(material) { super(material); } },
+        LineSegments: class extends Object3D { constructor(geometry, material) { super(material); } }
+    };
+    return { made, THREE: new Proxy(own, { get: (t, key) => t[key] ?? anything() }) };
 }
 
-test('glisser sur l\'accueil : l\'écart s\'ajoute à l\'angle de la caméra', () => {
-    assert.deepEqual(rotationProblems(readText('assets/js/scene.js')), []);
+// Bouton gauche ou doigt, valeurs du navigateur (voir drag.test.mjs).
+const BUTTONS = { pointerdown: [0, 1], pointermove: [-1, 1], pointerup: [0, 0], pointercancel: [-1, 0] };
+const pointer = (where, type, clientX) => where.dispatchEvent(Object.assign(new Event(type),
+    { clientX, isPrimary: true, button: BUTTONS[type][0], buttons: BUTTONS[type][1] }));
+
+// EventTarget qui note le type de chaque écouteur posé.
+function listened(log) {
+    const target = new EventTarget(), add = target.addEventListener.bind(target);
+    target.addEventListener = (type, ...rest) => { log.push(type); add(type, ...rest); };
+    return target;
+}
+
+// Pose de repos fixée (camY, radius) et un nœud, tels qu'une page les passe.
+const POSE = { camY: 100, radius: 300 };
+const NODE = { name: 'ESSAI', stack: 'test', url: 'mesprojets.html', color: '#35d6e8', x: 60, z: -40, h: 30, m: 20 };
+
+function runScene(options, { src = SCENE, reduce = false, hostTop = 0 } = {}) {
+    const { made, THREE } = fakeThree();
+    const listeners = { host: [], canvas: [], window: [], document: [] };
+    const host = Object.assign(listened(listeners.host), { getBoundingClientRect: () => ({ top: hostTop, width: 1000, height: 600 }) });
+    const canvas = Object.assign(listened(listeners.canvas), { style: {}, getBoundingClientRect: () => ({ width: 1000, height: 600 }) });
+    const win = listened(listeners.window);
+    const document = Object.assign(listened(listeners.document), { hidden: false, createElement: () => anything() });
+    // Une requête inconnue fait échouer : pas de réponse inventée.
+    const media = { '(prefers-reduced-motion: reduce)': reduce, '(prefers-reduced-motion: no-preference)': !reduce, '(max-width: 820px)': false };
+    const modules = { '../vendor/three.module.js': THREE, './drag.js': { attachDrag } };
+    let now = 0, queued = [];
+    const initScene = runInNewContext(asScript(src), {
+        __import: spec => { if (!(spec in modules)) throw new Error(`import inattendu : ${spec}`); return modules[spec]; },
+        matchMedia: q => { if (!(q in media)) throw new Error(`matchMedia : requête inattendue ${q}`); return { matches: media[q] }; },
+        document, window: win,
+        addEventListener: (...args) => win.addEventListener(...args),
+        requestAnimationFrame: cb => queued.push(cb),
+        IntersectionObserver: class { observe() {} },
+        performance: { now: () => now },
+        devicePixelRatio: 1
+    }, { filename: 'assets/js/scene.js' });
+    initScene({ canvas, host, nodes: [NODE], ...POSE, ...options });
+    return {
+        host, win, listeners,
+        step() { now += 16; const due = queued; queued = []; due.forEach(cb => cb(now)); },
+        camera: () => ({ ...made.cameras[0].position }),
+        heights: () => made.meshes.map(m => m.position.y)
+    };
+}
+
+const round = x => Math.round(x * 1e9) / 1e9 + 0;
+const angleOf = p => Math.atan2(p.x, p.z);
+const turnBetween = (a, b) => round(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+const outcome = f => { try { return f(); } catch (e) { return `plante : ${e.message}`; } };
+
+// scene.js avec un défaut : il doit changer le fichier et rester du
+// JavaScript valide (une erreur de syntaxe ferait un faux témoin).
+function brokenScene(from, to) {
+    const broken = SCENE.replace(from, to);
+    assert.notEqual(broken, SCENE, 'le défaut doit modifier scene.js');
+    assert.doesNotThrow(() => new Script(asScript(broken)), 'le défaut doit rester du JavaScript valide');
+    return broken;
+}
+
+/* ─── Glisser : l'écart fait tourner la caméra, pour de bon ──
+   Deux scènes identiques, images aux mêmes instants ; sur l'une, 100 px
+   glissés sur l'hôte (60 puis 40) entre la première et la deuxième image.
+   Sa caméra doit avoir tourné de 0,6 rad de plus (0,006 rad par pixel,
+   brief étape 6) à chacune des trois images suivantes : les écarts
+   s'additionnent, l'angle reste acquis, et c'est la caméra qui tourne. */
+const TURNED = Array(3).fill(round(100 * .006));
+function dragTurns(src = SCENE) {
+    const still = runScene({ drag: true }, { src }), turned = runScene({ drag: true }, { src });
+    still.step(); turned.step();
+    pointer(turned.host, 'pointerdown', 100);
+    pointer(turned.win, 'pointermove', 160);
+    pointer(turned.win, 'pointermove', 200);
+    pointer(turned.win, 'pointerup', 200);
+    const turns = [];
+    for (let i = 0; i < 3; i++) {
+        still.step(); turned.step();
+        turns.push(turnBetween(angleOf(turned.camera()), angleOf(still.camera())));
+    }
+    return turns;
+}
+
+test('glisser sur l\'accueil : 100 px glissés tournent la caméra de 0,6 rad, durablement', () => {
+    assert.deepEqual(outcome(() => dragTurns()), TURNED);
 });
 
+const DRAG_LINE = 'if (o.drag) attachDrag(o.host, window, dx => { drag += dx * .006; });';
+const ANGLE_LINE = 'angle = clock * TOUR + drag;';
+const CAMERA_LINE = 'camera.position.set(Math.sin(angle) * radius, camY + dive * 130, Math.cos(angle) * radius);';
 const ROTATION_DEFECTS = [
-    ['rappel du glisser vide', /dx => \{ drag \+= dx \* \.006; \}/, 'dx => {}'],
-    ['écart multiplié par zéro', /drag \+= dx \* \.006;/, 'drag += dx * 0;'],
-    ['angle sans drag', /angle = clock \* TOUR \+ drag;/, 'angle = clock * TOUR;'],
-    ['ligne du glisser commentée', /if \(o\.drag\) attachDrag/, '// if (o.drag) attachDrag'],
-    ['ligne de l\'angle commentée', /angle = clock \* TOUR \+ drag;/, '// angle = clock * TOUR + drag;'],
-    ['ligne du glisser dans un bloc de commentaire', /if \(o\.drag\) attachDrag[^\n]*/, '/*\n    $&\n    */'],
-    ['ligne de l\'angle dans un bloc de commentaire', /angle = clock \* TOUR \+ drag;/, '/*\n        $&\n        */']
+    ['rappel du glisser vide', 'dx => { drag += dx * .006; }', 'dx => {}'],
+    ['écart multiplié par zéro', 'drag += dx * .006;', 'drag += dx * 0;'],
+    ['écart qui remplace au lieu de s\'ajouter', 'drag += dx * .006;', 'drag = dx * .006;'],
+    ['écart ajouté à l\'envers', 'drag += dx * .006;', 'drag -= dx * .006;'],
+    ['angle sans drag', ANGLE_LINE, 'angle = clock * TOUR;'],
+    ['ligne du glisser commentée', DRAG_LINE, '// $&'],
+    ['ligne de l\'angle commentée', ANGLE_LINE, '// $&'],
+    ['ligne du glisser dans un bloc de commentaire', DRAG_LINE, '/*\n    $&\n    */'],
+    ['ligne de l\'angle dans un bloc de commentaire', ANGLE_LINE, '/*\n        $&\n        */'],
+    ['caméra placée sans l\'angle', CAMERA_LINE,
+        'camera.position.set(Math.sin(clock * TOUR) * radius, camY + dive * 130, Math.cos(clock * TOUR) * radius);'],
+    ['drag remis à zéro après chaque image', ANGLE_LINE, '$&\n        drag = 0;']
 ];
 for (const [name, from, to] of ROTATION_DEFECTS) {
-    test(`témoin : ${name} est signalé`, () => {
-        const js = readText('assets/js/scene.js'), broken = js.replace(from, to);
-        assert.notEqual(broken, js, 'le défaut doit modifier scene.js');
-        assert.ok(rotationProblems(broken).length > 0, 'défaut non signalé');
+    test(`témoin : ${name} est signalé par le test du glisser`, () => {
+        // brokenScene hors de outcome : ses propres contrôles ne doivent pas
+        // passer pour un défaut signalé.
+        const broken = brokenScene(from, to);
+        assert.notDeepEqual(outcome(() => dragTurns(broken)), TURNED);
     });
 }
 
-/* ─── Glisser : un seul branchement, celui que garde o.drag ──
-   rotationProblems prouve que l'appel gardé existe, pas qu'il est le seul :
-   un second attachDrag sans garde, posé dessous, ferait tourner la scène
-   de toutes les pages et capterait les gestes au-dessus du formulaire de
-   contact. Le nom attachDrag n'apparaît donc que deux fois, dans l'import
-   et dans l'appel gardé, tous deux du code vivant : un second appel, un
-   alias ou un .call comptent, même en commentaire (un faux rouge se voit,
-   un faux vert non). Et la scène ne réécrit pas o.drag : la garde lirait
-   alors une valeur que la page n'a pas donnée. */
-const DRAG_IMPORT = /^import \{ attachDrag \} from '\.\/drag\.js';/m;
-function dragWiringProblems(js) {
+/* ─── Glisser : des écouteurs de geste seulement si la page passe drag ──
+   Avec drag: true, la scène pose exactement les écouteurs d'un
+   attachDrag(o.host, window) : rien sur le canevas ni sur document, rien
+   en double. Sans drag, ou à false (Projets et Contact, où l'hôte englobe
+   le formulaire), aucun écouteur de geste nulle part. resize et
+   visibilitychange, écoutes de la boucle, ne sont pas des gestes. */
+const LOOP_EVENTS = ['resize', 'visibilitychange'];
+const NO_GESTURE = { host: [], canvas: [], window: [], document: [] };
+const ONE_DRAG = (() => {
+    const host = [], win = [];
+    attachDrag(listened(host), listened(win), () => {});
+    return { ...NO_GESTURE, host: host.sort(), window: win.sort() };
+})();
+const gestureListeners = (options, src) => Object.fromEntries(Object.entries(runScene(options, { src }).listeners)
+    .map(([where, types]) => [where, types.filter(t => !LOOP_EVENTS.includes(t)).sort()]));
+
+function wiringProblems(src = SCENE) {
     const out = [];
-    if (!liveLine(js, DRAG_IMPORT)) out.push('import de attachDrag absent ou commenté');
-    if (!liveLine(js, DRAG_CALL)) out.push('appel de attachDrag gardé par if (o.drag) absent ou commenté');
-    const uses = js.match(/\battachDrag\b/g)?.length ?? 0;
-    if (uses !== 2) out.push(`attachDrag cité ${uses} fois, 2 attendus (import et appel gardé)`);
-    if (/\bo\.drag\s*[|&?]*=(?!=)/.test(js)) out.push('o.drag réécrit dans scene.js');
+    for (const [label, options, expected] of [['drag: true', { drag: true }, ONE_DRAG], ['sans drag', {}, NO_GESTURE], ['drag: false', { drag: false }, NO_GESTURE]]) {
+        const got = outcome(() => gestureListeners(options, src));
+        if (!isDeepStrictEqual(got, expected)) out.push(`${label} : ${JSON.stringify(got)}, attendu ${JSON.stringify(expected)}`);
+    }
     return out;
 }
 
-test('glisser : scene.js ne branche les gestes que si la page passe drag', () => {
-    assert.deepEqual(dragWiringProblems(readText('assets/js/scene.js')), []);
+test('glisser : la scène n\'écoute les gestes que si la page passe drag, et sur l\'hôte seulement', () => {
+    assert.deepEqual(wiringProblems(), []);
 });
 
-const unguarded = target => `$&\n    attachDrag(${target}, window, dx => { drag += dx * .006; });`;
-const DRAG_WIRING_DEFECTS = [
-    ['second appel sans garde, sur l\'hôte', DRAG_CALL, unguarded('o.host')],
-    ['second appel sans garde, sur le canevas', DRAG_CALL, unguarded('o.canvas')],
-    ['second appel par un alias', DRAG_CALL, '$&\n    const brancher = attachDrag;\n    brancher(o.canvas, window, () => {});'],
+const WIRING_DEFECTS = [
+    ['second appel sans garde, sur l\'hôte', DRAG_LINE, '$&\n    attachDrag(o.host, window, dx => { drag += dx * .006; });'],
+    ['second appel sans garde, sur le canevas', DRAG_LINE, '$&\n    attachDrag(o.canvas, window, dx => { drag += dx * .006; });'],
+    ['second appel par un alias', DRAG_LINE, '$&\n    const brancher = attachDrag;\n    brancher(o.canvas, window, () => {});'],
     ['garde toujours vraie : if (o.drag || true)', 'if (o.drag) attachDrag', 'if (o.drag || true) attachDrag'],
     ['garde retirée', 'if (o.drag) attachDrag', 'attachDrag'],
-    ['o.drag forcé à true avant la garde', 'if (o.drag) attachDrag', 'o.drag = true;\n    if (o.drag) attachDrag'],
-    ['o.drag forcé par ??=', 'if (o.drag) attachDrag', 'o.drag ??= true;\n    if (o.drag) attachDrag'],
-    ['import commenté', DRAG_IMPORT, '// $&']
+    ['o.drag forcé à true avant la garde', 'if (o.drag) attachDrag', 'o.drag = true;\n    $&'],
+    ['o.drag forcé par ??=', 'if (o.drag) attachDrag', 'o.drag ??= true;\n    $&'],
+    ['import commenté', "import { attachDrag } from './drag.js';", '// $&'],
+    ['gestes écoutés sur le canevas au lieu de l\'hôte', 'attachDrag(o.host, window,', 'attachDrag(o.canvas, window,'],
+    ['gestes écoutés sur document au lieu de window', 'attachDrag(o.host, window,', 'attachDrag(o.host, document,']
 ];
-for (const [name, from, to] of DRAG_WIRING_DEFECTS) {
+for (const [name, from, to] of WIRING_DEFECTS) {
     test(`témoin : ${name} est signalé`, () => {
-        const js = readText('assets/js/scene.js'), broken = js.replace(from, to);
-        assert.notEqual(broken, js, 'le défaut doit modifier scene.js');
-        assert.ok(dragWiringProblems(broken).length > 0, 'défaut non signalé');
+        assert.ok(wiringProblems(brokenScene(from, to)).length > 0, 'défaut non signalé');
     });
 }
 
-/* ─── Plongée en mouvement réduit : la garde doit être du code vivant ──
-   Le test du brief, plus haut, trouve aussi la garde laissée dans un
-   commentaire, en fin de ligne ou en bloc, derrière un `if (o.dive) {`. */
-const diveProblems = js => liveLine(js, /^[ \t]*if \(o\.dive && !reduceMotion\) \{/m) ? [] : ['plongée non coupée en mouvement réduit'];
+/* ─── Mouvement réduit : rien ne bouge de lui-même ─────────
+   Hôte défilé de moitié (la plongée a de quoi agir), quatre images. En
+   mouvement réduit, rien ne change d'une image à l'autre : ni l'angle de
+   la caméra (rotation), ni sa hauteur (plongée), ni celle du nœud
+   (respiration). Un décalage fixe n'est pas un mouvement : la respiration
+   calculée sans garde, horloge arrêtée, pose le nœud un peu plus haut et
+   l'y laisse. Sans mouvement réduit, les trois mouvements se voient : la
+   doublure n'est pas aveugle, et une préférence lue à l'envers est
+   signalée. */
+function motion(reduce, src = SCENE) {
+    const scene = runScene({ dive: true }, { src, reduce, hostTop: -300 });
+    const frames = [];
+    for (let i = 0; i < 4; i++) {
+        scene.step();
+        const cam = scene.camera();
+        frames.push({ rotation: round(angleOf(cam)), plongée: round(cam.y), respiration: scene.heights().map(round).join() });
+    }
+    const moves = key => frames.some(f => f[key] !== frames[0][key]);
+    return { rotation: moves('rotation'), plongée: moves('plongée'), respiration: moves('respiration') };
+}
+const STILL = { rotation: false, plongée: false, respiration: false };
+const MOVING = { rotation: true, plongée: true, respiration: true };
+const motionProblems = (src = SCENE) => [[true, STILL], [false, MOVING]]
+    .map(([reduce, expected]) => [reduce, outcome(() => motion(reduce, src)), expected])
+    .filter(([, got, expected]) => !isDeepStrictEqual(got, expected))
+    .map(([reduce, got]) => `${reduce ? 'mouvement réduit' : 'sans mouvement réduit'} : ${JSON.stringify(got)}`);
 
-test('plongée coupée en mouvement réduit : la garde est du code vivant', () => {
-    assert.deepEqual(diveProblems(readText('assets/js/scene.js')), []);
+test('mouvement réduit : ni rotation, ni plongée au défilement, ni respiration des nœuds', () => {
+    assert.deepEqual(outcome(() => motion(true)), STILL);
 });
 
-const DIVE_GUARD_TEXT = /if \(o\.dive && !reduceMotion\) \{/;
-const DIVE_DEFECTS = [
-    ['garde ramenée à if (o.dive)', 'if (o.dive) {'],
-    ['garde gardée en commentaire de fin de ligne', 'if (o.dive) { // if (o.dive && !reduceMotion) {'],
-    ['garde gardée dans un bloc de commentaire', '/*\n        if (o.dive && !reduceMotion) {\n        */\n        if (o.dive) {']
-];
-for (const [name, to] of DIVE_DEFECTS) {
-    test(`témoin : ${name} est signalé`, () => {
-        const js = readText('assets/js/scene.js'), broken = js.replace(DIVE_GUARD_TEXT, to);
-        assert.notEqual(broken, js, 'le défaut doit modifier scene.js');
-        assert.deepEqual(diveProblems(broken), ['plongée non coupée en mouvement réduit']);
-    });
-}
-
-/* ─── Mouvement réduit : reduceMotion lit bien la préférence ──
-   La garde de plongée, l'horloge de rotation et la respiration des nœuds
-   lisent toutes reduceMotion ; les tests ci-dessus ne voient que le nom.
-   Lue sur no-preference, ou forcée à false, la scène bougerait pour qui a
-   demandé le contraire. La définition est du code vivant au niveau du
-   module, et chaque autre mention est une lecture !reduceMotion : une
-   réaffectation, une constante ou un paramètre du même nom qui la masque,
-   une lecture inversée ou doublement niée sont signalés. Une lecture
-   légitime écrite autrement serait un faux rouge, visible. */
-const REDUCE_DEF = /^const reduceMotion = matchMedia\('\(prefers-reduced-motion: reduce\)'\)\.matches;/m;
-function reduceMotionProblems(js) {
-    const out = [];
-    if (!liveLine(js, REDUCE_DEF)) out.push('reduceMotion ne lit pas prefers-reduced-motion: reduce au niveau du module');
-    const bare = [...js.matchAll(/(!*)\breduceMotion\b/g)].filter(m => m[1] !== '!').length;
-    if (bare !== 1) out.push(`reduceMotion cité ${bare} fois sans être lu en !reduceMotion, 1 attendu (sa définition)`);
-    return out;
-}
-
-test('mouvement réduit : reduceMotion lit prefers-reduced-motion: reduce et n\'est jamais réécrit', () => {
-    assert.deepEqual(reduceMotionProblems(readText('assets/js/scene.js')), []);
+test('sans mouvement réduit : la caméra tourne, plonge au défilement, et les nœuds respirent', () => {
+    assert.deepEqual(outcome(() => motion(false)), MOVING);
 });
 
 const SCENE_START = 'export function initScene(o) {';
-const REDUCE_DEFECTS = [
+const REDUCE_DEF = "const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;";
+const DIVE_GUARD = 'if (o.dive && !reduceMotion) {';
+const MOTION_DEFECTS = [
+    ['garde de plongée ramenée à if (o.dive)', DIVE_GUARD, 'if (o.dive) {'],
+    ['garde de plongée gardée en commentaire de fin de ligne', DIVE_GUARD, 'if (o.dive) { // $&'],
+    ['garde de plongée gardée dans un bloc de commentaire', DIVE_GUARD, '/*\n        $&\n        */\n        if (o.dive) {'],
+    ['plongée poussée hors de la garde', 'if (!reduceMotion) clock', 'dive += .01;\n        $&'],
     ['préférence lue sur no-preference', '(prefers-reduced-motion: reduce)', '(prefers-reduced-motion: no-preference)'],
     ['reduceMotion forcé à false au niveau du module', REDUCE_DEF, 'const reduceMotion = false;'],
-    ['reduceMotion masqué par une constante dans initScene', SCENE_START, `${SCENE_START}\n    const reduceMotion = false;`],
+    ['reduceMotion masqué par une constante dans initScene', SCENE_START, '$&\n    const reduceMotion = false;'],
     ['reduceMotion masqué par un paramètre de initScene', SCENE_START, 'export function initScene(o, reduceMotion = false) {'],
     ['définition dans un bloc de commentaire', REDUCE_DEF, '/*\n$&\n*/'],
-    ['lecture inversée dans la boucle', 'if (!reduceMotion) clock', 'if (reduceMotion) clock'],
-    ['lecture doublement niée dans la boucle', 'if (!reduceMotion) clock', 'if (!!reduceMotion) clock']
+    ['horloge en lecture inversée', 'if (!reduceMotion) clock', 'if (reduceMotion) clock'],
+    ['horloge en lecture doublement niée', 'if (!reduceMotion) clock', 'if (!!reduceMotion) clock'],
+    ['horloge qui avance sans garde', 'if (!reduceMotion) clock', 'if (true) clock'],
+    ['respiration en lecture inversée', 'if (!reduceMotion) {', 'if (reduceMotion) {']
 ];
-for (const [name, from, to] of REDUCE_DEFECTS) {
+for (const [name, from, to] of MOTION_DEFECTS) {
     test(`témoin : ${name} est signalé`, () => {
-        const js = readText('assets/js/scene.js'), broken = js.replace(from, to);
-        assert.notEqual(broken, js, 'le défaut doit modifier scene.js');
-        assert.ok(reduceMotionProblems(broken).length > 0, 'défaut non signalé');
+        assert.ok(motionProblems(brokenScene(from, to)).length > 0, 'défaut non signalé');
     });
 }
 

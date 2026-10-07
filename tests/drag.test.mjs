@@ -169,6 +169,34 @@ test('pointerup perdu : le premier mouvement sans bouton arrête le glissé et n
     assert.deepEqual(missedPointerup(attachDrag), { dragging: false, deltas: [30, 10] });
 });
 
+/* ─── Gestes successifs ────────────────────────────────────
+   Les tests de pointercancel et de pointerup ne voient que le premier
+   geste d'une instance neuve : un écouteur qui ne sert qu'une fois
+   ({ once: true }, ou stop qui se retire lui-même) les passait. Ici deux
+   gestes complets sur la galaxie, puis un doigt posé ailleurs dans la page
+   qui bouge : le glissé est fini et rien ne tourne (le saut de caméra que
+   l'écoute de pointercancel évite, spec 3.6). Le mouvement garde buttons à
+   1 : seul l'écouteur est mis à l'épreuve, pas la règle des boutons. */
+const STOPS = ['pointercancel', 'pointerup'];
+
+function successiveGestures(attach, stopType) {
+    const { target, win, deltas, drag, fire } = setup(attach);
+    for (const x of [100, 200]) {
+        fire(target, 'pointerdown', x);
+        fire(win, stopType, x);
+    }
+    const dragging = drag.dragging;
+    fire(win, 'pointerdown', 300);
+    fire(win, 'pointermove', 350);
+    return { dragging, deltas };
+}
+
+for (const type of STOPS) {
+    test(`${type} arrête aussi le glissé des gestes suivants`, () => {
+        assert.deepEqual(successiveGestures(attachDrag, type), { dragging: false, deltas: [] });
+    });
+}
+
 // drag.js avec un défaut, chargé tel quel par URL data:.
 async function brokenDrag(from, to) {
     const src = readFileSync(new URL('../assets/js/drag.js', import.meta.url), 'utf8');
@@ -232,3 +260,21 @@ test('témoin : sans écouteur pointercancel, le test du pointercancel tombe mal
     const noCancel = await brokenDrag(/win\.addEventListener\('pointercancel', stop\);/, '');
     assert.throws(() => cancelStops(noCancel), assert.AssertionError);
 });
+
+/* ─── Gestes successifs : témoins ──────────────────────────
+   Un arrêt qui ne sert qu'au premier geste doit faire tomber le test des
+   gestes suivants, pour l'écouteur concerné. */
+const ONCE_DEFECTS = STOPS.map(type => [`{ once: true } sur l'écouteur ${type}`, [type],
+    `win.addEventListener('${type}', stop);`, `win.addEventListener('${type}', stop, { once: true });`]);
+ONCE_DEFECTS.push(['stop qui retire son propre écouteur', STOPS,
+    'const stop = e => { if (e.isPrimary) dragging = false; };',
+    'const stop = e => { if (e.isPrimary) dragging = false; win.removeEventListener(e.type, stop); };']);
+
+for (const [name, types, from, to] of ONCE_DEFECTS) {
+    test(`témoin : ${name} est signalé par le test des gestes suivants`, async () => {
+        const once = await brokenDrag(from, to);
+        for (const type of types) {
+            assert.notDeepEqual(successiveGestures(once, type), { dragging: false, deltas: [] }, `${type} non signalé`);
+        }
+    });
+}
