@@ -115,13 +115,16 @@
     /* La scène redevient un bandeau en tête, pas une boîte
        orpheline en fin de page */
     .contact-page { display: flex; flex-direction: column; }
+    /* En flex colonne, margin: 0 auto ramenait .wrap à la largeur
+       de son contenu : le formulaire se décentrait */
+    .contact-page .wrap { width: 100%; }
     #scene {
         position: relative;
         height: 150px;
         border-radius: 14px;
         border: 1px solid var(--line);
-        margin: 16px 22px 0;
-        width: calc(100% - 44px);
+        margin: 16px var(--gut) 0;
+        width: calc(100% - 2 * var(--gut));
     }
     .contact-inner { grid-template-columns: 1fr; gap: 18px; padding: 24px 0 40px; }
     .contact-form-card { padding: 22px 20px 24px; }
