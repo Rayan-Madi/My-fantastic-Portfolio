@@ -9,7 +9,7 @@ décisions prises avec Rayan, puis corrigée après une relecture contradictoire
 Le portfolio vise d'abord un **recruteur pressé** (30 secondes pour comprendre qui
 est Rayan, ce qu'il cherche et ce qu'il sait faire), ensuite un jury d'école.
 La refonte corrige les bugs relevés, rend les projets plus probants, clarifie le
-premier écran, puis ajoute un guide interactif (« Pix ») et un motion design utile.
+premier écran, puis ajoute un guide interactif (« Dédale ») et un motion design utile.
 
 Contraintes non négociables :
 
@@ -43,13 +43,19 @@ Dans toute la spec, le **premier écran** désigne ces conteneurs : `.hero`
 | 06/10 | Motion design uniquement s'il montre du contenu ou un état, jamais bloquant. |
 | 07/10 | Guide = PNJ en pixel art, activable, parcours et réponses scriptés, sans IA ni son. |
 | 07/10 | Le PNJ ne **se déplace** que pendant une visite lancée par le visiteur. Au repos, il se balance, cligne des yeux et suit le curseur du regard. |
-| 07/10 | Le « ! » disparaît dès que le visiteur a interagi avec Pix sans finir la visite ; il devient « ? » une fois la visite terminée. |
-| 07/10 | Ton de Pix : vouvoiement, avec humour et clins d'œil de jeu vidéo (« Quête accomplie », « +1 XP »). |
+| 07/10 | Le « ! » disparaît dès que le visiteur a interagi avec Dédale sans finir la visite ; il devient « ? » une fois la visite terminée. |
+| 07/10 | Ton de Dédale : vouvoiement, avec humour et clins d'œil de jeu vidéo (« Quête accomplie », « +1 XP »). |
 | 07/10 | Approche technique : vanilla JS + CSS, sprite SVG, aucune bibliothèque. |
 | 07/10 | Textes du parcours et des questions validés (section 6.7). « Disponible immédiatement » confirmé. |
+| 07/10 | FEMED : « refonte complète » partout, pastille GTranslate (Polylang retiré). |
+| 07/10 | Tout Night est un projet solo : pastilles Django et Docker validées, textes de l'étape 6 et de la question 3 confirmés. |
+| 07/10 | Battle of Roles quitte l'accueil et garde sa fiche sur la page Projets (confirmé). |
+| 07/10 | Accroche du héros : version qui cite les quatre projets de l'accueil (5.1). |
+| 07/10 | Démo d'AITHAN réenregistrée en clip court, avec le son (exception à la règle « sans son », 4.4). |
+| 07/10 | Nom du guide : **Dédale** (« Pix » était provisoire ; « Talos » écarté, trop proche de Thales à l'oral). Corps aux couleurs du site, pas de variante bronze. |
 
 Ordre de livraison : **lot 1** (bugs et hygiène) → **lot 2** (projets) →
-**lot 3** (premier écran et lisibilité) → **lot 4** (Pix et motion design).
+**lot 3** (premier écran et lisibilité) → **lot 4** (Dédale et motion design).
 Chaque lot est livrable seul. Le lot 4 suppose les `id` créés aux lots 2 et 3.
 
 ## 3. Lot 1 — Bugs et hygiène
@@ -193,7 +199,7 @@ vers `https://www.linkedin.com/in/rayan-madi-/`. Le texte devient
 - **Ancres** : `ui.js` mesure la hauteur de l'en-tête (`ResizeObserver`) et la
   publie dans `--header-h` (64 px par défaut en CSS) ;
   `html { scroll-padding-top: calc(var(--header-h) + 12px) }`. Les ancres, le
-  focus clavier et les défilements de Pix s'arrêtent ainsi sous la barre.
+  focus clavier et les défilements de Dédale s'arrêtent ainsi sous la barre.
 - **Mouvement réduit** : la plongée de caméra au scroll (`dive`) est coupée
   quand `prefers-reduced-motion` est actif (aujourd'hui seules la rotation et
   la respiration le sont).
@@ -213,7 +219,7 @@ vers `https://www.linkedin.com/in/rayan-madi-/`. Le texte devient
   d'URL, et le miroir est sous un sous-chemin) : CSS en ligne, aucun fichier
   externe, favicon en `data:` URI, lien absolu vers
   `https://madirayanportfolio.netlify.app/`, `<meta name="robots" content="noindex">`,
-  ni Pix ni canonical.
+  ni Dédale ni canonical.
 - **Outils** : `tools/serve.mjs`, serveur statique local en Node sans
   dépendance, pour les vérifications de la section 8.2.
 - **README** : réécrit (stack réelle, lien vers le site, aperçu, lancement
@@ -257,11 +263,11 @@ par Rayan avant publication.
 - **AITHAN** : présenté honnêtement comme fork de Mark-XLIX (CC BY-NC 4.0) dont
   le cerveau cloud a été remplacé par une pile locale ; « Mon rôle » liste les
   apports (pile vocale locale, mémoire, RAG, interface Cosmos, tests).
-- **Tout Night** : lien vers le dépôt principal, mention de la version Docker.
-- **FEMED** : une seule formulation pour la nature du travail (aujourd'hui
-  « refonte complète » à l'accueil, « développement et maintenance » sur la page
-  Projets) et pastille de traduction conforme au site en ligne (Polylang affiché,
-  GTranslate constaté). À trancher par Rayan.
+- **Tout Night** : projet solo. Lien vers le dépôt principal, mention de la
+  version Docker.
+- **FEMED** : « refonte complète » partout (la page Projets disait
+  « développement et maintenance »). La pastille de traduction devient
+  GTranslate, conforme au site en ligne (Polylang retiré).
 
 ### 4.4 Médias
 
@@ -269,18 +275,36 @@ par Rayan avant publication.
   actuelle coupe le titre).
 - `sniper.jpg` (640×360) est remplacée par une capture d'au moins 1280 px.
 - Vidéos : mp4 H.264, 720p, 20 à 40 s, sans son, 2 Mo au plus.
+  **Exception AITHAN** : c'est un assistant vocal, la démo garde son son (AAC
+  mono, 64 kb/s environ) ; elle ne se lit qu'au clic, dans la lightbox, et
+  l'aperçu au survol (7.2) reste muet (`muted`). Le plafond de 2 Mo s'applique.
+- Conversion sans téléchargement : les composants vidéo intégrés à Windows
+  (WinRT `Windows.Media.Editing`, appelés depuis PowerShell) lisent les MKV
+  d'OBS, coupent, passent en 720p et encodent en mp4 H.264 (lecture du MKV et
+  extraction d'images vérifiées le 07/10).
 - **Source unique de vérité pour les vidéos** : l'attribut `data-video` du
   bouton de démo d'une fiche. Sa présence décide du bouton « Démo vidéo », du
   badge « Démo » de la vignette, de l'aperçu au survol (section 7), de l'action
-  « Voir la démo » de Pix et de la ligne de comptage. Ajouter une vidéo plus tard
+  « Voir la démo » de Dédale et de la ligne de comptage. Ajouter une vidéo plus tard
   revient à ajouter ce bouton et ses fichiers, puis à mettre à jour la ligne de
   comptage.
-- **À fournir par Rayan** : vidéos Sniper et AITHAN, captures d'AITHAN et de
-  Tout Night (ni capture ni vidéo dans ces dépôts, et Docker n'est pas installé
-  sur ce poste pour lancer Tout Night). Le lot sort sans attendre les vidéos :
-  Sniper garde sa vidéo actuelle, AITHAN n'a pas de démo jusqu'à l'arrivée de
-  la sienne. Les captures d'AITHAN et de Tout Night, en revanche, sont
-  nécessaires pour leurs vignettes.
+- **AITHAN** : l'enregistrement du 07/10 (4 min, plein écran) n'est pas
+  publiable : le panneau du presse-papiers, le chemin local du CV, la webcam et
+  la barre des tâches sont visibles, et sans le son la démo ne montre rien.
+  Rayan réenregistre un clip de 30 à 40 s : fenêtre AITHAN seule en 1280×720
+  (capture de fenêtre), sans webcam, presse-papiers neutre, document éventuel
+  rangé dans un dossier neutre, une question et une réponse qui utilise un
+  outil. La capture de la vignette est tirée de ce clip et recadrée en 16:10.
+- **Tout Night** : pas de vidéo. La capture est faite localement : le dépôt est
+  sur le poste (`C:\Users\shark\Tout-Night-`), avec ses dépendances installées
+  (environnement Python, `node_modules`) et une base SQLite remplie par
+  `populate_data.py`, donc sans téléchargement (à confirmer au lancement).
+- **À fournir par Rayan** : le clip d'AITHAN, et plus tard la vidéo de Sniper
+  refaite. Le lot sort sans attendre les vidéos : Sniper garde sa vidéo
+  actuelle, AITHAN n'a pas de démo jusqu'à l'arrivée de son clip. La vignette
+  d'AITHAN, elle, dépend du clip : s'il tarde, elle est tirée de
+  l'enregistrement du 07/10, recadrée sur la sphère (ni panneau, ni journal,
+  ni webcam).
 
 ## 5. Lot 3 — Premier écran et lisibilité
 
@@ -288,11 +312,13 @@ par Rayan avant publication.
 
 - Sur-titre au-dessus du `h1`, lisible (13 px au moins) :
   « Rayan Madi · Développeur full-stack ».
-- Le paragraphe d'accroche (`.lead`) est réécrit pour citer les projets de
-  l'accueil ; il cite aujourd'hui le jeu de cartes, qui quitte l'accueil.
-  Proposition, à valider par Rayan : « …un jeu 3D multijoueur écrit sans
-  moteur, le site d'une ONG présente dans 13 pays, un assistant vocal IA qui
-  tourne 100 % en local. »
+- Le paragraphe d'accroche (`.lead`) est réécrit pour citer les quatre projets
+  de l'accueil (il cite aujourd'hui le jeu de cartes, qui quitte l'accueil) et
+  perd son tiret cadratin. Texte validé : « Je développe des applications web
+  complètes, du front au back : interfaces, API, bases de données, mise en
+  production. Parmi mes derniers projets : un jeu 3D multijoueur écrit sans
+  moteur, le site d'une ONG présente dans 13 pays, un assistant vocal IA 100 %
+  local et une application temps réel en Django et React. »
 - Sous le paragraphe, une ligne de disponibilité visible à toutes les largeurs,
   qui mène à la page Contact : « Alternance 2026-2027 · 3 semaines entreprise /
   1 semaine école · Paris et Île-de-France · disponible immédiatement ».
@@ -305,8 +331,7 @@ par Rayan avant publication.
 
 - Ligne « PARIS · ALTERNANCE 2026 » portée à 11 px au moins.
 - Pastilles alignées sur ce que les projets prouvent : Unreal sort (aucun projet
-  ne le montre) ; Django et Docker entrent (Tout Night), sous réserve du point
-  ouvert sur la part de Rayan dans Tout Night (section 10).
+  ne le montre) ; Django et Docker entrent (Tout Night, projet solo).
 
 ### 5.3 Remonter les projets
 
@@ -324,7 +349,7 @@ par Rayan avant publication.
 - `--accent` passe de `#f43f6e` (4,499:1 sur `--surface`, sous le seuil) à
   `#f5436f` (4,60:1 sur `--surface`, 5,06:1 sur `--bg`, et 5,06:1 pour le texte
   `#14171c` des boutons pleins). Différence invisible à l'œil. Les couleurs
-  codées en dur (nœuds de galaxie, sprite de Pix) suivent la nouvelle valeur ;
+  codées en dur (nœuds de galaxie, sprite de Dédale) suivent la nouvelle valeur ;
   les halos décoratifs en `rgba` ne changent pas.
 - Aucun texte sous 11 px. 16 déclarations sont concernées aujourd'hui :
   `accueil.css:73, 87, 105, 128, 188, 206, 216, 241, 248`, `base.css:91`,
@@ -340,9 +365,9 @@ par Rayan avant publication.
 
 ### 5.6 Ancre du Parcours
 
-La section Parcours (`index.html:163`) reçoit `id="parcours"` (utilisé par Pix).
+La section Parcours (`index.html:163`) reçoit `id="parcours"` (utilisé par Dédale).
 
-## 6. Lot 4 — Pix, le guide
+## 6. Lot 4 — Dédale, le guide
 
 ### 6.1 Principe
 
@@ -350,7 +375,8 @@ Un petit robot en pixel art, posé sur le bord de l'écran avec un « ! » de do
 de quête. Il ne fait rien tant qu'on ne lui demande rien. Sur demande, il fait
 visiter le site (7 étapes sur les 3 pages) ou répond à 6 questions scriptées.
 Tout est statique : aucun appel réseau, aucun coût, aucune invention possible.
-Nom provisoire : **Pix**.
+Nom : **Dédale**, l'inventeur des automates et l'architecte du labyrinthe.
+Les noms de fichiers et de clés de stockage s'écrivent sans accent (`dedale`).
 
 ### 6.2 Fichiers
 
@@ -358,12 +384,12 @@ Nom provisoire : **Pix**.
 |---|---|
 | `assets/js/bot/machine.js` | Logique pure : états, transitions, marqueur, reprise ou abandon de visite, validation du scénario. Aucun accès au DOM ni au stockage global : les objets `storage` (`getItem`, `setItem`) et une fonction `targetUsable(selector)` lui sont passés en paramètre. Testable sous Node. |
 | `assets/js/bot/scenario.js` | Contenu : étapes de la visite, questions, réponses, actions, textes d'interface. Modifiable sans toucher à la logique. |
-| `assets/js/bot/pix.js` | Interface : sprite, bulle, déplacements, mise en surbrillance, clavier. Passe `localStorage` et `sessionStorage` (protégés par `try/catch`) à `machine.js`. |
-| `assets/css/pix.css` | Apparence et animations. |
+| `assets/js/bot/dedale.js` | Interface : sprite, bulle, déplacements, mise en surbrillance, clavier. Passe `localStorage` et `sessionStorage` (protégés par `try/catch`) à `machine.js`. |
+| `assets/css/dedale.css` | Apparence et animations. |
 
-Chargement : `<script type="module" src="assets/js/bot/pix.js" async>` en fin de
-`<body>` sur les 3 pages ; `pix.js` charge `pix.css`. Si une visite est en
-cours, Pix s'initialise dès l'exécution du module (la visite ne doit pas
+Chargement : `<script type="module" src="assets/js/bot/dedale.js" async>` en fin de
+`<body>` sur les 3 pages ; `dedale.js` charge `dedale.css`. Si une visite est en
+cours, Dédale s'initialise dès l'exécution du module (la visite ne doit pas
 attendre Three.js). Sinon, il s'initialise après `load` (tout de suite si
 `document.readyState === 'complete'`), via
 `requestIdleCallback(init, { timeout: 2000 })`, avec `setTimeout` en repli.
@@ -372,7 +398,7 @@ Budget : 12 Ko au plus pour les quatre fichiers concaténés, compressés en gzi
 niveau 9 (vérifié par un test). Aucune boucle `requestAnimationFrame` au repos :
 les animations de repos sont en CSS.
 
-Chaque `<body>` porte `data-page="accueil|projets|contact"`. Pix ne déduit
+Chaque `<body>` porte `data-page="accueil|projets|contact"`. Dédale ne déduit
 jamais la page de l'URL (Netlify réécrit les URL).
 
 ### 6.3 Sprite
@@ -399,24 +425,24 @@ repos ──clic──▶ menu ──« Visite guidée »──▶ visite 1…7 
 
 - **Repos** : posé sur le bord droit, dans le tiers bas de la fenêtre (en bas à
   droite sous 720 px). Si la marge droite de la page est plus étroite que le
-  sprite, Pix est à moitié rentré dans le bord (seuls sa tête et son marqueur
+  sprite, Dédale est à moitié rentré dans le bord (seuls sa tête et son marqueur
   dépassent) et ressort au survol ou au focus. Au repos, il ne recouvre jamais
   de texte.
 - **Marqueur** : `done` → « ? » ; sinon `dismissed` → aucun ; sinon « ! ».
   `dismissed` est posé à toute fermeture de la bulle sans visite terminée
   (« Non merci », Échap, ×, « Masquer le guide », visite quittée, fermeture
   après une réponse). `done` est posé à l'affichage de « Quête accomplie ! ».
-- **Menu** : « Bonjour ! Je suis Pix, le guide de ce portfolio. Je vous fais
+- **Menu** : « Bonjour ! Je suis Dédale, le guide de ce portfolio. Je vous fais
   visiter ? » et trois choix : « Visite guidée (1 min) », « Une question
   précise », « Non merci ». La bulle a un bouton × et un lien « Masquer le
   guide ».
 - **Visite lancée depuis Projets ou Contact** : la visite commence toujours à
-  l'étape 1. Pix annonce « On commence par l'accueil » et la navigation part
+  l'étape 1. Dédale annonce « On commence par l'accueil » et la navigation part
   aussitôt.
-- **Masqué** : Pix devient une languette de 18 px sur le bord droit
+- **Masqué** : Dédale devient une languette de 18 px sur le bord droit
   (« Afficher le guide »). Le choix est mémorisé d'une page et d'une session à
   l'autre.
-- **Effacement automatique** : Pix est caché quand le menu mobile est ouvert,
+- **Effacement automatique** : Dédale est caché quand le menu mobile est ouvert,
   quand un `dialog[open]` existe (lightbox), et sous 720 px quand un champ du
   formulaire a le focus (clavier virtuel).
 - **Plan d'empilement** : au-dessus du contenu, sous la barre de navigation
@@ -425,30 +451,30 @@ repos ──clic──▶ menu ──« Visite guidée »──▶ visite 1…7 
 ### 6.5 Visite : déplacements et pages
 
 - **Pas d'attente** : à chaque étape, le texte et les boutons s'affichent
-  immédiatement ; la page défile vers la cible et Pix marche en parallèle, en
+  immédiatement ; la page défile vers la cible et Dédale marche en parallèle, en
   400 ms au plus. La marche démarre à `scrollend`, avec un délai de repli de
   600 ms.
 - **Cible** : elle reçoit un contour d'accent tant que l'étape est affichée.
   Une cible plus haute que l'écran est alignée par le haut, sous la barre.
-- **Placement** : sur ordinateur, Pix se place à côté de la cible si l'espace
+- **Placement** : sur ordinateur, Dédale se place à côté de la cible si l'espace
   libre entre la cible et le bord de la fenêtre dépasse la largeur du sprite
-  plus 24 px ; sinon, et toujours sous 720 px, Pix se range en bas de la fenêtre
+  plus 24 px ; sinon, et toujours sous 720 px, Dédale se range en bas de la fenêtre
   (position fixe). La bulle est placée vers l'intérieur de la fenêtre et reste
   entre le bas de la barre et le bas de l'écran au moment du placement.
-- **Suivi au défilement** : à côté d'une cible, Pix et sa bulle sont en
+- **Suivi au défilement** : à côté d'une cible, Dédale et sa bulle sont en
   `position: absolute` en coordonnées du document ; ils suivent la cible sans
   JavaScript quand la page défile. Leur position est recalculée au
   redimensionnement (`ResizeObserver` sur la cible et sur la fenêtre).
 - **Cible inutilisable** : si la cible est absente, de taille nulle ou masquée
   (par exemple le canvas de la galaxie), l'étape est sautée et le compteur
   s'ajuste.
-- **Changement de page** : Pix sort par le bord (200 ms au plus) et la
+- **Changement de page** : Dédale sort par le bord (200 ms au plus) et la
   navigation part ; sur la page suivante, il entre par le bord et reprend
   l'étape. Au changement de page, le focus va au bouton principal de la bulle.
 - **Rechargement** pendant une visite : la visite reprend à son étape.
 - **Précédent / Suivant du navigateur** : si la page affichée correspond à
   l'étape mémorisée, la visite reprend ; sinon elle s'arrête. Une page restaurée
-  depuis le cache d'historique ne rejoue pas `load` : `pix.js` écoute
+  depuis le cache d'historique ne rejoue pas `load` : `dedale.js` écoute
   `pageshow` (`event.persisted`) pour relire l'état et se resynchroniser.
 - **Stockage indisponible** : la visite ne peut pas passer d'une page à
   l'autre ; à la dernière étape de la page courante, la bulle indique où se
@@ -456,15 +482,15 @@ repos ──clic──▶ menu ──« Visite guidée »──▶ visite 1…7 
 
 ### 6.6 Clavier, lecteurs d'écran, mouvement réduit
 
-- Pix est un `<button>` (« Ouvrir le guide », `aria-expanded`). À l'ouverture,
+- Dédale est un `<button>` (« Ouvrir le guide », `aria-expanded`). À l'ouverture,
   le focus va au premier choix de la bulle.
-- Pix ne traite une touche que si le focus est dans Pix, et l'ignore si
+- Dédale ne traite une touche que si le focus est dans Dédale, et l'ignore si
   `event.defaultPrevented`, si `event.isComposing`, si la cible est un champ
   (`input`, `textarea`, `select`, `[contenteditable]`) ou une `video`, ou si un
   `dialog[open]` existe. → passe à l'étape suivante ; Entrée active
   normalement le bouton qui a le focus (aucun gestionnaire en plus, pour ne pas
-  avancer deux fois) ; Échap suit le diagramme 6.4 et rend le focus à Pix.
-  Pix n'appelle jamais `preventDefault()` sur Échap.
+  avancer deux fois) ; Échap suit le diagramme 6.4 et rend le focus à Dédale.
+  Dédale n'appelle jamais `preventDefault()` sur Échap.
 - Après « Voir la démo », à la fermeture de la lightbox, le focus revient au
   bouton « Suivant » de la bulle.
 - La bulle n'est pas modale : la page reste utilisable pendant la visite.
@@ -472,7 +498,7 @@ repos ──clic──▶ menu ──« Visite guidée »──▶ visite 1…7 
   vide à l'initialisation ; le texte y est écrit environ 100 ms plus tard, pour
   que les lecteurs d'écran l'annoncent aussi au changement de page.
 - Avec `prefers-reduced-motion` : ni balancement, ni clignement, ni regard, ni
-  antenne qui clignote, ni marche. Pix change de place instantanément et le
+  antenne qui clignote, ni marche. Dédale change de place instantanément et le
   défilement est immédiat.
 
 ### 6.7 Scénario
@@ -490,9 +516,8 @@ repos ──clic──▶ menu ──« Visite guidée »──▶ visite 1…7 
 | 7 | Contact | `.contact-form-card` | Quête finale : lui écrire. Formulaire, mail ou LinkedIn, comme vous préférez. | Télécharger le CV (+1 XP) · Terminer |
 
 - La fin affiche « Quête accomplie ! » et un bouton « Fermer ».
-- Le texte de l'étape 3 dépend de la formulation FEMED retenue (4.3) ; celui de
-  l'étape 6 et la réponse sur les technos dépendent de la part de Rayan dans
-  Tout Night (section 10).
+- Les textes des étapes 3 et 6 et la réponse sur les technos sont confirmés
+  (FEMED en « refonte complète », Tout Night en solo).
 - « Voir la démo » n'apparaît que si la fiche a un `data-video` (4.4).
 
 **Questions précises**
@@ -516,20 +541,20 @@ indisponible (« La suite de la visite est sur la page Projets »).
 (déclenche le bouton de démo de la cible), `download` (CV, affiche « +1 XP »),
 `link` (lien externe dans un nouvel onglet), `finish`.
 
-**`goto` hors visite** (réponses aux questions) : Pix reste au repos et ne
+**`goto` hors visite** (réponses aux questions) : Dédale reste au repos et ne
 marche pas. Sur la page courante, la page défile vers la cible ; sur une autre
-page, la navigation part vers la page, et la clé `sessionStorage["pix-goto"]`,
+page, la navigation part vers la page, et la clé `sessionStorage["dedale-goto"]`,
 lue une seule fois à l'arrivée, fait défiler vers la cible. Dans les deux cas,
 la cible reçoit le contour d'accent pendant 3 s. Aucune vidéo n'est lancée à
 distance (la lecture automatique serait bloquée de toute façon).
 
 ### 6.8 Mémorisation
 
-- `localStorage["pix"]` : `{ v: 1, dismissed, done, hidden }`.
-- `sessionStorage["pix-tour"]` : `{ step, page }` pendant une visite.
-- `sessionStorage["pix-goto"]` : `{ page, target }`, effacée dès sa lecture.
+- `localStorage["dedale"]` : `{ v: 1, dismissed, done, hidden }`.
+- `sessionStorage["dedale-tour"]` : `{ step, page }` pendant une visite.
+- `sessionStorage["dedale-goto"]` : `{ page, target }`, effacée dès sa lecture.
 - Toute lecture ou écriture passe par un `try/catch`. Si le stockage est
-  indisponible (données bloquées), Pix fonctionne avec les valeurs par défaut et
+  indisponible (données bloquées), Dédale fonctionne avec les valeurs par défaut et
   ne mémorise rien (voir 6.5 pour la visite).
 
 ## 7. Lot 4 — Motion design
@@ -593,8 +618,8 @@ README. Les tests HTML portent sur les trois pages `index.html`,
     fragment interne (`mesprojets.html#sniper`) vers un `id` existant ;
   - les fichiers de `data-video` et `data-poster` existent ;
   - `canonical` (forme courte) et `data-page` sur les trois pages ; script de
-    Pix inclus sur les trois pages ;
-  - `404.html` n'utilise aucune ressource locale, et n'a ni canonical ni Pix ;
+    Dédale inclus sur les trois pages ;
+  - `404.html` n'utilise aucune ressource locale, et n'a ni canonical ni Dédale ;
   - chaque entrée `<dd>` des fiches fait 140 caractères au plus ;
   - images de vignette de 150 Ko au plus, vidéos de 2 Mo au plus.
 - **CSS** :
@@ -603,7 +628,7 @@ README. Les tests HTML portent sur les trois pages `index.html`,
   - aucune taille de texte sous 11 px, en analysant `font-size` et le raccourci
     `font`, hors sélecteurs qui visent `.icon` ;
   - la règle masquante est `.js .reveal`, sans règle `.reveal` masquante seule.
-- **Pix** (`machine.js`, avec stockages factices injectés) :
+- **Dédale** (`machine.js`, avec stockages factices injectés) :
   - transitions du diagramme 6.4, dont toutes les sorties ;
   - table du marqueur ;
   - reprise au rechargement, reprise ou abandon selon la page, visite lancée
@@ -611,7 +636,7 @@ README. Les tests HTML portent sur les trois pages `index.html`,
   - stockage qui lève une exception en lecture et en écriture ;
   - validation du scénario : chaque cible de visite et de question existe dans
     la page HTML visée, chaque action a un type connu ;
-  - budget : les quatre fichiers de Pix concaténés font 12 Ko au plus en gzip
+  - budget : les quatre fichiers de Dédale concaténés font 12 Ko au plus en gzip
     niveau 9 (`zlib.gzipSync`).
 
 ### 8.2 Vérifications dans le navigateur
@@ -624,15 +649,28 @@ Avec `tools/serve.mjs`, à 375, 768, 1024 et 1440 px de large :
 - menu mobile pleine largeur ; navigation sans JS, sans défilement horizontal
   à 375 px ;
 - lightbox au clavier (critères 3.7) ;
-- au repos, Pix ne recouvre aucun texte ;
-- visite complète de Pix au clavier et à la souris, sur les trois pages ;
-  rechargement en pleine visite ; Précédent pendant une visite (Pix visible,
+- au repos, Dédale ne recouvre aucun texte ;
+- visite complète de Dédale au clavier et à la souris, sur les trois pages ;
+  rechargement en pleine visite ; Précédent pendant une visite (Dédale visible,
   visite reprise ou arrêtée selon 6.5) ; « Voir la démo » puis Échap (la vidéo
   se ferme, la visite continue, le focus revient à « Suivant ») ; touche →
   dans le formulaire de l'étape 7 (le curseur bouge, la visite n'avance pas) ;
-- masquage de Pix, rechargement, retour de Pix par la languette.
+- masquage de Dédale, rechargement, retour de Dédale par la languette.
 
-### 8.3 Après déploiement
+### 8.3 Validation par Rayan avant mise en ligne
+
+Aucun lot n'est poussé sur `main` avant que Rayan ait vu son rendu réel :
+
+- captures de chaque page touchée par le lot, servie par `tools/serve.mjs`, en
+  format téléphone (375 px) et ordinateur (1440 px), page entière ; 768 et
+  1024 px en plus quand la mise en page change à ces largeurs ;
+- en regard, les mêmes captures de l'état « avant » (site en ligne, prises
+  avant le début du lot 1) ;
+- les animations (Dédale, transitions) sont montrées en courtes séquences
+  d'images, ou Rayan les essaie lui-même sur le serveur local ;
+- le push n'a lieu qu'après son accord explicite, lot par lot.
+
+### 8.4 Après déploiement
 
 - PageSpeed Insights (gratuit) sur l'accueil en mobile. Objectifs :
   performance 90 au moins, accessibilité 95 au moins.
@@ -656,11 +694,10 @@ Rayan), désactivation de GitHub Pages (à faire par Rayan s'il le souhaite).
 
 | Point | Qui | Bloque |
 |---|---|---|
-| Nom définitif du PNJ (« Pix » provisoire) | Rayan | rien |
-| FEMED : refonte, ou développement et maintenance ? Polylang ou GTranslate ? | Rayan | lot 2 (fiche FEMED), étape 3 de Pix |
-| Tout Night : projet solo ou de groupe, et part de Rayan | Rayan | lot 2 (fiche), lot 3 (pastilles Django et Docker), étape 6 et question 3 de Pix |
-| Nouveau paragraphe d'accroche du héros (5.1) | Rayan | lot 3 |
-| Captures d'AITHAN et de Tout Night | Rayan | lot 2 (vignettes) |
-| Vidéos Sniper (nouvelle) et AITHAN | Rayan | rien (ajout ultérieur, 4.4) |
+| Clip d'AITHAN réenregistré (4.4) | Rayan | démo d'AITHAN ; sa vignette au lot 2 a un repli |
+| Vidéo de Sniper refaite | Rayan | rien (ajout ultérieur, 4.4) |
 | Téléchargement de `three.module.min.js` r169 | accord de Rayan | lot 1 (3.8) |
-| Mise en ligne de chaque lot (push sur `main`) | accord de Rayan | chaque livraison |
+| Validation visuelle de chaque lot (8.3), puis mise en ligne (push sur `main`) | accord de Rayan | chaque livraison |
+
+Points tranchés le 07/10 (nom du guide, FEMED, part de Rayan dans Tout Night,
+accroche, captures) : voir la section 2.
