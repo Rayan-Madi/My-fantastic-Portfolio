@@ -32,22 +32,65 @@ test('lightbox = <dialog> nommé par son titre, sans ARIA superflu', () => {
    annulé envoie cancel puis ferme ; close part dans une tâche suivante.
    window.close() existe et ne fait rien. Le navigateur peut aussi rendre
    le focus à la fermeture ; la doublure ne le fait pas : le script doit
-   le garantir partout. */
+   le garantir partout.
+   Les attributs de gestionnaire (document.onkeydown, lightbox.oncancel…)
+   comptent comme des écouteurs. Comme dans le navigateur, un script
+   classique ou un écouteur qui plante est signalé sans arrêter le reste.
+   Les autres scripts de la page (ui.js) tournent aussi : les API qu'ils
+   appellent hors de la lightbox ont des doublures inertes (observateurs
+   qui n'observent rien, boîtes de taille nulle, style de <html>). */
 const isEl = n => Boolean(n) && !n.tag.startsWith('#');
 const selectorList = sel => sel.split(',').map(s => s.trim());
 const focusable = n => ['button', 'input', 'select', 'textarea'].includes(n.tag) || 'tabindex' in n.attrs
     || (n.tag === 'a' && 'href' in n.attrs) || (n.tag === 'video' && 'controls' in n.attrs);
+const KEYBOARD = ['keydown', 'keyup', 'keypress'];
+// Événements que la doublure émet, plus le clavier : leurs attributs on… sont modélisés.
+const HANDLER_TYPES = ['click', 'cancel', 'close', ...KEYBOARD];
 
 class FakeTarget {
-    constructor(page) { this.page = page; this.listeners = []; }
+    constructor(page) { this.page = page; this.listeners = []; this.handlers = {}; }
+    // Script d'origine lu dans la pile : vm nomme chaque script par son chemin.
+    origin() { const stack = new Error().stack; return this.page.scripts.find(src => stack.includes(src)); }
     addEventListener(type, fn) {
         if (!fn) return;   // le navigateur ignore un écouteur nul
-        // Script d'origine lu dans la pile : vm nomme chaque script par son chemin.
-        const stack = new Error().stack;
-        this.page.registered.push({ type, from: this.page.scripts.find(src => stack.includes(src)) });
-        this.listeners.push({ type, fn });
+        const from = this.origin();
+        this.page.registered.push({ type, how: type, from });
+        this.listeners.push({ type, fn, from });
     }
     removeEventListener(type, fn) { this.listeners = this.listeners.filter(l => l.type !== type || l.fn !== fn); }
+}
+/* Attribut de gestionnaire, comme dans le navigateur : le premier posé
+   prend sa place parmi les écouteurs, le remplacer la garde, null le
+   retire ; renvoyer false annule l'événement. */
+for (const type of HANDLER_TYPES) {
+    Object.defineProperty(FakeTarget.prototype, `on${type}`, {
+        get() { return this.handlers[type] ?? null; },
+        set(value) {
+            const entry = this.listeners.find(l => l.handler === type);
+            if (typeof value !== 'function') {
+                delete this.handlers[type];
+                this.listeners = this.listeners.filter(l => l !== entry);
+                return;
+            }
+            this.handlers[type] = value;
+            const from = this.origin();
+            this.page.registered.push({ type, how: `on${type}`, from });
+            if (!entry) {
+                this.listeners.push({ type, handler: type, from, fn(ev) {
+                    const current = this.handlers[type];   // retiré en cours de route : ne part pas
+                    if (current && current.call(this, ev) === false) ev.preventDefault();
+                } });
+            }
+        }
+    });
+}
+
+// Comme CSSStyleDeclaration : '' pour une propriété non posée ; setProperty
+// en kebab-case, propriétés personnalisées comprises (--header-h, tâche 10).
+function fakeStyle() {
+    const decls = {}, key = name => name.startsWith('--') ? name : name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+    const methods = { setProperty: (name, value) => { decls[key(name)] = String(value ?? ''); } };
+    return new Proxy(decls, { get: (t, p) => methods[p] ?? (typeof p === 'string' ? t[p] ?? '' : t[p]) });
 }
 
 class FakeElement extends FakeTarget {
@@ -55,8 +98,7 @@ class FakeElement extends FakeTarget {
         super(page);
         this.node = node;
         const attrs = node.attrs, names = () => (attrs.class || '').split(/\s+/).filter(Boolean);
-        // Comme CSSStyleDeclaration : '' pour une propriété non posée.
-        this.style = new Proxy({}, { get: (t, p) => typeof p === 'string' ? t[p] ?? '' : t[p] });
+        this.style = fakeStyle();
         this.classList = {
             contains: c => names().includes(c),
             add: (...cs) => { attrs.class = [...new Set([...names(), ...cs])].join(' '); },
@@ -82,6 +124,7 @@ class FakeElement extends FakeTarget {
     closest(sel) { for (let e = this; e; e = e.parentElement) if (e.matches(sel)) return e; return null; }
     contains(other) { for (let n = other?.node; n; n = n.parent) if (n === this.node) return true; return false; }
     focus() { if (focusable(this.node) && !this.page.inert(this)) this.page.focused = this; }
+    getBoundingClientRect() { return { x: 0, y: 0, top: 0, right: 0, bottom: 0, left: 0, width: 0, height: 0 }; }
 }
 
 class FakeDialog extends FakeElement {
@@ -129,7 +172,7 @@ function makePage(replace = {}) {
     const wraps = new Map(), tasks = [];
     const page = {
         scripts: byTag(doc, 'script').filter(s => s.attrs.src && s.attrs.type !== 'module').map(s => s.attrs.src),
-        registered: [], modal: null, focused: null,
+        registered: [], errors: [], modal: null, focused: null,
         wrap: node => {
             if (!wraps.has(node)) {
                 const Kind = { dialog: FakeDialog, video: FakeVideo }[node.tag] ?? FakeElement;
@@ -144,6 +187,7 @@ function makePage(replace = {}) {
     };
     const win = new FakeTarget(page);
     const document = Object.assign(new FakeTarget(page), {
+        documentElement: page.wrap(byTag(doc, 'html')[0]),
         body: page.wrap(byTag(doc, 'body')[0]),
         getElementById: id => { const n = byId(doc, id); return n && page.wrap(n); },
         querySelectorAll: sel => page.select(doc, sel),
@@ -168,7 +212,12 @@ function makePage(replace = {}) {
         for (const at of path) {
             ev.currentTarget = at;
             for (const l of [...at.listeners]) {
-                if (l.type === type) typeof l.fn === 'function' ? l.fn.call(at, ev) : l.fn.handleEvent(ev);
+                if (l.type !== type) continue;
+                try {
+                    typeof l.fn === 'function' ? l.fn.call(at, ev) : l.fn.handleEvent(ev);
+                } catch (e) {
+                    page.errors.push(`${l.from ?? 'un écouteur'} plante sur ${type} : ${e.message}`);
+                }
             }
             if (stopped) break;
         }
@@ -194,23 +243,39 @@ function makePage(replace = {}) {
         page.flush();
     };
 
+    // Doublures inertes des API que les scripts appellent hors de la lightbox.
+    // Une API sans doublure fait planter son script : une ligne nette dans
+    // le test principal (« ui.js plante : X is not defined »), témoins intacts.
+    const Observer = class { observe() {} unobserve() {} disconnect() {} };
     const sandbox = {
         document, scrollY: 0,
         addEventListener: (...args) => win.addEventListener(...args),
         removeEventListener: (...args) => win.removeEventListener(...args),
         close: () => {},   // window.close() sur une fenêtre ouverte par le visiteur : sans effet
-        IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} }
+        IntersectionObserver: Observer, ResizeObserver: Observer
     };
     sandbox.window = sandbox;
+    // window.onkeydown, ou onkeydown tout court dans un script : gestionnaires de la fenêtre.
+    for (const type of HANDLER_TYPES) {
+        Object.defineProperty(sandbox, `on${type}`, {
+            get: () => win[`on${type}`], set: value => { win[`on${type}`] = value; }, enumerable: true
+        });
+    }
     createContext(sandbox);
-    for (const src of page.scripts) new Script(read(src), { filename: src }).runInContext(sandbox);
+    // Chaque script classique à part : celui qui plante n'arrête pas les suivants.
+    for (const src of page.scripts) {
+        try {
+            new Script(read(src), { filename: src }).runInContext(sandbox);
+        } catch (e) {
+            page.errors.push(`${src} plante : ${e.message}`);
+        }
+    }
     page.flush();
     return page;
 }
 
 /* Chaque bouton « DÉMO VIDÉO », ouvert au clavier puis fermé de chacune
    des trois façons ; écarts au comportement attendu, [] si tout va bien. */
-const KEYBOARD = ['keydown', 'keyup', 'keypress'];
 const describe = el => el.tagName.toLowerCase() + (el.getAttribute('class') ? '.' + el.getAttribute('class').split(' ')[0] : '');
 
 function lightboxProblems(replace = {}) {
@@ -260,8 +325,10 @@ function lightboxProblems(replace = {}) {
                 if (dialog.open) { dialog.close(); page.flush(); }   // repartir fermé
             }
         }
+        // Écouteurs et attributs on… posés par le script, au chargement ou plus tard.
         const keyed = page.registered.filter(l => l.from === LIGHTBOX_JS && KEYBOARD.includes(l.type));
-        if (keyed.length) out.push(`${LIGHTBOX_JS} écoute ${keyed.map(l => l.type).join(', ')} : Échap revient au navigateur`);
+        if (keyed.length) out.push(`${LIGHTBOX_JS} écoute ${[...new Set(keyed.map(l => l.how))].join(', ')} : Échap revient au navigateur`);
+        out.push(...page.errors);
     } catch (e) {
         out.push(`plante : ${e.message}`);
     }
@@ -327,6 +394,23 @@ const LIGHTBOX_WITNESSES = [
         () => broken(UI_JS, "if (e.code === 'Escape' && links.classList.contains('open')) setOpen(false);",
             "if (e.code === 'Escape') { e.preventDefault(); if (links.classList.contains('open')) setOpen(false); }"),
         ['Échap : reste ouvert']],
+    // Attributs de gestionnaire (onkeydown, oncancel…) : mêmes effets qu'un écouteur.
+    ['document.onkeydown annule Échap',
+        () => broken(LIGHTBOX_JS, beforeEnd("    document.onkeydown = function (e) { if (e.code === 'Escape') e.preventDefault(); };")),
+        ['Échap : reste ouvert', 'écoute onkeydown']],
+    ['window.onkeydown renvoie false sur Échap',
+        () => broken(LIGHTBOX_JS, beforeEnd("    window.onkeydown = function (e) { return e.code !== 'Escape'; };")),
+        ['Échap : reste ouvert', 'écoute onkeydown']],
+    ['lightbox.oncancel annule',
+        () => broken(LIGHTBOX_JS, beforeEnd('    lightbox.oncancel = function (e) { e.preventDefault(); };')),
+        ['Échap : reste ouvert']],
+    ['onkeyup global posé à l\'ouverture',
+        () => broken(LIGHTBOX_JS, 'lightbox.showModal();', 'lightbox.showModal(); onkeyup = function () {};'),
+        ['écoute onkeyup']],
+    // Comme dans le navigateur, un script classique qui plante n'empêche pas les suivants de tourner.
+    ['ui.js plante au chargement : la lightbox reste jugée',
+        () => ({ ...broken(UI_JS, beforeEnd('    sansDoublure();')), ...broken(LIGHTBOX_JS, 'if (lastTrigger) lastTrigger.focus();', '') }),
+        [`${UI_JS} plante : sansDoublure is not defined`, 'focus pas rendu au bouton']],
     ['script de la lightbox absent de la page',
         () => broken(PAGE, '<script src="assets/js/video-lightbox.js"></script>', ''), ['reste fermé après Entrée']]
 ];
@@ -339,6 +423,47 @@ for (const [name, defect, expected] of LIGHTBOX_WITNESSES) {
         }
     });
 }
+
+// Un écouteur qui plante est signalé, l'événement continue : Échap ferme encore.
+test('page factice : un écouteur keydown de ui.js qui plante est signalé, la lightbox se comporte comme avant', () => {
+    const ui = broken(UI_JS, beforeEnd("    document.addEventListener('keydown', () => { throw new Error('boum'); });"));
+    assert.deepEqual(lightboxProblems(ui), [`${UI_JS} plante sur keydown : boum`]);
+});
+
+/* Contre-témoin : la tâche 10 (plan, l. 1814-1830) fait mesurer la barre
+   à ui.js (ResizeObserver, getBoundingClientRect) et publie --header-h sur
+   <html>. Ce bloc, étranger à la lightbox, ne doit rien y changer. */
+const TASK10_BAR = [
+    '    // ─── Barre : liseré au décollement, hauteur publiée ───',
+    "    const header = document.querySelector('header');",
+    '    if (header) {',
+    "        const onScroll = () => header.classList.toggle('stuck', scrollY > 8);",
+    "        addEventListener('scroll', onScroll, { passive: true });",
+    '        onScroll();',
+    '',
+    '        // --header-h sert à scroll-padding-top : la hauteur change',
+    '        // avec la largeur (barre sur deux lignes sans JS, polices).',
+    '        const publish = () => document.documentElement.style',
+    "            .setProperty('--header-h', `${Math.round(header.getBoundingClientRect().height)}px`);",
+    '        new ResizeObserver(publish).observe(header);',
+    '        publish();',
+    '    }',
+    ''
+];
+
+// Avant la tâche 10, remplace le bloc « Liseré » ; après, se remplace lui-même.
+// Fins de ligne du fichier gardées (core.autocrlf peut extraire en CRLF).
+function withTask10Bar(ui) {
+    const eol = ui.includes('\r\n') ? '\r\n' : '\n';
+    return ui.replace(/ {4}\/\/ ─── (Liseré sous la barre|Barre : liseré)[^\n]*\n[\s\S]*?\r?\n {4}\}\r?\n/, () => TASK10_BAR.join(eol));
+}
+
+test('contre-témoin lightbox : ui.js avec le bloc « Barre » de la tâche 10 laisse la lightbox saine', () => {
+    const ui = withTask10Bar(readText(UI_JS));
+    assert.ok(ui.includes('new ResizeObserver(publish).observe(header);'), 'bloc de la tâche 10 en place');
+    assert.doesNotThrow(() => new Script(ui), 'ui.js reste du JavaScript valide');
+    assert.deepEqual(lightboxProblems({ [UI_JS]: ui }), []);
+});
 
 test('projets.css : dialog neutralisé, ouvert en flex, fond du top layer transparent', () => {
     const rules = loadCSS('assets/css/projets.css');
