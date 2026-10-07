@@ -1,13 +1,13 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { spawn } from 'node:child_process';
 import { createServer as createNetServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import {
-    createSiteServer, parseRedirects, matchRule, stripScripts, normalizePrefix, avertissementLent
+    createSiteServer, parseRedirects, matchRule, stripScripts, normalizePrefix, avertissementLent, horsDuSite
 } from '../tools/serve.mjs';
 
 let outer, dir, server, base;
@@ -34,6 +34,12 @@ before(async () => {
     mkdirSync(join(dir, 'public'));
     writeFileSync(join(dir, 'public', 'x.txt'), 'via-lien');
     symlinkSync(join(dir, 'public'), join(dir, '.lien'), 'junction');
+    // Dossier hors du site, atteint depuis le site par deux jonctions sans
+    // aucun « .. » : une visible, une cachée (nom court Windows SORTIE~1).
+    mkdirSync(join(outer, 'dehors'));
+    writeFileSync(join(outer, 'dehors', 'x.txt'), 'DEHORS');
+    symlinkSync(join(outer, 'dehors'), join(dir, 'vers-dehors'), 'junction');
+    symlinkSync(join(outer, 'dehors'), join(dir, '.sortie'), 'junction');
     mkdirSync(join(dir, 'lent'));
     writeFileSync(join(dir, 'lent', 'x.js'), '1');
     // /casse : un code invalide (faute de frappe), writeHead lèvera dans send.
@@ -187,6 +193,51 @@ test('fichiers cachés atteints par leur nom court Windows (8.3) refusés aussi'
         assert.doesNotMatch(corps, /cache/, chemin);
         assert.match(corps, /introuvable/, `${chemin} : la page 404 habituelle`);
     }
+});
+
+/** Requête qui doit répondre la page 404 habituelle, sans rien du dossier du dehors. */
+async function refuseDehors(chemin) {
+    const r = await fetch(`${base}${chemin}`);
+    assert.equal(r.status, 404, chemin);
+    const corps = await r.text();
+    assert.doesNotMatch(corps, /DEHORS/, chemin);
+    assert.match(corps, /introuvable/, `${chemin} : la page 404 habituelle`);
+}
+
+test('jonction ou lien du site qui mène dehors : refusé, rien n\'est servi hors du site', async () => {
+    // Aucun « .. » dans l'adresse, aucun point : seule la garde des liens,
+    // sur le vrai chemin de la jonction, peut refuser.
+    // Témoin : la jonction mène bien au fichier du dehors.
+    assert.equal(readFileSync(join(dir, 'vers-dehors', 'x.txt'), 'utf8'), 'DEHORS');
+    await refuseDehors('/vers-dehors/x.txt');
+});
+
+/** SORTIE~1 est-il, sur ce disque, le nom court de la jonction cachée .sortie qui mène dehors ? */
+function sortieAUnNomCourt() {
+    try {
+        const court = lstatSync(join(dir, 'SORTIE~1'), { bigint: true });
+        return court.isSymbolicLink()
+            && court.ino === lstatSync(join(dir, '.sortie'), { bigint: true }).ino
+            && readFileSync(join(dir, 'SORTIE~1', 'x.txt'), 'utf8') === 'DEHORS';
+    } catch { return false; }
+}
+
+test('jonction cachée qui mène dehors, atteinte par son nom court Windows (8.3) : refusée aussi', async t => {
+    if (!sortieAUnNomCourt()) return t.skip('pas de nom court 8.3 pour .sortie sur ce volume (ou hors Windows)');
+    // Le segment SORTIE~1 n'a aucun point, et le vrai chemin (dehors/x.txt)
+    // non plus : ni la garde de l'adresse ni celle du vrai nom ne le voient.
+    for (const chemin of ['/SORTIE~1/x.txt', '/sortie~1/x.txt', '/SORTIE~1/x.txt::$DATA']) await refuseDehors(chemin);
+});
+
+test('horsDuSite : parent, voisin et autre disque dehors ; un nom en « ..x » reste dedans', t => {
+    assert.equal(horsDuSite(dir, join(dir, 'public', 'x.txt')), false);
+    assert.equal(horsDuSite(dir, join(dir, '..x', 'y')), false, 'nom qui commence par « .. », pas une remontée');
+    assert.equal(horsDuSite(dir, outer), true, 'le dossier parent');
+    assert.equal(horsDuSite(dir, join(outer, 'dehors', 'x.txt')), true, 'un dossier voisin');
+    if (process.platform !== 'win32') return t.skip('autre disque : seulement sous Windows');
+    // relative() rend alors un chemin absolu, sans aucun « .. ».
+    const autre = /^d:/i.test(dir) ? 'E:\\x' : 'D:\\x';
+    assert.equal(horsDuSite(dir, autre), true, 'autre disque');
 });
 
 test('Accept-Ranges: bytes sur une réponse de fichier, Cache-Control no-store conservé', async () => {

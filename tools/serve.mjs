@@ -15,9 +15,14 @@
 // partielles (Range) sont servies, Safari iOS en a besoin pour lire un mp4.
 // Les fichiers cachés (.git, .claude, …) répondent 404, y compris sous leur
 // nom court Windows (GIT~1, CLAUDE~1) : la garde regarde aussi le vrai nom.
+// Rien n'est servi hors du site : ni par « .. », ni par une jonction ou un
+// lien qui pointe dehors, même caché derrière son nom court (SORTIE~1).
+// Limite connue : une jonction cachée vers un dossier visible du site,
+// atteinte par son nom court (LIEN~1 pour .lien), sert ce dossier visible,
+// que son vrai nom sert déjà.
 import { createServer } from 'node:http';
-import { readFile, realpath, stat } from 'node:fs/promises';
-import { extname, join, normalize, relative, sep } from 'node:path';
+import { lstat, readFile, realpath, stat } from 'node:fs/promises';
+import { extname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SITE = fileURLToPath(new URL('..', import.meta.url));
@@ -96,6 +101,34 @@ async function cacheSurLeDisque(base, full) {
     return relative(await realpath(base), await realpath(full)).split(sep).some(estCache);
 }
 
+/**
+ * Vrai si le chemin est hors de la racine : « .. » seul ou en tête (un nom
+ * comme « ..x » reste dedans), ou chemin absolu, ce que relative() rend pour
+ * un autre disque Windows.
+ */
+export function horsDuSite(racine, chemin) {
+    const rel = relative(racine, chemin);
+    return rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel);
+}
+
+/**
+ * Vrai si un lien du chemin (jonction, lien symbolique) mène hors du site.
+ * Sans lien, le fichier est là où l'adresse le place, et la garde de
+ * remontée l'a déjà vérifié. Un lien sort, lui, sans aucun « .. » dans
+ * l'adresse, et sans aucun point quand il est caché derrière son nom court
+ * (SORTIE~1 pour .sortie). Seuls les liens sont donc regardés ici : chaque
+ * garde a sa part, et son test qui tombe sans elle.
+ */
+async function lienQuiSort(base, full) {
+    const realBase = await realpath(base);
+    let courant = base;
+    for (const segment of relative(base, full).split(sep)) {
+        courant = join(courant, segment);
+        if ((await lstat(courant)).isSymbolicLink() && horsDuSite(realBase, await realpath(courant))) return true;
+    }
+    return false;
+}
+
 async function resolveFile(base, pathname) {
     let path;
     try { path = decodeURIComponent(pathname); } catch { return null; }
@@ -109,7 +142,7 @@ async function resolveFile(base, pathname) {
         try {
             if (!(await stat(full)).isFile()) continue;
         } catch { continue; }
-        return await cacheSurLeDisque(base, full) ? null : full;
+        return await cacheSurLeDisque(base, full) || await lienQuiSort(base, full) ? null : full;
     }
     return null;
 }
