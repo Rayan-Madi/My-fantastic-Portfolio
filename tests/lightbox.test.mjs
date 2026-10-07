@@ -30,6 +30,9 @@ test('lightbox = <dialog> nommé par son titre, sans ARIA superflu', () => {
    Le <dialog> imite le navigateur : showModal() rend le reste de la page
    inerte (ni focus ni clic) et met le focus dans le dialog ; Échap non
    annulé envoie cancel puis ferme ; close part dans une tâche suivante.
+   Les microtâches (promesses, then de play()) passent comme dans le
+   navigateur : après chaque script classique et après chaque écouteur
+   d'un événement que le navigateur diffuse, avant son action par défaut.
    window.close() existe et ne fait rien. Le navigateur peut aussi rendre
    le focus à la fermeture ; la doublure ne le fait pas : le script doit
    le garantir partout.
@@ -44,6 +47,10 @@ const selectorList = sel => sel.split(',').map(s => s.trim());
 const focusable = n => ['button', 'input', 'select', 'textarea'].includes(n.tag) || 'tabindex' in n.attrs
     || (n.tag === 'a' && 'href' in n.attrs) || (n.tag === 'video' && 'controls' in n.attrs);
 const KEYBOARD = ['keydown', 'keyup', 'keypress'];
+/* Point de contrôle des microtâches. Les contextes vm partagent la file
+   de microtâches du processus (microtaskMode par défaut) ; setImmediate
+   ne part qu'une fois cette file vide, microtâches enchaînées comprises. */
+const microtasks = () => new Promise(resolve => setImmediate(resolve));
 // Événements que la doublure émet, plus le clavier : leurs attributs on… sont modélisés.
 const HANDLER_TYPES = ['click', 'cancel', 'close', ...KEYBOARD];
 
@@ -166,7 +173,7 @@ class FakeVideo extends FakeElement {
 }
 
 // `replace` substitue le texte de la page ou d'un script (témoins).
-function makePage(replace = {}) {
+async function makePage(replace = {}) {
     const read = rel => replace[rel] ?? readText(rel);
     const doc = parseHTML(read(PAGE));
     const wraps = new Map(), tasks = [];
@@ -183,7 +190,8 @@ function makePage(replace = {}) {
         select: (root, sel) => [...descendants(root)].filter(n => selectorList(sel).some(s => selects(n, s))).map(page.wrap),
         inert: el => page.modal !== null && !page.modal.contains(el),
         queue: task => tasks.push(task),
-        flush: () => { while (tasks.length) tasks.shift()(); }
+        // Tâches une à une, chacune suivie de ses microtâches (fire), jusqu'à épuisement.
+        flush: async () => { while (tasks.length) await tasks.shift()(); }
     };
     const win = new FakeTarget(page);
     const document = Object.assign(new FakeTarget(page), {
@@ -196,7 +204,9 @@ function makePage(replace = {}) {
     Object.defineProperty(document, 'activeElement', { get: () => page.focused ?? document.body });
     page.document = document;
 
-    page.fire = (target, type, { bubbles = false, cancelable = false, ...more } = {}) => {
+    // Événement diffusé par le navigateur : la pile se vide après chaque
+    // écouteur, ses microtâches passent avant le suivant et avant l'action par défaut.
+    page.fire = async (target, type, { bubbles = false, cancelable = false, ...more } = {}) => {
         let stopped = false;
         const ev = {
             type, target, bubbles, cancelable, defaultPrevented: false, ...more,
@@ -218,6 +228,7 @@ function makePage(replace = {}) {
                 } catch (e) {
                     page.errors.push(`${l.from ?? 'un écouteur'} plante sur ${type} : ${e.message}`);
                 }
+                await microtasks();
             }
             if (stopped) break;
         }
@@ -227,20 +238,20 @@ function makePage(replace = {}) {
     // Gestes du visiteur. Derrière un dialog modal, un clic n'atteint
     // rien ; Entrée sur un bouton le clique ; Échap non annulé demande la
     // fermeture du dialog modal (cancel, puis close s'il n'est pas annulé).
-    page.click = el => {
-        if (!page.inert(el)) page.fire(el, 'click', { bubbles: true, cancelable: true });
-        page.flush();
+    page.click = async el => {
+        if (!page.inert(el)) await page.fire(el, 'click', { bubbles: true, cancelable: true });
+        await page.flush();
     };
-    page.press = code => {
+    page.press = async code => {
         const target = document.activeElement;
-        const ev = page.fire(target, 'keydown', { bubbles: true, cancelable: true, code, key: code });
+        const ev = await page.fire(target, 'keydown', { bubbles: true, cancelable: true, code, key: code });
         if (!ev.defaultPrevented && code === 'Enter' && target.tagName === 'BUTTON') {
-            page.fire(target, 'click', { bubbles: true, cancelable: true });
+            await page.fire(target, 'click', { bubbles: true, cancelable: true });
         }
         const dialog = page.modal;
         if (!ev.defaultPrevented && code === 'Escape' && dialog
-            && !page.fire(dialog, 'cancel', { cancelable: true }).defaultPrevented) dialog.close();
-        page.flush();
+            && !(await page.fire(dialog, 'cancel', { cancelable: true })).defaultPrevented) dialog.close();
+        await page.flush();
     };
 
     // Doublures inertes des API que les scripts appellent hors de la lightbox.
@@ -262,15 +273,17 @@ function makePage(replace = {}) {
         });
     }
     createContext(sandbox);
-    // Chaque script classique à part : celui qui plante n'arrête pas les suivants.
+    // Chaque script classique à part : celui qui plante n'arrête pas les
+    // suivants. Ses microtâches passent avant le script suivant.
     for (const src of page.scripts) {
         try {
             new Script(read(src), { filename: src }).runInContext(sandbox);
         } catch (e) {
             page.errors.push(`${src} plante : ${e.message}`);
         }
+        await microtasks();
     }
-    page.flush();
+    await page.flush();
     return page;
 }
 
@@ -278,10 +291,10 @@ function makePage(replace = {}) {
    des trois façons ; écarts au comportement attendu, [] si tout va bien. */
 const describe = el => el.tagName.toLowerCase() + (el.getAttribute('class') ? '.' + el.getAttribute('class').split(' ')[0] : '');
 
-function lightboxProblems(replace = {}) {
+async function lightboxProblems(replace = {}) {
     const out = [];
     try {
-        const page = makePage(replace), { document } = page;
+        const page = await makePage(replace), { document } = page;
         const dialog = document.getElementById('video-lightbox');
         const player = document.getElementById('video-lightbox-player');
         const title = document.getElementById('video-lightbox-title');
@@ -289,6 +302,8 @@ function lightboxProblems(replace = {}) {
         if (!(dialog instanceof FakeDialog) || !(player instanceof FakeVideo) || !title || !buttons.length) {
             return ['dialog, lecteur, titre ou boutons .play-demo introuvables'];
         }
+        // Rien ne masque la page au chargement, microtâches des scripts comprises.
+        if (dialog.open) out.push('dialog ouvert au chargement : il masque la page');
         const ways = {
             'Échap': () => page.press('Escape'),
             '×': () => page.click(dialog.querySelector('.video-lightbox-close')),
@@ -298,7 +313,7 @@ function lightboxProblems(replace = {}) {
             for (const [way, closeIt] of Object.entries(ways)) {
                 const check = (ok, msg) => { if (!ok) out.push(`${btn.dataset.title}, ${way} : ${msg}`); };
                 btn.focus();
-                page.press('Enter');
+                await page.press('Enter');
                 check(dialog.open, 'reste fermé après Entrée sur le bouton');
                 check(dialog.modal, 'ouvert sans showModal() : la page derrière reste active');
                 check(dialog.contains(document.activeElement), 'focus hors du dialog');
@@ -311,21 +326,22 @@ function lightboxProblems(replace = {}) {
                 for (const attr of ['role', 'aria-modal', 'aria-hidden']) check(!dialog.hasAttribute(attr), `${attr} posé sur le dialog`);
                 check(!dialog.classList.contains('open'), 'classe open : l\'état passe par l\'attribut open');
                 for (const inside of [dialog.querySelector('.video-lightbox-inner'), title, player]) {
-                    page.click(inside);
+                    await page.click(inside);
                     check(dialog.open, `un clic sur ${describe(inside)} ferme`);
                 }
                 const loads = player.loads.length;
-                closeIt();
+                await closeIt();
                 check(!dialog.open, 'reste ouvert');
                 check(player.paused, 'vidéo pas en pause');
                 check(player.getAttribute('src') === null, 'src conservé');
                 check(player.loads.length > loads && player.loads.at(-1) === null, 'tampon pas libéré (load() sans src)');
                 check(document.body.style.overflow === '', 'défilement de la page pas rendu');
                 check(document.activeElement === btn, 'focus pas rendu au bouton');
-                if (dialog.open) { dialog.close(); page.flush(); }   // repartir fermé
+                if (dialog.open) { dialog.close(); await page.flush(); }   // repartir fermé
             }
         }
-        // Écouteurs et attributs on… posés par le script, au chargement ou plus tard.
+        // Écouteurs et attributs on… posés par le script, au chargement ou plus
+        // tard, microtâches comprises (toutes vidées à ce stade).
         const keyed = page.registered.filter(l => l.from === LIGHTBOX_JS && KEYBOARD.includes(l.type));
         if (keyed.length) out.push(`${LIGHTBOX_JS} écoute ${[...new Set(keyed.map(l => l.how))].join(', ')} : Échap revient au navigateur`);
         out.push(...page.errors);
@@ -335,8 +351,8 @@ function lightboxProblems(replace = {}) {
     return [...new Set(out)];
 }
 
-test('Projets : lightbox ouverte au clavier en modal, fermée par Échap, × ou le fond, nettoyée à chaque fermeture', () => {
-    assert.deepEqual(lightboxProblems(), []);
+test('Projets : lightbox ouverte au clavier en modal, fermée par Échap, × ou le fond, nettoyée à chaque fermeture', async () => {
+    assert.deepEqual(await lightboxProblems(), []);
 });
 
 /* Témoins : la même vérification, rejouée sur une page ou un script
@@ -350,6 +366,8 @@ function broken(file, from, to) {
     return { [file]: out };
 }
 const beforeEnd = code => src => { const i = src.lastIndexOf('})();'); return src.slice(0, i) + code + '\n' + src.slice(i); };
+// `code` exécuté au bout de `hops` microtâches enchaînées (texte JavaScript).
+const chain = (code, hops = 5) => `Promise.resolve()${'.then(function () {})'.repeat(hops)}.then(function () { ${code} })`;
 
 const LIGHTBOX_WITNESSES = [
     ['× et fond rebranchés sur close (window.close, avant la tâche)',
@@ -407,6 +425,26 @@ const LIGHTBOX_WITNESSES = [
     ['onkeyup global posé à l\'ouverture',
         () => broken(LIGHTBOX_JS, 'lightbox.showModal();', 'lightbox.showModal(); onkeyup = function () {};'),
         ['écoute onkeyup']],
+    // Code asynchrone : microtâches vidées après chaque script et chaque écouteur, tâches attendues une à une.
+    ['écouteur keydown posé dans une microtâche au chargement',
+        () => broken(LIGHTBOX_JS, beforeEnd("    Promise.resolve().then(function () { document.addEventListener('keydown', function (e) { if (e.code === 'Escape') e.preventDefault(); }); });")),
+        ['Échap : reste ouvert', 'écoute keydown']],
+    ['écouteur keydown posé quand play() aboutit',
+        () => broken(LIGHTBOX_JS, 'player.play().catch(',
+            "player.play().then(function () { document.addEventListener('keydown', function (e) { if (e.code === 'Escape') e.preventDefault(); }); }).catch("),
+        ['Échap : reste ouvert', 'écoute keydown']],
+    // Chaînes de plusieurs microtâches : un simple await de la doublure ne les vide pas.
+    ['ui.js annule Échap au bout d\'une chaîne de microtâches, pendant la diffusion',
+        () => broken(UI_JS, "if (e.code === 'Escape' && links.classList.contains('open')) setOpen(false);",
+            `${chain("if (e.code === 'Escape') e.preventDefault();")}; if (e.code === 'Escape' && links.classList.contains('open')) setOpen(false);`),
+        ['Échap : reste ouvert']],
+    ['dialog ouvert au chargement au bout d\'une chaîne de microtâches',
+        () => broken(LIGHTBOX_JS, beforeEnd(`    ${chain('lightbox.showModal();')};`)),
+        ['dialog ouvert au chargement']],
+    ['défilement rebloqué au bout d\'une chaîne de microtâches, après close',
+        () => broken(LIGHTBOX_JS, "document.body.style.overflow = '';",
+            `document.body.style.overflow = ''; ${chain("document.body.style.overflow = 'hidden';")};`),
+        ['défilement de la page pas rendu']],
     // Comme dans le navigateur, un script classique qui plante n'empêche pas les suivants de tourner.
     ['ui.js plante au chargement : la lightbox reste jugée',
         () => ({ ...broken(UI_JS, beforeEnd('    sansDoublure();')), ...broken(LIGHTBOX_JS, 'if (lastTrigger) lastTrigger.focus();', '') }),
@@ -416,8 +454,8 @@ const LIGHTBOX_WITNESSES = [
 ];
 
 for (const [name, defect, expected] of LIGHTBOX_WITNESSES) {
-    test(`témoin lightbox : ${name}`, () => {
-        const problems = lightboxProblems(defect());
+    test(`témoin lightbox : ${name}`, async () => {
+        const problems = await lightboxProblems(defect());
         for (const fragment of expected) {
             assert.ok(problems.some(p => p.includes(fragment)), `attendu « ${fragment} », obtenu ${JSON.stringify(problems)}`);
         }
@@ -425,9 +463,9 @@ for (const [name, defect, expected] of LIGHTBOX_WITNESSES) {
 }
 
 // Un écouteur qui plante est signalé, l'événement continue : Échap ferme encore.
-test('page factice : un écouteur keydown de ui.js qui plante est signalé, la lightbox se comporte comme avant', () => {
+test('page factice : un écouteur keydown de ui.js qui plante est signalé, la lightbox se comporte comme avant', async () => {
     const ui = broken(UI_JS, beforeEnd("    document.addEventListener('keydown', () => { throw new Error('boum'); });"));
-    assert.deepEqual(lightboxProblems(ui), [`${UI_JS} plante sur keydown : boum`]);
+    assert.deepEqual(await lightboxProblems(ui), [`${UI_JS} plante sur keydown : boum`]);
 });
 
 /* Contre-témoin : la tâche 10 (plan, l. 1814-1830) fait mesurer la barre
@@ -458,11 +496,11 @@ function withTask10Bar(ui) {
     return ui.replace(/ {4}\/\/ ─── (Liseré sous la barre|Barre : liseré)[^\n]*\n[\s\S]*?\r?\n {4}\}\r?\n/, () => TASK10_BAR.join(eol));
 }
 
-test('contre-témoin lightbox : ui.js avec le bloc « Barre » de la tâche 10 laisse la lightbox saine', () => {
+test('contre-témoin lightbox : ui.js avec le bloc « Barre » de la tâche 10 laisse la lightbox saine', async () => {
     const ui = withTask10Bar(readText(UI_JS));
     assert.ok(ui.includes('new ResizeObserver(publish).observe(header);'), 'bloc de la tâche 10 en place');
     assert.doesNotThrow(() => new Script(ui), 'ui.js reste du JavaScript valide');
-    assert.deepEqual(lightboxProblems({ [UI_JS]: ui }), []);
+    assert.deepEqual(await lightboxProblems({ [UI_JS]: ui }), []);
 });
 
 test('projets.css : dialog neutralisé, ouvert en flex, fond du top layer transparent', () => {
