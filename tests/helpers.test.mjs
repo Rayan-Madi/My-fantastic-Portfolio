@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseHTML, byClass, byTag, byId, text, norm, localRefs, brokenRefs, idsIn } from './helpers/html.mjs';
 import { parseCSS, rulesFor } from './helpers/css.mjs';
+import { matches, specificity, cascaded } from './helpers/cascade.mjs';
 
 test('HTML : imbrication, éléments vides et contenu de script', () => {
     const doc = parseHTML(`<div class="a"><img src="x.png"><p class="b">un <em>deux</em></p>
@@ -60,4 +61,70 @@ test('CSS : règles, @media imbriqué, @import et @keyframes', () => {
     assert.deepEqual(rulesFor(rules, '.x', { media: null }).map(r => r.decls.opacity), ['0']);
     assert.equal(rulesFor(rules, '.x', { media: '(max-width: 720px)' })[0].decls['font-size'], '16px');
     assert.ok(rulesFor(rules, '0%')[0].at[0].startsWith('@keyframes'));
+});
+
+test('cascade : sélecteurs (descendant, enfant, :not, structure, états, pseudo-éléments)', () => {
+    const doc = parseHTML(`<html class="js"><body><nav class="navbar"><ul class="nav-links">
+        <li><a class="active" href="x">a</a></li><li><a>b</a></li></ul></nav></body></html>`);
+    const [html] = byTag(doc, 'html'), [ul] = byClass(doc, 'nav-links');
+    const [a1, a2] = byTag(doc, 'a'), [li1, li2] = byTag(doc, 'li');
+    assert.equal(matches(ul, '.js .nav-links'), true);
+    assert.equal(matches(ul, 'html:not(.js) .nav-links'), false);
+    assert.equal(matches(ul, 'nav > ul'), true);
+    assert.equal(matches(ul, 'body > ul'), false, '> exige un parent direct');
+    assert.equal(matches(li2, 'li + li'), true);
+    assert.equal(matches(li1, 'li ~ li'), false);
+    assert.equal(matches(a1, '.nav-links a.active'), true);
+    assert.equal(matches(a2, '.nav-links a.active'), false);
+    assert.equal(matches(a1, '.nav-links a::after'), false, 'un pseudo-élément ne vise pas l\'élément');
+    assert.equal(matches(a1, '.nav-links a:hover'), false, 'au repos : ni survol ni focus');
+    assert.equal(matches(li2, 'li:last-child'), true);
+    assert.equal(matches(li1, 'li:last-child'), false);
+    assert.equal(matches(li2, 'li:nth-child(even)'), true);
+    assert.equal(matches(html, ':root'), true);
+    assert.equal(matches(a1, '[href]'), true);
+    assert.equal(matches(a2, '[href]'), false);
+    assert.equal(matches(a1, '*'), true);
+    assert.throws(() => matches(ul, 'ul:has(a)'), /non géré/, 'syntaxe inconnue : échec bruyant, pas un faux « ne s\'applique pas »');
+});
+
+test('cascade : spécificité', () => {
+    assert.deepEqual(specificity('html:not(.js) .navbar'), [0, 2, 1]);
+    assert.deepEqual(specificity('.js .nav-links.open'), [0, 3, 0]);
+    assert.deepEqual(specificity('#hamburger-icon'), [1, 0, 0]);
+    assert.deepEqual(specificity('.nav-links a::after'), [0, 1, 2]);
+    assert.deepEqual(specificity('*'), [0, 0, 0]);
+});
+
+test('cascade : spécificité, ordre, !important, style en ligne, @media et raccourcis', () => {
+    const doc = parseHTML(`<html><body><ul class="nav-links"><li><a>x</a></li></ul><p style="display: none">p</p></body></html>`);
+    const [ul] = byClass(doc, 'nav-links'), [a] = byTag(doc, 'a'), [p] = byTag(doc, 'p');
+    const rules = parseCSS(`
+        ul.nav-links { display: grid; }
+        .nav-links { display: flex; }
+        @media (max-width: 720px) { body .nav-links { display: none; } }
+        @media (max-width: 600px) { ul.nav-links { display: block; } }
+        .nav-links a { font: 500 14px/1 var(--display); }
+        @media (max-width: 720px) { .nav-links a { font-size: 16px; } }
+        .nav-links { flex-flow: column wrap; inset: 100% 0 auto; place-self: center stretch; }
+        .nav-links { opacity: 0 !important; }
+        body ul.nav-links { opacity: 1; }
+        p { display: block; }
+        @media (prefers-reduced-motion: reduce) { a { transition: none; } }`);
+    assert.equal(cascaded(rules, ul, 'display', { width: 1000 }), 'grid', 'la plus spécifique gagne');
+    assert.equal(cascaded(rules, ul, 'display', { width: 700 }), 'none', 'à spécificité égale, la dernière gagne');
+    assert.equal(cascaded(rules, ul, 'display', { width: 500 }), 'block');
+    assert.equal(cascaded(rules, a, 'font-size', { width: 1000 }), '14px', 'taille lue dans le raccourci font');
+    assert.equal(cascaded(rules, a, 'font-size', { width: 700 }), '16px');
+    assert.equal(cascaded(rules, ul, 'flex-wrap', { width: 1000 }), 'wrap', 'flex-flow');
+    assert.deepEqual(['top', 'right', 'bottom', 'left'].map(k => cascaded(rules, ul, k, { width: 1000 })),
+        ['100%', '0', 'auto', '0'], 'inset');
+    assert.equal(cascaded(rules, ul, 'justify-self', { width: 1000 }), 'stretch', 'place-self');
+    assert.equal(cascaded(rules, ul, 'opacity', { width: 1000 }), '0', '!important bat une règle plus spécifique');
+    assert.equal(cascaded(rules, p, 'display', { width: 1000 }), 'none', 'le style en ligne bat la feuille');
+    assert.equal(cascaded(rules, ul, 'position', { width: 1000 }), undefined, 'rien de déclaré');
+    assert.equal(cascaded(rules, a, 'transition', { width: 1000 }), undefined);
+    assert.equal(cascaded(rules, a, 'transition', { width: 1000, reducedMotion: true }), 'none');
+    assert.throws(() => cascaded(parseCSS('@media (orientation: portrait) { a { color: red } }'), a, 'color', { width: 400 }), /non géré/);
+    assert.throws(() => cascaded(rules, ul, 'display', {}), /largeur/);
 });
