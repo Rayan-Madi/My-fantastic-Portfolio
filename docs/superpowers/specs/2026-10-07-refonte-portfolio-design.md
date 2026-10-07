@@ -84,9 +84,11 @@ Chaque point donne le défaut, sa cause, le correctif et le critère d'acceptati
 - **Correctif** : dans la media query, `justify-self: stretch` et liens en
   16 px. Le comportement replié ne s'applique qu'avec JS (`.js .nav-links`,
   `.js .nav-links.open`) ; sans JS (`html:not(.js)`), le hamburger est masqué
-  et les trois liens restent affichés dans la barre.
+  et les trois liens restent affichés dans la barre. S'ils ne tiennent pas à
+  côté du logo, ils passent à la ligne sous le logo (la barre s'agrandit).
 - **Acceptation** : à 375 px, le menu ouvert occupe toute la largeur sous la
-  barre ; avec JS désactivé, les trois liens sont visibles et cliquables.
+  barre ; avec JS désactivé, les trois liens sont visibles et cliquables, sans
+  défilement horizontal.
 
 ### 3.3 Formulaire : le message part comme objet du mail
 
@@ -619,7 +621,8 @@ Avec `tools/serve.mjs`, à 375, 768, 1024 et 1440 px de large :
 - pas de défilement horizontal
   (`document.documentElement.scrollWidth <= document.documentElement.clientWidth`),
   aucune erreur console ;
-- menu mobile pleine largeur ; navigation sans JS ;
+- menu mobile pleine largeur ; navigation sans JS, sans défilement horizontal
+  à 375 px ;
 - lightbox au clavier (critères 3.7) ;
 - au repos, Pix ne recouvre aucun texte ;
 - visite complète de Pix au clavier et à la souris, sur les trois pages ;
