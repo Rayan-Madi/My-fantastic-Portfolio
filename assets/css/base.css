@@ -19,6 +19,7 @@
     --wrap: 1340px;
     --gut: clamp(22px, 4.5vw, 64px);
     --ease: cubic-bezier(.22, .8, .3, 1);
+    --header-h: 64px;   /* mesurée et mise à jour par ui.js */
 
     --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
     --sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -27,7 +28,8 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
-html { scroll-behavior: smooth; }
+/* Ancres, focus clavier et défilements de Dédale s'arrêtent sous la barre collante */
+html { scroll-behavior: smooth; scroll-padding-top: calc(var(--header-h) + 12px); }
 
 /* Colonne pleine hauteur : sur les pages courtes, le pied de page
    descend au bas de la fenêtre au lieu de flotter au milieu.

@@ -52,11 +52,18 @@
 
     document.querySelectorAll('.reveal').forEach(el => io.observe(el));
 
-    // ─── Liseré sous la barre au décollement ──────────────
+    // ─── Barre : liseré au décollement, hauteur publiée ───
     const header = document.querySelector('header');
     if (header) {
         const onScroll = () => header.classList.toggle('stuck', scrollY > 8);
         addEventListener('scroll', onScroll, { passive: true });
         onScroll();
+
+        // --header-h sert à scroll-padding-top : la hauteur change
+        // avec la largeur (barre sur deux lignes sans JS, polices).
+        const publish = () => document.documentElement.style
+            .setProperty('--header-h', `${Math.round(header.getBoundingClientRect().height)}px`);
+        new ResizeObserver(publish).observe(header);
+        publish();
     }
 })();
