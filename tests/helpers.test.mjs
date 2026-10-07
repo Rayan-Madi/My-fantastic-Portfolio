@@ -142,3 +142,27 @@ test('cascade : raccourci overflow (une valeur pour les deux axes, ou x puis y)'
     assert.deepEqual(axes(li), ['clip', 'auto'], 'deux valeurs : x puis y');
     assert.deepEqual(axes(a), ['visible', 'visible'], 'le raccourci posé après remplace la propriété longue');
 });
+
+test('cascade : margin et padding (1 à 4 valeurs), alias logiques des côtés et de la largeur', () => {
+    const doc = parseHTML(`<div class="a"></div><div class="b"></div><div class="c"></div><div class="d"></div>`);
+    const [a, b, c, d] = byTag(doc, 'div');
+    const rules = parseCSS(`
+        .a { margin: 16px var(--gut) 0; padding: 0 var(--gut); }
+        .b { margin: 1px 2px 3px 4px; padding: 5px 6px 7px 8px; }
+        .b { margin-left: 0; }
+        .c { margin: 7px; margin-inline: auto 9px; padding-inline-start: 1em; width: 10px; inline-size: 50%; max-inline-size: 20rem; }
+        .d { margin-inline-start: 3px; margin-block: 2px 4px; padding-inline: 6px; margin: 0 auto; }`);
+    const get = (el, prop) => cascaded(rules, el, prop, { width: 400 });
+    const sides = (el, box) => ['top', 'right', 'bottom', 'left'].map(s => get(el, `${box}-${s}`));
+    assert.deepEqual(sides(a, 'margin'), ['16px', 'var(--gut)', '0', 'var(--gut)'], 'trois valeurs : haut, côtés, bas');
+    assert.deepEqual(sides(a, 'padding'), ['0', 'var(--gut)', '0', 'var(--gut)'], 'deux valeurs : vertical puis horizontal');
+    assert.deepEqual(sides(b, 'padding'), ['5px', '6px', '7px', '8px'], 'quatre valeurs : haut, droite, bas, gauche');
+    assert.deepEqual(sides(b, 'margin'), ['1px', '2px', '3px', '0'], 'la propriété longue posée après remplace le raccourci');
+    assert.deepEqual(sides(c, 'margin'), ['7px', '9px', '7px', 'auto'],
+        'une valeur pour les quatre côtés, puis margin-inline : début (gauche) et fin (droite)');
+    assert.equal(get(c, 'padding-left'), '1em', 'padding-inline-start');
+    assert.equal(get(c, 'width'), '50%', 'inline-size posée après width');
+    assert.equal(get(c, 'max-width'), '20rem', 'max-inline-size');
+    assert.deepEqual(sides(d, 'margin'), ['0', 'auto', '0', 'auto'], 'le raccourci posé après remplace les alias logiques');
+    assert.deepEqual(sides(d, 'padding'), [undefined, '6px', undefined, '6px'], 'padding-inline : une valeur pour les deux côtés');
+});

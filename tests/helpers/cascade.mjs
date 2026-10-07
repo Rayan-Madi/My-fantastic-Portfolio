@@ -2,7 +2,8 @@
 // pour un élément de la page, à une largeur d'écran donnée. Sélecteurs
 // simples, spécificité, ordre, !important, style en ligne, @media de
 // largeur et de mouvement réduit, quelques raccourcis (font, flex-flow,
-// place-self, inset, overflow, all). Pas de mise en page, pas
+// place-self, inset, overflow, margin, padding, all) et alias logiques
+// (margin-inline, padding-block, inline-size…). Pas de mise en page, pas
 // d'héritage. Toute syntaxe inconnue lève une erreur « non géré » : un
 // test qui échoue bruyamment plutôt qu'une règle ignorée.
 import { parseCSS } from './css.mjs';
@@ -200,8 +201,22 @@ const SHORTHANDS = {
     top: { inset: v => four(tokens(v), 0) },
     right: { inset: v => four(tokens(v), 1) },
     bottom: { inset: v => four(tokens(v), 2) },
-    left: { inset: v => four(tokens(v), 3) }
+    left: { inset: v => four(tokens(v), 3) },
+    // Alias logiques : page en français, écriture horizontale de gauche à droite
+    width: { 'inline-size': v => v },
+    'max-width': { 'max-inline-size': v => v }
 };
+
+// margin, padding : 1 à 4 valeurs comme inset, et leurs alias logiques
+// (-block : haut puis bas, -inline : gauche puis droite).
+const same = v => v;
+const second = v => tokens(v)[1] ?? tokens(v)[0];
+for (const box of ['margin', 'padding']) {
+    SHORTHANDS[`${box}-top`] = { [box]: v => four(tokens(v), 0), [`${box}-block`]: v => tokens(v)[0], [`${box}-block-start`]: same };
+    SHORTHANDS[`${box}-right`] = { [box]: v => four(tokens(v), 1), [`${box}-inline`]: second, [`${box}-inline-end`]: same };
+    SHORTHANDS[`${box}-bottom`] = { [box]: v => four(tokens(v), 2), [`${box}-block`]: second, [`${box}-block-end`]: same };
+    SHORTHANDS[`${box}-left`] = { [box]: v => four(tokens(v), 3), [`${box}-inline`]: v => tokens(v)[0], [`${box}-inline-start`]: same };
+}
 
 function longhand(name, prop, value) {
     if (name === prop) return value;

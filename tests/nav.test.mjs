@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadCSS, parseCSS, rulesFor } from './helpers/css.mjs';
-import { PAGES, EXTERNAL, loadPage, parseHTML, byClass, byTag, hasClass, readText } from './helpers/html.mjs';
+import { loadCSS, pageRules, rulesFor } from './helpers/css.mjs';
+import { PAGES, loadPage, parseHTML, byClass, byTag, hasClass, readText } from './helpers/html.mjs';
 import { cascaded } from './helpers/cascade.mjs';
 
 const rules = loadCSS('assets/css/base.css');
@@ -35,15 +35,6 @@ test('sans JS, les liens passent sous le logo s\'ils ne tiennent pas', () => {
 
 const WIDTHS = [320, 375, 720];
 const BASE = 'assets/css/base.css';
-
-// Règles des feuilles locales liées par la page, dans l'ordre des <link> ;
-// une feuille externe (Google Fonts, tâche 9) n'est pas lue : elle ne
-// déclare que des @font-face. `replace` substitue le texte d'une feuille
-// (témoins).
-function pageRules(doc, replace = {}) {
-    return byTag(doc, 'link').filter(l => l.attrs.rel === 'stylesheet' && !EXTERNAL.test(l.attrs.href))
-        .flatMap(l => parseCSS(replace[l.attrs.href] ?? readText(l.attrs.href)));
-}
 
 test('pageRules : une feuille externe (Google Fonts) est ignorée, les feuilles locales restent lues', () => {
     const doc = parseHTML('<head>'

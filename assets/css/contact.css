@@ -116,7 +116,7 @@
        orpheline en fin de page */
     .contact-page { display: flex; flex-direction: column; }
     /* En flex colonne, margin: 0 auto ramenait .wrap à la largeur
-       de son contenu : le formulaire se décentrait */
+       de son contenu : le formulaire restait centré mais rétrécissait */
     .contact-page .wrap { width: 100%; }
     #scene {
         position: relative;
