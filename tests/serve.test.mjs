@@ -5,10 +5,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSiteServer, parseRedirects, matchRule, stripScripts } from '../tools/serve.mjs';
 
-let dir, server, base;
+let outer, dir, server, base;
 
 before(async () => {
-    dir = mkdtempSync(join(tmpdir(), 'site-'));
+    // Le site est un sous-dossier : un fichier existe juste au-dessus, hors
+    // du site, pour que le test de remontée échoue vraiment sans la garde.
+    outer = mkdtempSync(join(tmpdir(), 'site-'));
+    dir = join(outer, 'site');
+    mkdirSync(dir);
+    writeFileSync(join(outer, 'hors-site.txt'), 'dehors');
     writeFileSync(join(dir, 'index.html'), '<h1>accueil</h1><script>boom()</script>');
     writeFileSync(join(dir, 'page.html'), '<h1>page</h1>');
     writeFileSync(join(dir, '404.html'), '<h1>introuvable</h1>');
@@ -27,7 +32,7 @@ before(async () => {
 after(() => {
     server.closeAllConnections();
     server.close();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(outer, { recursive: true, force: true });
 });
 
 test('règles de _redirects lues avec leur code et leur forçage', () => {
@@ -77,7 +82,9 @@ test('aucun cache', async () => {
 });
 
 test('remontée hors du site refusée', async () => {
-    assert.equal((await fetch(`${base}/..%2f..%2f..%2fWindows%2fwin.ini`)).status, 404);
+    const r = await fetch(`${base}/..%2fhors-site.txt`);
+    assert.equal(r.status, 404);
+    assert.doesNotMatch(await r.text(), /dehors/);
 });
 
 test('--lent retarde les fichiers du préfixe donné', async () => {
