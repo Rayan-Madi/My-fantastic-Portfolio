@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { parseHTML, byClass, byTag, byId, text, norm, localRefs, brokenRefs, idsIn } from './helpers/html.mjs';
 import { parseCSS, rulesFor } from './helpers/css.mjs';
 import { matches, specificity, cascaded } from './helpers/cascade.mjs';
+import { parseMarkdown, inline, decodeEntities, sectionBlocks, commands } from './helpers/markdown.mjs';
 
 test('HTML : imbrication, éléments vides et contenu de script', () => {
     const doc = parseHTML(`<div class="a"><img src="x.png"><p class="b">un <em>deux</em></p>
@@ -203,4 +204,27 @@ test('cascade : raccourci transition (propriétés et durées, liste à virgules
     assert.equal(get(d, 'transition-duration'), '250ms');
     assert.equal(get(e, 'transition-duration'), '.2s', 'le raccourci posé après remplace la propriété longue');
     assert.equal(get(e, 'transition-property'), 'color');
+});
+
+test('Markdown : titres, puces sur plusieurs lignes, code délimité, fins de ligne CRLF', () => {
+    const md = ['# Titre', '', 'Intro.', '', '## Liste', '', '- un', '  suite', '- deux', '', '## Code', '',
+        '```bash', 'node a.mjs', '', '# pas un titre', '```', 'Après.'].join('\n');
+    const blocks = parseMarkdown(md);
+    assert.deepEqual(blocks.filter(b => b.type === 'heading').map(b => b.text), ['Titre', 'Liste', 'Code']);
+    assert.deepEqual(sectionBlocks(blocks, 'Liste').map(b => [b.item, b.text]), [[true, 'un\nsuite'], [true, 'deux']]);
+    assert.deepEqual(sectionBlocks(blocks, 'Code')[0].lines, ['node a.mjs', '', '# pas un titre']);
+    assert.deepEqual(commands(sectionBlocks(blocks, 'Code')), ['node a.mjs', '# pas un titre']);
+    assert.equal(sectionBlocks(blocks, 'Code').at(-1).text, 'Après.');
+    // Un README extrait sous Windows (core.autocrlf) finit ses lignes en CRLF.
+    assert.deepEqual(parseMarkdown(md.replace(/\n/g, '\r\n')), blocks, 'CRLF et LF doivent donner les mêmes blocs');
+});
+
+test('Markdown : images, liens et adresses nues, rien dans le code en ligne', () => {
+    const { images, links, text } = inline('Voir ![Alt](a.png), [ici](https://x.org/p) et <https://y.org/>, '
+        + 'puis https://z.org/. Pas `https://code.org/` &mdash; fin');
+    assert.deepEqual(images, [{ alt: 'Alt', src: 'a.png' }]);
+    assert.deepEqual(links.map(l => l.href), ['https://x.org/p', 'https://y.org/', 'https://z.org/']);
+    const cadratin = String.fromCodePoint(0x2014);
+    assert.ok(text.endsWith(`${cadratin} fin`), `entité &mdash; non décodée : ${text}`);
+    assert.equal(decodeEntities('&#8212;&#x2014;&mdash;&inconnue;&#0;'), `${cadratin.repeat(3)}&inconnue;&#0;`);
 });
