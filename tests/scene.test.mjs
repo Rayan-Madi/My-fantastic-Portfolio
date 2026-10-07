@@ -37,17 +37,28 @@ function sceneCalls(src) {
     return calls;
 }
 
+/* Spec 3.6 : à l'accueil, pointerdown est écouté sur #scene-band, la
+   bande qui reçoit touch-action: pan-y pinch-zoom (tests de la cascade,
+   plus bas, sur le même identifiant BAND_ID). scene.js écoute o.host :
+   l'hôte reçu par la scène doit donc être cette bande. Sur #hero, voisin
+   de la bande, glisser sur la galaxie ne la tournerait plus et un glissé
+   de souris sur le texte d'accueil tournerait la caméra. La doublure de
+   getElementById rend { id } : l'hôte se lit par son identifiant. */
+const BAND_ID = 'scene-band';
 function dragProblems(page, src = moduleScript(page)) {
     const calls = sceneCalls(src);
     if (calls.length !== 1) return [`${page} : ${calls.length} appel(s) à initScene, 1 attendu`];
-    const { drag } = calls[0], home = page === 'index.html';
-    return (home ? drag === true : !drag) ? [] : [`${page} : drag = ${drag}, attendu ${home ? 'true' : 'absent ou faux'}`];
+    const { drag, host } = calls[0], home = page === 'index.html', out = [];
+    if (!(home ? drag === true : !drag)) out.push(`${page} : drag = ${drag}, attendu ${home ? 'true' : 'absent ou faux'}`);
+    if (home && host?.id !== BAND_ID) out.push(`${page} : hôte = ${host?.id ?? host}, attendu ${BAND_ID}`);
+    return out;
 }
 
-test('glisser : la scène de l\'accueil reçoit drag: true, celles de Projets et Contact non', () => {
+test('glisser : la scène de l\'accueil reçoit drag: true et l\'hôte #scene-band, celles de Projets et Contact pas de drag', () => {
     assert.deepEqual(PAGES.flatMap(page => dragProblems(page)), []);
 });
 
+const BAND_HOST = "host: document.getElementById('scene-band')";
 const DRAG_DEFECTS = [
     ['accueil : drag: true commenté par //', 'index.html', s => s.replace(/drag: true,/, '// drag: true,')],
     ['accueil : drag: true dans un bloc de commentaire', 'index.html', s => s.replace(/drag: true,/, '/*\n            drag: true,\n            */')],
@@ -56,6 +67,9 @@ const DRAG_DEFECTS = [
         s => s.replace(/drag: true,/, '').replace('const galaxy = initScene(', 'const reglages = { drag: true };\n        const galaxy = initScene(')],
     ['accueil : second appel à initScene, sans drag', 'index.html',
         s => s.replace('// Survoler', "initScene({ canvas: document.getElementById('scene'), host: document.getElementById('scene-band'), nodes: [] });\n\n        // Survoler")],
+    ['accueil : glisser écouté sur #hero', 'index.html', s => s.replace(BAND_HOST, "host: document.getElementById('hero')")],
+    ['accueil : glisser écouté sur le canevas', 'index.html', s => s.replace(BAND_HOST, "host: document.getElementById('scene')")],
+    ['accueil : hôte retiré de l\'appel', 'index.html', s => s.replace(`${BAND_HOST},`, '')],
     ['Projets : drag: true ajouté', 'mesprojets.html', s => s.replace('camY:', 'drag: true,\n            camY:')],
     ['Contact : drag: true ajouté', 'contact.html', s => s.replace('camY:', 'drag: true,\n            camY:')]
 ];
@@ -274,7 +288,7 @@ function touchProblems(replace = {}, html = readText('index.html')) {
     for (const js of [false, true]) {
         const doc = parseHTML(html);
         byTag(doc, 'html')[0].attrs.class = js ? 'js' : '';
-        const band = byId(doc, 'scene-band'), labels = byId(doc, 'labels');
+        const band = byId(doc, BAND_ID), labels = byId(doc, 'labels');
         if (!band || !labels) return ['index.html : #scene-band et #labels attendus'];
         // Étiquette telle que scene.js la crée dans #labels
         if (js) labels.children.push({ tag: 'a', attrs: { class: 'node-link', href: 'mesprojets.html' }, children: [], parent: labels });
