@@ -4,8 +4,12 @@
 //
 //   node tools/serve.mjs                  http://127.0.0.1:4173/
 //   node tools/serve.mjs --port=4174      autre port (la variable PORT marche aussi)
-//   node tools/serve.mjs --lent=/assets/vendor/   retarde ce dossier de 5 s
+//   node tools/serve.mjs --lent=assets/vendor/    retarde ce dossier de 5 s
 //   HOST=0.0.0.0 node tools/serve.mjs     ouvert au réseau local (téléphone)
+//
+// Pour --lent, écrire le préfixe sans barre initiale : Git Bash réécrit un
+// argument qui commence par « / » en chemin Windows (C:/Program Files/Git/…).
+// « /assets/vendor/ » reste accepté hors de Git Bash, ou avec MSYS_NO_PATHCONV=1.
 //
 // Ajouter ?nojs à une adresse sert la page sans aucun script. Les requêtes
 // partielles (Range) sont servies, Safari iOS en a besoin pour lire un mp4.
@@ -57,6 +61,24 @@ export function matchRule(rules, pathname) {
 /** Retire tous les scripts : la page se comporte comme sans JavaScript. */
 export function stripScripts(html) {
     return html.replace(/<script\b[\s\S]*?<\/script\s*>/gi, '');
+}
+
+/** Préfixe de --lent avec exactement une barre initiale : « assets/x/ » et « /assets/x/ » donnent « /assets/x/ ». */
+export function normalizePrefix(value) {
+    return '/' + value.replace(/^\/+/, '');
+}
+
+/**
+ * Git Bash réécrit un argument qui commence par « / » en chemin Windows
+ * (« --lent=/assets/vendor/ » arrive en « --lent=C:/Program Files/Git/assets/vendor/ »).
+ * Un « : » ou un antislash trahit cette réécriture : renvoie l'avertissement, sinon null.
+ */
+export function avertissementLent(value) {
+    if (!/[:\\]/.test(value)) return null;
+    return `Attention : --lent a reçu « ${value} », un chemin Windows et non un chemin du site. `
+        + 'Le shell (Git Bash, par exemple) a sans doute réécrit la barre initiale : aucun retard ne s\'appliquera. '
+        + 'Écrivez le préfixe sans barre initiale (--lent=assets/vendor/) '
+        + 'ou lancez la commande avec MSYS_NO_PATHCONV=1 devant.';
 }
 
 // « . » et « .. » ne sont pas des noms : la garde de remontée plus bas s'en charge.
@@ -156,7 +178,10 @@ if (isMain) {
     const arg = name => process.argv.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3);
     const port = Number(arg('port') ?? process.env.PORT ?? 4173);
     const host = process.env.HOST ?? '127.0.0.1';
-    const lent = arg('lent');
+    const brut = arg('lent');
+    const avertissement = brut ? avertissementLent(brut) : null;
+    if (avertissement) console.warn(avertissement);
+    const lent = brut ? normalizePrefix(brut) : null;
     const server = createSiteServer({ slow: lent ? { prefix: lent, ms: 5000 } : null });
     server.listen(port, host, () => {
         console.log(`Portfolio servi sur http://${host}:${port}/${lent ? `  (retard de 5 s sur ${lent})` : ''}`);

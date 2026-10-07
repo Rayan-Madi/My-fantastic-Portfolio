@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createSiteServer, parseRedirects, matchRule, stripScripts } from '../tools/serve.mjs';
+import { spawn } from 'node:child_process';
+import { createServer as createNetServer } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import {
+    createSiteServer, parseRedirects, matchRule, stripScripts, normalizePrefix, avertissementLent
+} from '../tools/serve.mjs';
 
 let outer, dir, server, base;
 
@@ -165,4 +170,80 @@ test('--lent retarde les fichiers du préfixe donné', async () => {
     const t0 = performance.now();
     await (await fetch(`${base}/lent/x.js`)).text();
     assert.ok(performance.now() - t0 >= 280, 'réponse trop rapide');
+});
+
+test('normalizePrefix : exactement une barre initiale', () => {
+    assert.equal(normalizePrefix('assets/vendor/'), '/assets/vendor/');
+    assert.equal(normalizePrefix('/assets/vendor/'), '/assets/vendor/');
+    assert.equal(normalizePrefix('//assets/vendor/'), '/assets/vendor/');
+    // Témoin : le préfixe brut, sans barre initiale, ne couvre aucun chemin de requête.
+    assert.equal('/assets/vendor/x.js'.startsWith('assets/vendor/'), false);
+    assert.equal('/assets/vendor/x.js'.startsWith(normalizePrefix('assets/vendor/')), true);
+});
+
+test('avertissementLent : un préfixe réécrit en chemin Windows est signalé, un préfixe sain non', () => {
+    for (const reecrit of ['C:/Program Files/Git/assets/vendor/', 'C:\\Program Files\\Git\\assets\\vendor\\', '\\assets\\vendor\\']) {
+        const texte = avertissementLent(reecrit) ?? '';
+        assert.match(texte, /MSYS_NO_PATHCONV=1/, reecrit);
+        assert.match(texte, /--lent=assets\/vendor\//, `${reecrit} : la forme sans barre initiale est proposée`);
+        assert.doesNotMatch(texte, /\u2014/, 'pas de tiret cadratin');
+    }
+    for (const sain of ['assets/vendor/', '/assets/vendor/']) assert.equal(avertissementLent(sain), null, sain);
+});
+
+// Le vrai serveur en ligne de commande, lancé sans shell : l'argument arrive tel quel.
+const SERVE = fileURLToPath(new URL('../tools/serve.mjs', import.meta.url));
+
+async function portLibre() {
+    const s = createNetServer();
+    await new Promise(r => s.listen(0, '127.0.0.1', r));
+    const { port } = s.address();
+    await new Promise(r => s.close(r));
+    return port;
+}
+
+/** Lance node tools/serve.mjs, attend son message de démarrage ; arreter() rend les sorties. */
+async function lancer(args) {
+    const port = await portLibre();
+    const child = spawn(process.execPath, [SERVE, `--port=${port}`, ...args],
+        { env: { ...process.env, HOST: '127.0.0.1' } });
+    let out = '', err = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', d => { err += d; });
+    const ferme = new Promise(r => child.on('close', r));
+    await new Promise((resolve, reject) => {
+        child.stdout.on('data', d => { out += d; if (out.includes('Portfolio servi')) resolve(); });
+        ferme.then(() => reject(new Error(`serveur arrêté avant d'écouter : ${err}`)));
+    });
+    return {
+        base: `http://127.0.0.1:${port}`,
+        arreter: async () => { child.kill(); await ferme; return { out, err }; }
+    };
+}
+
+test('en ligne de commande, --lent sans barre initiale retarde bien ce préfixe', { timeout: 20000 }, async () => {
+    const serveur = await lancer(['--lent=lent-test/']);
+    let sorties;
+    try {
+        // Témoin : hors du préfixe, la réponse arrive tout de suite.
+        const vite = await fetch(`${serveur.base}/`, { signal: AbortSignal.timeout(3000) });
+        assert.equal(vite.status, 200);
+        await vite.text();
+        await assert.rejects(
+            fetch(`${serveur.base}/lent-test/x.js`, { signal: AbortSignal.timeout(1000) }),
+            { name: 'TimeoutError' },
+            'une requête sous /lent-test/ doit attendre le retard de 5 s');
+    } finally {
+        sorties = await serveur.arreter();
+    }
+    assert.match(sorties.out, /retard de 5 s sur \/lent-test\//);
+    assert.equal(sorties.err, '', 'aucun avertissement pour un préfixe sain');
+});
+
+test('en ligne de commande, un préfixe réécrit par Git Bash affiche l\'avertissement', { timeout: 20000 }, async () => {
+    const serveur = await lancer(['--lent=C:/Program Files/Git/lent-test/']);
+    const { err } = await serveur.arreter();
+    assert.match(err, /MSYS_NO_PATHCONV=1/);
+    assert.match(err, /C:\/Program Files\/Git\/lent-test\//, 'la valeur reçue est citée');
 });
