@@ -185,6 +185,21 @@ test('cascade : margin et padding (1 à 4 valeurs), alias logiques des côtés e
     assert.deepEqual(sides(d, 'padding'), [undefined, '6px', undefined, '6px'], 'padding-inline : une valeur pour les deux côtés');
 });
 
+test('cascade : scroll-margin et scroll-padding, raccourcis et alias logiques comme margin', () => {
+    const doc = parseHTML(`<html class="r"><body><a class="a"></a><a class="b"></a></body></html>`);
+    const [html] = byTag(doc, 'html'), [a, b] = byTag(doc, 'a');
+    const rules = parseCSS(`
+        .r { scroll-padding: 76px 0 0; }
+        .a { scroll-margin: -5px 2px 7px; }
+        .b { scroll-margin-block: -10px 10px; scroll-margin-top: -12px; }`);
+    const get = (el, prop) => cascaded(rules, el, prop, { width: 400 });
+    const sides = (el, box) => ['top', 'right', 'bottom', 'left'].map(s => get(el, `${box}-${s}`));
+    assert.deepEqual(sides(html, 'scroll-padding'), ['76px', '0', '0', '0']);
+    assert.deepEqual(sides(a, 'scroll-margin'), ['-5px', '2px', '7px', '2px']);
+    assert.deepEqual([get(b, 'scroll-margin-top'), get(b, 'scroll-margin-bottom')], ['-12px', '10px'],
+        'scroll-margin-block : haut puis bas ; la propriété longue posée après la remplace');
+});
+
 test('cascade : raccourci transition (propriétés et durées, liste à virgules)', () => {
     const doc = parseHTML(`<p class="a"></p><p class="b"></p><p class="c"></p><p class="d"></p><p class="e"></p>`);
     const [a, b, c, d, e] = byTag(doc, 'p');

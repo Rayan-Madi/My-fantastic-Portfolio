@@ -3,10 +3,10 @@
 // simples (:target d'après le fragment de l'adresse), spécificité, ordre,
 // !important, style en ligne, @media de largeur et de mouvement réduit,
 // quelques raccourcis (font, flex-flow, place-self, inset, overflow,
-// margin, padding, transition, all) et alias logiques
-// (margin-inline, padding-block, inline-size…). Pas de mise en page, pas
-// d'héritage. Toute syntaxe inconnue lève une erreur « non géré » : un
-// test qui échoue bruyamment plutôt qu'une règle ignorée.
+// margin, padding, scroll-margin, scroll-padding, transition, all) et
+// alias logiques (margin-inline, padding-block, inline-size…). Pas de
+// mise en page, pas d'héritage. Toute syntaxe inconnue lève une erreur
+// « non géré » : un test qui échoue bruyamment plutôt qu'une règle ignorée.
 import { parseCSS } from './css.mjs';
 
 const isEl = n => n && !n.tag.startsWith('#');
@@ -222,11 +222,12 @@ const SHORTHANDS = {
     'max-width': { 'max-inline-size': v => v }
 };
 
-// margin, padding : 1 à 4 valeurs comme inset, et leurs alias logiques
-// (-block : haut puis bas, -inline : gauche puis droite).
+// margin, padding, scroll-margin, scroll-padding : 1 à 4 valeurs comme
+// inset, et leurs alias logiques (-block : haut puis bas, -inline : gauche
+// puis droite).
 const same = v => v;
 const second = v => tokens(v)[1] ?? tokens(v)[0];
-for (const box of ['margin', 'padding']) {
+for (const box of ['margin', 'padding', 'scroll-margin', 'scroll-padding']) {
     SHORTHANDS[`${box}-top`] = { [box]: v => four(tokens(v), 0), [`${box}-block`]: v => tokens(v)[0], [`${box}-block-start`]: same };
     SHORTHANDS[`${box}-right`] = { [box]: v => four(tokens(v), 1), [`${box}-inline`]: second, [`${box}-inline-end`]: same };
     SHORTHANDS[`${box}-bottom`] = { [box]: v => four(tokens(v), 2), [`${box}-block`]: second, [`${box}-block-end`]: same };

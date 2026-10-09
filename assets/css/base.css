@@ -30,6 +30,14 @@
 
 /* Ancres, focus clavier et défilements de Dédale s'arrêtent sous la barre collante */
 html { scroll-behavior: smooth; scroll-padding-top: calc(var(--header-h) + 12px); }
+/* Sauf dans la barre elle-même : collante, elle reste à l'écran, mais ses
+   liens et son bouton se trouvent dans la bande réservée ci-dessus, et leur
+   focus clavier remontait la page. Leur zone de défilement est descendue
+   d'autant, sous cette bande, sans changer de hauteur. */
+header * {
+    scroll-margin-top: calc(-1 * (var(--header-h) + 12px));
+    scroll-margin-bottom: calc(var(--header-h) + 12px);
+}
 
 /* Colonne pleine hauteur : sur les pages courtes, le pied de page
    descend au bas de la fenêtre au lieu de flotter au milieu.

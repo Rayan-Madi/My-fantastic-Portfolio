@@ -269,3 +269,150 @@ test('contre-témoin : autre correction valable (cible visible, sans transition)
     const replace = brokenCSS(src => src.replace(TARGET_RULE, '\n.js .reveal:target { opacity: 1; transform: none; transition: none; }'));
     assert.deepEqual(siteAnchorProblems(replace), []);
 });
+
+/* ─── Focus clavier dans la barre collante ─────────────────
+   scroll-padding-top (html) réserve en haut de la fenêtre la bande de la
+   barre : un élément qui reçoit le focus et dont la zone de défilement
+   (sa boîte, agrandie de scroll-margin) commence dans cette bande est
+   jugé caché, et le navigateur fait défiler la page pour le montrer
+   (CSSOM View, scrollIntoView « nearest »). Les liens et le bouton de la
+   barre y sont toujours, et la barre suit la fenêtre : chaque Tab dans
+   la barre remontait la page pour rien (relevé Edge, /mesprojets en
+   1440×900 depuis y = 1189 : 732, 275, 0). Ici, pour chaque élément
+   focalisable de l'en-tête des trois pages, avec et sans JS, aux deux
+   largeurs et aux hauteurs de barre que ui.js publie, la zone d'une boîte
+   posée n'importe où dans la barre doit tenir entre la bande réservée et
+   le bas d'une fenêtre de téléphone en paysage, sans s'inverser (haut
+   sous le bas : chaque moteur la traite à sa façon). Hors de la barre,
+   rien ne change : la cible d'une ancre s'arrête à 12 px sous la barre,
+   et aucun élément focalisable ne passe dessous. */
+const HEADER_HEIGHTS = [57, 64, 102];   // une ligne, valeur par défaut, deux lignes
+const WINDOW_H = 375;                   // téléphone en paysage : la fenêtre la plus basse
+const isFocusable = n => ['button', 'input', 'select', 'textarea'].includes(n.tag) || 'tabindex' in n.attrs
+    || (n.tag === 'a' && 'href' in n.attrs);
+
+// Longueur en px d'une valeur calculée : px, calc() avec + - * / et
+// parenthèses, var() pris dans `vars` ; « non géré » pour le reste.
+function pxOf(value, vars) {
+    if (value === undefined || value === 'auto') return 0;
+    const src = String(value).replace(/var\(\s*(--[\w-]+)\s*\)/g, (_, name) => {
+        if (!(name in vars)) throw new Error(`variable non gérée : ${name} dans ${value}`);
+        return vars[name];
+    });
+    const toks = src.replace(/calc\(/g, '(').match(/\d*\.?\d+(?:px)?|[-+*/()]|\S+/g) ?? [];
+    let k = 0;
+    const fail = () => { throw new Error(`longueur non gérée : ${value}`); };
+    const factor = () => {
+        const t = toks[k++];
+        if (t === '(') { const v = sum(); if (toks[k++] !== ')') fail(); return v; }
+        if (t === '-') { const v = factor(); return { n: -v.n, len: v.len }; }
+        const m = /^(\d*\.?\d+)(px)?$/.exec(t ?? '');
+        if (!m) fail();
+        return { n: Number(m[1]), len: m[2] ? 1 : 0 };
+    };
+    const product = () => {
+        let v = factor();
+        while (toks[k] === '*' || toks[k] === '/') {
+            const op = toks[k++], w = factor();
+            if (op === '/' && w.len) fail();
+            v = op === '*' ? { n: v.n * w.n, len: v.len + w.len } : { n: v.n / w.n, len: v.len };
+        }
+        return v;
+    };
+    const sum = () => {
+        let v = product();
+        while (toks[k] === '+' || toks[k] === '-') {
+            const op = toks[k++], w = product();
+            if (v.len !== w.len && v.n !== 0 && w.n !== 0) fail();
+            v = { n: op === '+' ? v.n + w.n : v.n - w.n, len: Math.max(v.len, w.len) };
+        }
+        return v;
+    };
+    const v = sum();
+    if (k !== toks.length || (v.len !== 1 && v.n !== 0)) fail();
+    return v.n;
+}
+
+function scrollOffsetProblems(replace = {}) {
+    const out = [], targets = new Map();
+    for (const t of anchorTargets()) {
+        const [page, id] = t.split('#');
+        targets.set(page, [...(targets.get(page) ?? []), id]);
+    }
+    for (const page of PAGES) {
+        const doc = loadPage(page), rules = pageRules(doc, replace);
+        const html = byTag(doc, 'html')[0], header = byTag(doc, 'header')[0];
+        if (!header) { out.push(`${page} : pas d'en-tête`); continue; }
+        const inBar = all(header, isFocusable);
+        if (!inBar.length) out.push(`${page} : aucun élément focalisable dans la barre, rien à vérifier`);
+        // Hors de la barre ; le contenu du <dialog>, fixe dans le top layer, ne fait pas défiler la page
+        const inDialog = n => { for (let p = n.parent; p; p = p.parent) if (p.tag === 'dialog') return true; return false; };
+        const outside = all(doc, n => isFocusable(n) && !inBar.includes(n) && !inDialog(n));
+        const anchored = (targets.get(page) ?? []).map(id => byId(doc, id));
+        for (const js of [true, false]) {
+            html.attrs.class = js ? 'js' : '';
+            for (const width of ANCHOR_WIDTHS) {
+                for (const h of HEADER_HEIGHTS) {
+                    const env = { width }, vars = { '--header-h': `${h}px` };
+                    const where = n => `${page}${js ? '' : ' sans JS'}, ${width} px, barre de ${h} px : ${who(n)}`;
+                    const pad = pxOf(cascaded(rules, html, 'scroll-padding-top', env), vars);
+                    const margin = (n, side) => pxOf(cascaded(rules, n, `scroll-margin-${side}`, env), vars);
+                    for (const n of inBar) {
+                        // Boîte [t, b], 0 ≤ t ≤ b ≤ h ; zone de défilement [t - haut, b + bas]
+                        const top = -margin(n, 'top'), bottom = margin(n, 'bottom');
+                        if (top < pad) out.push(`${where(n)} : la page défile au focus (zone dès ${top} px, bande réservée ${pad} px)`);
+                        if (h + bottom > WINDOW_H) out.push(`${where(n)} : zone jusqu'à ${h + bottom} px, sous une fenêtre de ${WINDOW_H} px`);
+                        if (top > bottom) out.push(`${where(n)} : zone inversée (haut à ${top} px, bas à ${bottom} px d'une boîte plate en 0)`);
+                    }
+                    for (const n of outside) {
+                        const stop = pad + margin(n, 'top');
+                        if (stop < h) out.push(`${where(n)} : s'arrête à ${stop} px du haut, sous la barre`);
+                    }
+                    for (const n of anchored) {
+                        const stop = pad + margin(n, 'top');
+                        if (stop !== h + 12) out.push(`${where(n)} : cible d'ancre à ${stop} px du haut, pas ${h + 12}`);
+                    }
+                }
+            }
+        }
+    }
+    return [...new Set(out)];
+}
+
+test('barre collante : le focus clavier de ses liens ne fait pas défiler la page, les ancres restent à 12 px sous elle', () => {
+    assert.deepEqual(scrollOffsetProblems(), []);
+});
+
+// Témoins : chaque défaut, appliqué à base.css, doit être signalé.
+const BAR_RULE = /\r?\nheader \* \{[^}]*\}/;
+const FOCUS_WITNESSES = [
+    ['règle de la barre retirée (état d\'avant)', src => src.replace(BAR_RULE, ''),
+        ['mesprojets.html, 1280 px, barre de 64 px : <a.logo> : la page défile au focus (zone dès 0 px, bande réservée 76 px)',
+            'mesprojets.html sans JS, 375 px, barre de 57 px : <button#hamburger-icon> : la page défile au focus']],
+    ['décalage vers le haut seul, zone inversée', src => src.replace(/\r?\n\s*scroll-margin-bottom: calc\(var\(--header-h\) \+ 12px\);/, ''),
+        ['index.html, 1280 px, barre de 64 px : <a.logo> : zone inversée (haut à 76 px, bas à 0 px d\'une boîte plate en 0)']],
+    ['décalage figé à 76 px, barre sur deux lignes', src => src.replace('calc(-1 * (var(--header-h) + 12px))', '-76px'),
+        ['contact.html, 375 px, barre de 102 px : <a.logo> : la page défile au focus (zone dès 76 px, bande réservée 114 px)']],
+    ['règle limitée aux liens du menu', src => src.replace('header * {', '.nav-links a {'),
+        ['index.html, 1280 px, barre de 64 px : <a.logo> : la page défile', 'index.html, 375 px, barre de 64 px : <button#hamburger-icon> : la page défile']],
+    ['règle étendue à toute la page', src => src.replace('header * {', '* {'),
+        ['mesprojets.html, 1280 px, barre de 64 px : <article#battle> : cible d\'ancre à 0 px du haut, pas 76',
+            'mesprojets.html, 1280 px, barre de 64 px : <button.play-demo> : s\'arrête à 0 px du haut, sous la barre']]
+];
+for (const [name, edit, expectedParts] of FOCUS_WITNESSES) {
+    test(`témoin barre collante : ${name}, est signalé`, () => {
+        const problems = scrollOffsetProblems(brokenCSS(edit));
+        for (const part of expectedParts) {
+            assert.ok(problems.some(p => p.includes(part)), `attendu « ${part} », obtenu ${JSON.stringify(problems.slice(0, 5))}…`);
+        }
+    });
+}
+
+// Contre-témoin : autre correction valable (décalage porté par le contenu,
+// rien sur html ni sur la barre) ; le test lit l'effet, pas le texte.
+test('contre-témoin barre collante : décalage sur main et footer au lieu de html, rien de signalé', () => {
+    const replace = brokenCSS(src => src.replace(' scroll-padding-top: calc(var(--header-h) + 12px);', '')
+        .replace(BAR_RULE, '\nmain *, footer * { scroll-margin-top: calc(var(--header-h) + 12px); }'));
+    assert.ok(!replace[BASE_CSS].includes('scroll-padding-top'), 'scroll-padding-top doit avoir disparu');
+    assert.deepEqual(scrollOffsetProblems(replace), []);
+});

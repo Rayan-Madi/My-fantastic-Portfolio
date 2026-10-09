@@ -209,6 +209,12 @@ vers `https://www.linkedin.com/in/rayan-madi-/`. Le texte devient
   publie dans `--header-h` (64 px par défaut en CSS) ;
   `html { scroll-padding-top: calc(var(--header-h) + 12px) }`. Les ancres, le
   focus clavier et les défilements de Dédale s'arrêtent ainsi sous la barre.
+  La barre elle-même en est exclue : collante, elle ne quitte jamais l'écran,
+  mais ses liens et son bouton sont dans la bande réservée, et leur focus
+  clavier remontait la page à chaque Tab (relevé le 09/10). `header *` reçoit
+  donc `scroll-margin-top: calc(-1 * (var(--header-h) + 12px))` et
+  `scroll-margin-bottom: calc(var(--header-h) + 12px)`, qui descendent leur
+  zone de défilement sous la bande sans changer sa hauteur.
 - **Mouvement réduit** : la plongée de caméra au scroll (`dive`) est coupée
   quand `prefers-reduced-motion` est actif (aujourd'hui seules la rotation et
   la respiration le sont).
