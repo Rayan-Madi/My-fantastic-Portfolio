@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadPage, byClass, byTag, byId, all, text, norm, parseHTML, fileExists, readText } from './helpers/html.mjs';
-import { loadCSS, rulesFor } from './helpers/css.mjs';
+import { isDeepStrictEqual } from 'node:util';
+import { loadPage, byClass, byTag, byId, all, hasClass, text, norm, parseHTML, fileExists, readText } from './helpers/html.mjs';
+import { pageRules } from './helpers/css.mjs';
+import { cascaded } from './helpers/cascade.mjs';
 
 export const FICHES = ['sniper', 'aithan', 'femed', 'battle', 'toutnight'];
 const LIBELLES = ['Contexte', 'Mon rôle', 'Résultat'];
@@ -86,24 +88,343 @@ test('aucun tiret cadratin dans les fiches ni les balises meta', () => {
     assert.deepEqual(morceaux.filter(s => s.includes('—')), []);
 });
 
-// Taille en px d'une règle, lue dans font-size ou dans le raccourci font
-// (« 600 11px/1.9 … » : la graisse 600 n'est pas une taille).
-const taillePx = decls => Number((decls['font-size'] ?? decls.font ?? '').match(/(\d+(?:\.\d+)?)px/)?.[1] ?? NaN);
-
-test('témoin : la graisse du raccourci font n\'est pas prise pour une taille', () => {
-    assert.equal(taillePx({ font: '600 9.5px/1 var(--mono)' }), 9.5);
-    assert.ok(!(taillePx({ font: '600 9.5px/1 var(--mono)' }) >= 11));
-});
-
-test('CSS : libellés à 11 px au moins, entrées sans retrait', () => {
-    const r = loadCSS('assets/css/projets.css');
-    const dt = rulesFor(r, '.project-facts dt', { media: null })[0];
-    assert.ok(dt, 'règle .project-facts dt absente');
-    assert.ok(taillePx(dt.decls) >= 11, `libellé à ${taillePx(dt.decls)} px`);
-    assert.equal(rulesFor(r, '.project-facts dd', { media: null })[0]?.decls.margin, '0');
-});
-
 test('plus aucune trace du site vitrine', () => {
     assert.equal(fileExists('assets/img/site-vitrine.webp'), false);
     for (const f of ['index.html', 'mesprojets.html', 'proto/accueil.html']) assert.doesNotMatch(readText(f), /vitrine/i, f);
 });
+
+/* ─── En-tête et reste des fiches ──────────────────────────
+   Tout ce que le brief de la tâche 3 fixe en dehors des entrées : balises
+   meta, ordre de l'en-tête, ligne de comptage, puis pour chaque fiche
+   reveal, sur-titre, titre, vignette, démo, badge, pastilles et liens.
+   Lu dans l'arbre de la page, champ par champ. */
+
+const META = {
+    description: "Les projets de Rayan Madi : un jeu de tir 3D en Three.js avec mode multijoueur, un assistant vocal IA local, le site d'une ONG présente dans 13 pays, un jeu de cartes en ligne et une plateforme d'événements en temps réel.",
+    'og:title': 'Projets | Rayan Madi',
+    'og:description': "Jeu 3D Three.js, assistant vocal IA local, site d'ONG en production, jeu de cartes multijoueur, plateforme d'événements."
+};
+const EN_TETE = ['h1', 'p.page-intro', 'p.count'];
+const COMPTAGE = '5 PROJETS · 2 DÉMOS VIDÉO · 1 EN PRODUCTION';
+
+// La vignette de Sniper change à la tâche 6 (sniper.jpg devient une capture
+// en WebP) : seul son texte de remplacement est fixé ici.
+const FICHE = {
+    sniper: {
+        reveal: false, surTitre: 'JEU 3D · CAMPAGNE ET MULTIJOUEUR 1V1', titre: 'Sniper',
+        image: { alt: 'Sniper, jeu de tir 3D en Three.js' },
+        demo: { video: 'assets/video/sniper.mp4', titre: 'Sniper, gameplay', label: 'Voir la démo vidéo de Sniper' },
+        enLigne: false,
+        pastilles: ['Three.js', 'WebGL', 'JavaScript', 'Web Audio API', 'Node.js', 'WebSocket', 'Vite'],
+        liens: ['https://github.com/Rayan-Madi/Sniper-Game']
+    },
+    aithan: {
+        reveal: true, surTitre: 'ASSISTANT VOCAL · FORK DE MARK-XLIX', titre: 'AITHAN',
+        image: { src: 'assets/img/aithan.webp', alt: "AITHAN, interface de l'assistant vocal" },
+        demo: null, enLigne: false,
+        pastilles: ['Python', 'Ollama', 'faster-whisper', 'PyQt6', 'RAG', 'pytest'],
+        liens: ['https://github.com/Rayan-Madi/AITHAN']
+    },
+    femed: {
+        reveal: true, surTitre: 'STAGE · ONG INTERNATIONALE · EN PRODUCTION', titre: 'FEMED',
+        image: { src: 'assets/img/femed.webp', alt: 'FEMED, carte des associations membres' },
+        demo: null, enLigne: true,
+        pastilles: ['PHP', 'WordPress', 'JavaScript', 'PDF.js', 'D3.js', 'GTranslate'],
+        liens: ['https://disparitions-euromed.org/']
+    },
+    battle: {
+        reveal: true, surTitre: 'JEU MULTIJOUEUR · BASE DE DONNÉES', titre: 'Battle of Roles',
+        image: { src: 'assets/img/battle-of-roles.webp', alt: 'Battle of Roles, jeu de cartes multijoueur' },
+        demo: { video: 'assets/video/battle-of-roles.mp4', titre: 'Battle of Roles, partie en ligne', label: 'Voir la démo vidéo de Battle of Roles' },
+        enLigne: false,
+        pastilles: ['Python', 'Flask', 'SQLAlchemy', 'MySQL', 'Flask-Login', 'JavaScript'],
+        liens: ['https://github.com/Rayan-Madi/Battle-Of-Roles']
+    },
+    toutnight: {
+        reveal: true, surTitre: 'PLATEFORME TEMPS RÉEL · PROJET SOLO', titre: 'Tout Night',
+        image: { src: 'assets/img/toutnight.webp', alt: 'Tout Night, liste des événements' },
+        demo: null, enLigne: false,
+        pastilles: ['Django', 'React', 'Node.js', 'Socket.IO', 'JWT', 'MySQL', 'Docker'],
+        liens: ['https://github.com/Rayan-Madi/Tout-Night-', 'https://github.com/Rayan-Madi/Tout-Night-Version-Docker-']
+    }
+};
+
+const etiquette = n => n.attrs.class ? `${n.tag}.${n.attrs.class}` : n.tag;
+const texteDe = n => n ? norm(text(n)) : null;
+
+export function ecartsEnTete(doc) {
+    const out = [];
+    const metas = byTag(doc, 'meta');
+    for (const [nom, attendu] of Object.entries(META)) {
+        const vus = metas.filter(m => (m.attrs.name ?? m.attrs.property) === nom).map(m => m.attrs.content);
+        if (!isDeepStrictEqual(vus, [attendu])) out.push(`${nom} : ${JSON.stringify(vus)}`);
+    }
+    const tete = byClass(doc, 'page-head-inner')[0];
+    const ordre = tete ? tete.children.filter(n => !n.tag.startsWith('#')).map(etiquette) : [];
+    if (!isDeepStrictEqual(ordre, EN_TETE)) out.push(`en-tête : ${ordre.join(', ')}`);
+    const lignes = byClass(doc, 'count').map(texteDe);
+    if (!isDeepStrictEqual(lignes, [COMPTAGE])) out.push(`ligne de comptage : ${JSON.stringify(lignes)}`);
+    return out;
+}
+
+export function contenuFiche(fiche) {
+    const media = byClass(fiche, 'project-media')[0] ?? fiche;
+    const img = byTag(media, 'img')[0];
+    const demo = byClass(fiche, 'play-demo')[0];
+    const pastilles = byClass(fiche, 'pills')[0];
+    const liens = byClass(fiche, 'project-links')[0];
+    return {
+        reveal: hasClass(fiche, 'reveal'),
+        surTitre: texteDe(byClass(fiche, 'project-kicker')[0]),
+        titre: texteDe(byTag(fiche, 'h2')[0]),
+        image: { src: img?.attrs.src, alt: img?.attrs.alt },
+        demo: demo ? { video: demo.attrs['data-video'], titre: demo.attrs['data-title'], label: demo.attrs['aria-label'] } : null,
+        enLigne: byClass(fiche, 'badge-live').length > 0,
+        pastilles: pastilles ? byTag(pastilles, 'span').map(texteDe) : [],
+        liens: liens ? byTag(liens, 'a').map(a => a.attrs.href) : []
+    };
+}
+
+export function ecartsFiche(fiche, id) {
+    if (!fiche) return [`${id} : fiche absente`];
+    const attendu = FICHE[id], vu = contenuFiche(fiche);
+    if (!('src' in attendu.image)) delete vu.image.src;
+    return Object.keys(attendu).filter(k => !isDeepStrictEqual(vu[k], attendu[k])).map(k => `${id} : ${k} = ${JSON.stringify(vu[k])}`);
+}
+
+const ecartsPage = doc => [...ecartsEnTete(doc), ...FICHES.flatMap(id => ecartsFiche(byId(doc, id), id))];
+
+test('en-tête : balises meta, phrase sur l\'IA entre le titre et la ligne de comptage, ligne de comptage', () => {
+    assert.deepEqual(ecartsEnTete(page()), []);
+});
+
+for (const id of FICHES) {
+    test(`fiche ${id} : reveal, sur-titre, titre, vignette, démo, pastilles et liens du brief`, () => {
+        assert.deepEqual(ecartsFiche(byId(page(), id), id), []);
+    });
+}
+
+// Témoins : chaque défaut, appliqué au source de la page, doit être signalé.
+function pageModifiee(edit) {
+    const src = readText('mesprojets.html'), out = edit(src);
+    assert.notEqual(out, src, 'le défaut doit modifier la page');
+    return parseHTML(out);
+}
+const remplace = (de, vers) => src => src.replace(de, vers);
+
+const DEFAUTS_PAGE = [
+    ['meta description d\'avant le lot 2', remplace(/(name="description" content=")[^"]*/,
+        "$1Les projets de Rayan Madi : un jeu de tir 3D en Three.js avec mode multijoueur, le site d'une ONG présente dans 13 pays, un jeu de cartes en ligne en Flask et MySQL."), 'description : '],
+    ['og:description d\'avant le lot 2', remplace(/(property="og:description" content=")[^"]*/,
+        "$1Jeu 3D Three.js, site d'ONG en production, jeu de cartes multijoueur."), 'og:description : '],
+    ['ligne de comptage d\'avant (4 projets)', remplace('5 PROJETS', '4 PROJETS'), 'ligne de comptage : '],
+    ['phrase sur l\'IA passée sous la ligne de comptage',
+        remplace(/(\s*<p class="page-intro">[^<]*<\/p>)(\s*<p class="count">[^<]*<\/p>)/, '$2$1'), 'en-tête : h1, p.count, p.page-intro'],
+    ['« projet le plus ambitieux » revenu (décision du 09/10)',
+        remplace('JEU 3D · CAMPAGNE ET MULTIJOUEUR 1V1', 'JEU 3D · PROJET LE PLUS AMBITIEUX'), 'sniper : surTitre'],
+    ['pastille Polylang revenue (décision du 07/10)', remplace('<span>GTranslate</span>', '<span>Polylang</span>'), 'femed : pastilles'],
+    ['vignette d\'AITHAN remplacée', remplace('src="assets/img/aithan.webp"', 'src="assets/img/sniper.jpg"'), 'aithan : image'],
+    ['reveal retiré de Tout Night', remplace('class="project-section reveal" id="toutnight"', 'class="project-section" id="toutnight"'), 'toutnight : reveal'],
+    ['titre d\'AITHAN remplacé', remplace('<h2>AITHAN</h2>', '<h2>JARVIS</h2>'), 'aithan : titre'],
+    ['lien d\'AITHAN vers le dépôt d\'origine', remplace('https://github.com/Rayan-Madi/AITHAN"', 'https://github.com/FatihMakes/Mark-XLIX"'), 'aithan : liens'],
+    ['démo de Battle of Roles retirée',
+        remplace(/<button type="button" class="play-demo"\s+data-video="assets\/video\/battle-of-roles\.mp4"[\s\S]*?<\/button>/, ''), 'battle : demo'],
+    ['badge EN LIGNE retiré de FEMED', remplace(/<span class="badge-live">[\s\S]*?<\/span>/, ''), 'femed : enLigne']
+];
+
+for (const [nom, edit, attendu] of DEFAUTS_PAGE) {
+    test(`témoin : ${nom}, est signalé`, () => {
+        const ecarts = ecartsPage(pageModifiee(edit));
+        assert.ok(ecarts.some(e => e.includes(attendu)), `attendu « ${attendu} », signalé : ${JSON.stringify(ecarts)}`);
+    });
+}
+
+/* ─── Feuille de style : la cascade réelle ─────────────────
+   Les valeurs viennent de helpers/cascade.mjs appliqué aux vrais éléments
+   de la page, toutes feuilles liées comprises, à chaque largeur : une
+   @media qui écrase la taille, une règle plus spécifique posée plus loin
+   ou une variable comptent comme dans le navigateur. */
+
+const LARGEURS = [375, 768, 820, 1024, 1440];
+const ORDINATEUR = [1024, 1440];   // au-dessus de la @media (max-width: 820px)
+const FONDS = ['--bg', '--surface'];   // spec 8.1 : contraste sur --bg et --surface
+const SEUIL = 4.5;   // AA, sans arrondi
+
+// Valeur de `prop` pour `el`, déclarée sur lui ou héritée du plus proche ancêtre qui la fixe.
+function herite(rules, el, prop, width) {
+    for (let n = el; n && n.tag !== '#root'; n = n.parent) {
+        const v = cascaded(rules, n, prop, { width });
+        if (v !== undefined && v !== 'inherit') return { el: n, v };
+    }
+    return null;
+}
+
+// Remplace chaque var(--x) par la valeur que l'élément reçoit (propriétés personnalisées héritées).
+function resoudre(rules, el, valeur, width, prof = 0) {
+    if (prof > 8) throw new Error(`var() en boucle : ${valeur}`);
+    return valeur.replace(/var\((--[\w-]+)\s*(?:,\s*([^()]*))?\)/g, (_, nom, repli) => {
+        const d = herite(rules, el, nom, width);
+        if (!d && repli === undefined) throw new Error(`${nom} jamais définie`);
+        return resoudre(rules, d ? d.el : el, d ? d.v : repli.trim(), width, prof + 1);
+    });
+}
+
+// Couleur opaque en [r, g, b] ; null pour une forme non gérée (nom, hsl, transparence).
+function rgb(c) {
+    let m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c);
+    if (m) {
+        const h = m[1].length === 3 ? [...m[1]].map(x => x + x).join('') : m[1];
+        return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
+    }
+    m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*1(?:\.0*)?\s*)?\)$/i.exec(c);
+    return m ? m.slice(1, 4).map(Number) : null;
+}
+const luminance = c => {
+    const [r, g, b] = c.map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+export const contraste = (a, b) => {
+    const [claire, sombre] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (claire + 0.05) / (sombre + 0.05);
+};
+
+const textesNeufs = doc => [
+    ...byClass(doc, 'project-facts').flatMap(dl => [...byTag(dl, 'dt'), ...byTag(dl, 'dd')]),
+    ...byClass(doc, 'page-intro')
+];
+const nomDe = el => el.tag === 'p' ? '.page-intro' : el.tag;
+
+// Libellés, entrées et phrase sur l'IA : 11 px au moins, contraste AA sur les deux fonds.
+export function problemesLisibilite(doc, rules = pageRules(doc)) {
+    const [html] = byTag(doc, 'html');
+    const textes = textesNeufs(doc);
+    if (!textes.length) return ['aucun libellé, entrée ni phrase sur l\'IA'];
+    const out = new Set();
+    for (const width of LARGEURS) {
+        const fonds = FONDS.map(nom => [nom, rgb(resoudre(rules, html, `var(${nom})`, width))]);
+        for (const el of textes) {
+            const ici = `${width} px, ${nomDe(el)}`;
+            const taille = herite(rules, el, 'font-size', width)?.v ?? '16px';   // défaut du navigateur
+            const px = /^(\d*\.?\d+)px$/.exec(taille)?.[1];
+            if (px === undefined) out.add(`${ici} : taille non gérée (${taille})`);
+            else if (Number(px) < 11) out.add(`${ici} : ${px} px`);
+            const c = herite(rules, el, 'color', width);
+            const couleur = c ? rgb(resoudre(rules, c.el, c.v, width)) : [0, 0, 0];   // défaut : noir
+            if (!couleur) { out.add(`${ici} : couleur non gérée (${c.v})`); continue; }
+            for (const [nom, fond] of fonds) {
+                const r = contraste(couleur, fond);
+                if (r < SEUIL) out.add(`${ici} : contraste ${r.toFixed(2)}:1 sur ${nom}`);
+            }
+        }
+    }
+    return [...out];
+}
+
+// Brief, étape 5 : libellé à gauche de son entrée sur ordinateur, au-dessus
+// sur téléphone ; entrées sans retrait ; phrase sur l'IA en colonne courte.
+// élément, propriété, sur ordinateur, sur téléphone
+const MISE_EN_PAGE = [
+    ['.project-facts', 'display', 'grid', 'grid'],
+    ['.project-facts', 'grid-template-columns', 'max-content minmax(0, 1fr)', '1fr'],
+    ['.project-facts', 'gap', '8px 16px', '2px'],
+    ['dd', 'margin-left', '0', '0'],
+    ['dd', 'margin-bottom', '0', '10px'],
+    ['.page-intro', 'max-width', '60ch', '60ch'],
+    ['.page-intro', 'margin-top', '0', '0'],
+    ['.page-intro', 'margin-bottom', '10px', '10px']
+];
+
+export function problemesMiseEnPage(doc, rules = pageRules(doc)) {
+    const elements = {
+        '.project-facts': byClass(doc, 'project-facts'),
+        dd: byClass(doc, 'project-facts').flatMap(dl => byTag(dl, 'dd')),
+        '.page-intro': byClass(doc, 'page-intro')
+    };
+    const out = new Set();
+    for (const [quoi, prop, ordinateur, telephone] of MISE_EN_PAGE) {
+        if (!elements[quoi].length) { out.add(`${quoi} absent`); continue; }
+        for (const width of LARGEURS) {
+            const attendu = ORDINATEUR.includes(width) ? ordinateur : telephone;
+            for (const el of elements[quoi]) {
+                const v = cascaded(rules, el, prop, { width });
+                if (v !== attendu) out.add(`${width} px, ${quoi} : ${prop} = ${v}, attendu ${attendu}`);
+            }
+        }
+    }
+    return [...out];
+}
+
+test('CSS : libellés, entrées et phrase sur l\'IA à 11 px au moins et contrastés (4,5:1), à toutes les largeurs', () => {
+    assert.deepEqual(problemesLisibilite(page()), []);
+});
+
+test('CSS : libellés à gauche sur ordinateur, au-dessus du texte sur téléphone, entrées sans retrait', () => {
+    assert.deepEqual(problemesMiseEnPage(page()), []);
+});
+
+test('témoin : contraste calculé selon WCAG (valeurs de la spec 5.4)', () => {
+    const bg = rgb('#14171c'), surface = rgb('#1c2027');
+    assert.equal(contraste(rgb('#5f6b7a'), bg).toFixed(2), '3.31');
+    assert.equal(contraste(rgb('#7d8897'), bg).toFixed(2), '5.00');
+    assert.equal(contraste(rgb('#7d8897'), surface).toFixed(2), '4.54');
+    assert.equal(contraste(rgb('#000'), rgb('#fff')), 21);
+});
+
+// Témoins : chaque défaut, appliqué à projets.css, doit être signalé ; un
+// défaut limité au téléphone ne doit pas l'être sur ordinateur.
+const FEUILLE = 'assets/css/projets.css';
+function avecFeuille(edit) {
+    const src = readText(FEUILLE), css = edit(src);
+    assert.notEqual(css, src, 'le défaut doit modifier la feuille');
+    const doc = page();
+    return [doc, pageRules(doc, { [FEUILLE]: css })];
+}
+const dansMedia = regle => src => src.replace('@media (max-width: 820px) {', m => `${m}\n    ${regle}`);
+const ajoute = regle => src => `${src}\n${regle}\n`;
+const lis = (doc, rules) => problemesLisibilite(doc, rules);
+const place = (doc, rules) => problemesMiseEnPage(doc, rules);
+
+// nom, défaut, contrôle, extraits attendus, préfixes absents
+const DEFAUTS_CSS = [
+    ['libellé à 10 px dans la @media de 820 px', dansMedia('.project-facts dt { font-size: 10px; }'), lis,
+        ['375 px, dt : 10 px', '820 px, dt : 10 px'], ['1024 px, dt', '1440 px, dt']],
+    ['libellé à 10 px par une règle plus spécifique posée plus loin', ajoute('.project-body .project-facts dt { font-size: 10px; }'), lis,
+        ['375 px, dt : 10 px', '1440 px, dt : 10 px'], []],
+    ['raccourci font à 9.5 px (la graisse 600 n\'est pas une taille)', remplace('font: 600 11px/1.9 var(--mono);', 'font: 600 9.5px/1.9 var(--mono);'), lis,
+        ['1440 px, dt : 9.5 px'], []],
+    ['entrée à 10 px et peu contrastée', remplace(/(\.project-facts dd \{[^}]*?)font-size: 13\.5px;([^}]*?)color: #a8b2c0;/, '$1font-size: 10px;$2color: #4b5361;'), lis,
+        ['1440 px, dd : 10 px', '1440 px, dd : contraste'], []],
+    ['phrase sur l\'IA en var(--dim)', remplace(/(\.page-head \.page-intro \{[^}]*?)color: #a8b2c0;/, '$1color: var(--dim);'), lis,
+        ['1440 px, .page-intro : contraste 3.31:1 sur --bg'], []],
+    ['règles du téléphone retirées', remplace(/\s*\.project-facts \{ grid-template-columns: 1fr; gap: 2px; \}\s*\.project-facts dd \{ margin-bottom: 10px; \}/, ''), place,
+        ['375 px, .project-facts : grid-template-columns = max-content minmax(0, 1fr), attendu 1fr', '768 px, dd : margin-bottom = 0, attendu 10px'], ['1024 px', '1440 px']],
+    ['grille des fiches retirée', remplace(/\.project-facts \{\s*display: grid;[^}]*\}/, ''), place,
+        ['1440 px, .project-facts : display = undefined, attendu grid'], []],
+    ['entrées en retrait (margin: 0 retiré)', remplace(/(\.project-facts dd \{\s*)margin: 0;/, '$1'), place,
+        ['1440 px, dd : margin-left = undefined, attendu 0'], []],
+    ['règle de la phrase sur l\'IA retirée', remplace(/\.page-head \.page-intro \{[^}]*\}/, ''), place,
+        ['1440 px, .page-intro : max-width = undefined, attendu 60ch'], []]
+];
+
+for (const [nom, edit, controle, attendus, absents] of DEFAUTS_CSS) {
+    test(`témoin : ${nom}, est signalé`, () => {
+        const signale = controle(...avecFeuille(edit));
+        for (const a of attendus) assert.ok(signale.some(p => p.includes(a)), `attendu « ${a} », signalé : ${JSON.stringify(signale)}`);
+        for (const a of absents) assert.ok(!signale.some(p => p.startsWith(a)), `« ${a} » signalé à tort : ${JSON.stringify(signale)}`);
+    });
+}
+
+// Contre-témoins : la même apparence écrite autrement, rien de signalé.
+const SANS_EFFET = [
+    ['taille du libellé redonnée en font-size après le raccourci',
+        remplace('font: 600 11px/1.9 var(--mono);', 'font: 600 10px/1.9 var(--mono);\n    font-size: 11px;')],
+    ['couleurs des entrées et de la phrase en rgb()', src => src.replaceAll('color: #a8b2c0;', 'color: rgb(168, 178, 192);')],
+    ['marges des entrées en longhand', remplace(/(\.project-facts dd \{\s*)margin: 0;/, '$1margin-left: 0; margin-bottom: 0;')]
+];
+
+for (const [nom, edit] of SANS_EFFET) {
+    test(`contre-témoin : ${nom}, rien de signalé`, () => {
+        const [doc, rules] = avecFeuille(edit);
+        assert.deepEqual([...problemesLisibilite(doc, rules), ...problemesMiseEnPage(doc, rules)], []);
+    });
+}
