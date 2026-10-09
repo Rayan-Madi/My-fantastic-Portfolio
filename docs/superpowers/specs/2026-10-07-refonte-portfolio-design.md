@@ -239,7 +239,7 @@ vers `https://www.linkedin.com/in/rayan-madi-/`. Le texte devient
   dépendance, pour les vérifications de la section 8.2 (formes courtes,
   règles de `_redirects`, page 404, `?nojs` pour servir une page sans script,
   `--lent=<préfixe>` pour simuler un réseau lent) ; `tools/capture.mjs`,
-  captures page entière, écran par écran en téléphone, par Edge sans
+  captures page entière, écran par écran à chaque largeur, par Edge sans
   interface (émulation mobile réelle, WebGL logiciel) pour la section 8.3.
 - **README** : réécrit (stack réelle, lien vers le site, aperçu, lancement
   local, commande de test).
@@ -682,9 +682,11 @@ Aucun lot n'est poussé sur `main` avant que Rayan ait vu son rendu réel :
 
 - captures de chaque page touchée par le lot, servie par `tools/serve.mjs` et
   capturée par `tools/capture.mjs --serie`, en format téléphone (375 px) et
-  ordinateur (1440 px), page entière ; à 375 px, la page est capturée écran
-  par écran, comme sur un vrai téléphone ; 768 et 1024 px en plus quand la
-  mise en page change à ces largeurs ;
+  ordinateur (1440 px), page entière ; la page est capturée écran par écran,
+  à la taille de la fenêtre, comme le visiteur la voit en défilant (une image
+  d'un seul tenant, rendue hors fenêtre, ne peint le fond fixe du site que
+  sur le premier écran) ; 768 et 1024 px en plus quand la mise en page change
+  à ces largeurs ;
 - en regard, les mêmes captures de l'état « avant » (site en ligne, prises
   avant le début du lot 1) ;
 - les animations (Dédale, transitions) sont montrées en courtes séquences

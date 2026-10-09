@@ -2,14 +2,17 @@
 // DevTools : vraie émulation mobile sous 768 px, WebGL logiciel pour que
 // la galaxie apparaisse. Aucune dépendance.
 //
-// À partir de 768 px : une seule image de la page entière, <fichier.png>.
-// Sous 768 px (téléphone, 375 x 812) : la page entière écran par écran, à la
-// vraie taille de l'écran, comme sur un vrai téléphone : <fichier>-1.png,
-// <fichier>-2.png, … (accueil-375-1.png). Une capture d'un seul tenant
-// agrandirait la fenêtre : les blocs en 100vh et le fond fixe seraient
-// déformés, et la galaxie, sous le premier écran à 375 px et dont scene.js
-// arrête la boucle hors écran, sortirait vide. Chaque écran est donc pris
-// après un défilement jusqu'à lui et 900 ms pour que la scène se dessine.
+// À chaque largeur, la page entière est prise écran par écran, à la vraie
+// taille de la fenêtre (375 x 812 en téléphone, 900 px de haut au-delà),
+// comme le visiteur la voit en défilant : <fichier>-1.png, <fichier>-2.png, …
+// (accueil-375-1.png, accueil-1440-1.png). Une image d'un seul tenant
+// trahirait le rendu : rendue hors fenêtre (captureBeyondViewport), elle ne
+// peint le fond fixe du site (halos et grain, body::before et ::after) que
+// sur le premier écran, avec une couture nette en dessous ; prise en
+// agrandissant la fenêtre, elle étirerait ce fond et les blocs en 100vh ; et
+// la galaxie, sous le premier écran à 375 px et dont scene.js arrête la
+// boucle hors écran, sortirait vide. Chaque écran est donc pris après un
+// défilement jusqu'à lui et 900 ms pour que la scène se dessine.
 // La barre de navigation, collée en haut, cache le haut de chaque écran à
 // partir du deuxième : l'outil mesure cette bande dans la page et avance d'un
 // écran moins sa hauteur et moins OVERLAP, pour que ce qu'elle cache soit vu
@@ -23,12 +26,13 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const EDGE = process.env.EDGE ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const PAGES = [['accueil', ''], ['projets', 'mesprojets'], ['contact', 'contact']];
 const WIDTHS = [375, 768, 1024, 1440];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-// Recouvrement entre deux écrans de téléphone, en px CSS, en plus de la bande
+// Recouvrement entre deux écrans, en px CSS, en plus de la bande
 // cachée par la barre : deux lignes de texte courant.
 const OVERLAP = 48;
 
@@ -118,7 +122,8 @@ async function launch() {
     };
 }
 
-async function capture(page, url, out, width) {
+// `wait` remplace les pauses (tests). Rend la liste des fichiers écrits.
+export async function capture(page, url, out, width, { wait = sleep } = {}) {
     const mobile = width < 768;
     await page.send('Emulation.setDeviceMetricsOverride',
         { width, height: mobile ? 812 : 900, deviceScaleFactor: mobile ? 2 : 1, mobile });
@@ -126,58 +131,53 @@ async function capture(page, url, out, width) {
     const loaded = page.once('Page.loadEventFired');
     await page.send('Page.navigate', { url });
     await loaded;
-    await sleep(2000);
+    await wait(2000);
     const { result } = await page.send('Runtime.evaluate', { expression: SCROLL_THROUGH, awaitPromise: true, returnByValue: true });
     const m = result.value;
     const files = [];
-    if (mobile) {
-        const stem = out.replace(/\.png$/i, '');
-        const evaluate = async expression =>
-            (await page.send('Runtime.evaluate', { expression, returnByValue: true })).result.value;
-        // Défile jusqu'à `top` ; rend la position réelle (le navigateur la ramène
-        // au bas de la page), la hauteur de l'écran et celle de la page.
-        const scroll = top => evaluate(`(scrollTo({ top: ${top}, behavior: 'instant' }),
-            { y: scrollY, vh: innerHeight, h: document.documentElement.scrollHeight })`);
-        let at = await scroll(0);
-        for (let k = 1; ; k++) {
-            await sleep(900);
-            const shot = await page.send('Page.captureScreenshot', { format: 'png' });
-            files.push(`${stem}-${k}.png`);
-            writeFileSync(files.at(-1), Buffer.from(shot.data, 'base64'));
-            if (at.y + at.vh >= at.h) break;   // cet écran montre le bas de la page
-            // Écran suivant : un écran plus bas, moins la bande que la barre
-            // collée y cache (mesurée une fois à cette position), moins OVERLAP.
-            await scroll(at.y + at.vh);
-            const band = await evaluate(TOP_BAND);
-            const next = await scroll(at.y + at.vh - band - OVERLAP);
-            if (next.y <= at.y) throw new Error(`${out} : le défilement n'avance plus à ${at.y} px`);
-            at = next;
-        }
-    } else {
-        const { cssContentSize } = await page.send('Page.getLayoutMetrics');
-        const shot = await page.send('Page.captureScreenshot', {
-            format: 'png', captureBeyondViewport: true,
-            clip: { x: 0, y: 0, width, height: Math.ceil(cssContentSize.height), scale: 1 }
-        });
-        files.push(out);
-        writeFileSync(out, Buffer.from(shot.data, 'base64'));
+    const stem = out.replace(/\.png$/i, '');
+    const evaluate = async expression =>
+        (await page.send('Runtime.evaluate', { expression, returnByValue: true })).result.value;
+    // Défile jusqu'à `top` ; rend la position réelle (le navigateur la ramène
+    // au bas de la page), la hauteur de l'écran et celle de la page.
+    const scroll = top => evaluate(`(scrollTo({ top: ${top}, behavior: 'instant' }),
+        { y: scrollY, vh: innerHeight, h: document.documentElement.scrollHeight })`);
+    let at = await scroll(0);
+    for (let k = 1; ; k++) {
+        await wait(900);
+        const shot = await page.send('Page.captureScreenshot', { format: 'png' });
+        files.push(`${stem}-${k}.png`);
+        writeFileSync(files.at(-1), Buffer.from(shot.data, 'base64'));
+        if (at.y + at.vh >= at.h) break;   // cet écran montre le bas de la page
+        // Écran suivant : un écran plus bas, moins la bande que la barre
+        // collée y cache (mesurée une fois à cette position), moins OVERLAP.
+        await scroll(at.y + at.vh);
+        const band = await evaluate(TOP_BAND);
+        const next = await scroll(at.y + at.vh - band - OVERLAP);
+        if (next.y <= at.y) throw new Error(`${out} : le défilement n'avance plus à ${at.y} px`);
+        at = next;
     }
     console.log(`${files.join(', ')}  ${m.scrollWidth > m.clientWidth ? `DÉBORDEMENT HORIZONTAL (${m.scrollWidth} > ${m.clientWidth})` : 'ok'}`);
+    return files;
 }
 
-const args = process.argv.slice(2);
-const edge = await launch();
-try {
-    if (args[0] === '--serie') {
-        const [, base, dir] = args;
-        mkdirSync(dir, { recursive: true });
-        for (const [name, path] of PAGES) {
-            for (const width of WIDTHS) await capture(edge.page, new URL(path, base).href, join(dir, `${name}-${width}.png`), width);
+async function main(args) {
+    const edge = await launch();
+    try {
+        if (args[0] === '--serie') {
+            const [, base, dir] = args;
+            mkdirSync(dir, { recursive: true });
+            for (const [name, path] of PAGES) {
+                for (const width of WIDTHS) await capture(edge.page, new URL(path, base).href, join(dir, `${name}-${width}.png`), width);
+            }
+        } else {
+            const [url, out, width = '1440'] = args;
+            await capture(edge.page, url, out, Number(width));
         }
-    } else {
-        const [url, out, width = '1440'] = args;
-        await capture(edge.page, url, out, Number(width));
+    } finally {
+        await edge.close();
     }
-} finally {
-    await edge.close();
 }
+
+// Lancé en ligne de commande seulement : un test peut importer capture().
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main(process.argv.slice(2));
