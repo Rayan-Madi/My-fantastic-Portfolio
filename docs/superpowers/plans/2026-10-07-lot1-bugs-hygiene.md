@@ -42,7 +42,7 @@
 | `tests/serve.test.mjs` | Tests du serveur sur un site factice | 1 |
 | `tests/links.test.mjs` | Tout lien local, fragment et import JS pointe vers quelque chose qui existe | 1 |
 | `.claude/launch.json` (non versionné) | Configurations `preview_start` | 1 |
-| `tools/capture.mjs` | Captures pleine page par Edge sans interface | 2 |
+| `tools/capture.mjs`, `tests/capture.test.mjs` | Captures de page entière, écran par écran, par Edge sans interface | 2 |
 | `tests/first-screen.test.mjs` | 3.1 | 3 |
 | `tests/nav.test.mjs` | 3.2 | 4 |
 | `tests/contact.test.mjs` | 3.3 et 3.4 | 5 |
@@ -604,150 +604,33 @@ git commit -m "Outils de test et serveur local sans dépendance"
 
 ### Task 2 : outil de capture et captures « avant »
 
-La spec (8.3) exige des captures avant/après en téléphone et en ordinateur. Edge sans interface impose une largeur minimale de fenêtre : `--window-size=375,…` met la page en page plus large puis la rogne (constaté le 07/10, faux débordement). L'outil passe donc par le protocole DevTools : `Emulation.setDeviceMetricsOverride` donne une vraie largeur de 375 px avec émulation mobile, et SwiftShader rend la galaxie WebGL. Pas de test unitaire : c'est un outil dont chaque sortie est regardée ; il signale lui-même tout débordement horizontal.
+La spec (8.3) exige des captures avant/après en téléphone et en ordinateur. Edge sans interface impose une largeur minimale de fenêtre : `--window-size=375,…` met la page en page plus large puis la rogne (constaté le 07/10, faux débordement). L'outil passe donc par le protocole DevTools : `Emulation.setDeviceMetricsOverride` donne une vraie largeur de 375 px avec émulation mobile, et SwiftShader rend la galaxie WebGL. Chaque page est prise écran par écran, à la taille de la fenêtre, comme le visiteur la voit en défilant : une image d'un seul tenant rendue hors fenêtre (`captureBeyondViewport`) ne peint le fond fixe du site (halos, grain) que sur le premier écran, avec une couture nette en dessous (relevé le 09/10), et agrandir la fenêtre étirerait ce fond, les blocs en `100vh` et la galaxie. L'outil signale lui-même tout débordement horizontal ; `tests/capture.test.mjs` fait tourner `capture()` contre une doublure du protocole DevTools.
 
 **Files :**
-- Create : `tools/capture.mjs`
+- Create : `tools/capture.mjs`, `tests/capture.test.mjs`
 - Modify : `docs/superpowers/specs/2026-10-07-refonte-portfolio-design.md` (3.8 Outils, 8.3)
 
 **Interfaces :**
 - Consumes : `tools/serve.mjs` pour les captures « après » (tâche 15).
-- Produces : `node tools/capture.mjs --serie <url-de-base> <dossier>` écrit `<dossier>/{accueil,projets,contact}-{375,768,1024,1440}.png` ; `node tools/capture.mjs <url> <fichier.png> <largeur>` pour une seule capture. Variable `EDGE` pour un autre chemin d'Edge.
+- Produces : `node tools/capture.mjs --serie <url-de-base> <dossier>` écrit, pour chaque page (`accueil`, `projets`, `contact`) et chaque largeur (375, 768, 1024, 1440), la page écran par écran : `<dossier>/<page>-<largeur>-1.png`, `-2.png`, … (`accueil-375-1.png`, `accueil-1440-1.png`) ; `node tools/capture.mjs <url> <fichier.png> <largeur>` pour une seule page (`<fichier>-1.png`, …). Variable `EDGE` pour un autre chemin d'Edge. `capture(page, url, fichier, largeur, { wait })` est exportée ; la ligne de commande ne tourne que lancée directement.
 
 - [ ] **Step 1 : écrire `tools/capture.mjs`**
 
-```js
-// Captures pleine page avec Edge sans interface, piloté par le protocole
-// DevTools : vraie émulation mobile sous 768 px, WebGL logiciel pour que
-// la galaxie apparaisse. Aucune dépendance.
-//
-//   node tools/capture.mjs <url> <fichier.png> <largeur>
-//   node tools/capture.mjs --serie <url-de-base> <dossier>
-import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+Le code de référence est `tools/capture.mjs` dans le dépôt. Le bloc qui figurait ici (une image pleine page par largeur, `captureBeyondViewport`) a été remplacé en cours de lot : écran par écran à 375 px dès la tâche 2, puis à toutes les largeurs le 09/10. Ce que fait l'outil :
 
-const EDGE = process.env.EDGE ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
-const PAGES = [['accueil', ''], ['projets', 'mesprojets'], ['contact', 'contact']];
-const WIDTHS = [375, 768, 1024, 1440];
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-
-// Fait défiler toute la page pour déclencher les apparitions au scroll,
-// revient en haut, puis rend la mesure de débordement horizontal.
-const SCROLL_THROUGH = `(async () => {
-    const h = document.documentElement.scrollHeight;
-    for (let y = 0; y < h; y += innerHeight / 2) {
-        scrollTo({ top: y, behavior: 'instant' });
-        await new Promise(r => setTimeout(r, 150));
-    }
-    scrollTo({ top: 0, behavior: 'instant' });
-    await new Promise(r => setTimeout(r, 900));
-    const el = document.documentElement;
-    return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
-})()`;
-
-function connect(wsUrl) {
-    const ws = new WebSocket(wsUrl);
-    const pending = new Map(), waits = [];
-    let id = 0;
-    ws.onmessage = ev => {
-        const m = JSON.parse(ev.data);
-        if (m.id) {
-            const p = pending.get(m.id);
-            pending.delete(m.id);
-            if (m.error) p.rej(new Error(m.error.message)); else p.res(m.result);
-        } else {
-            waits.filter(w => w.method === m.method).forEach(w => w.res(m.params));
-        }
-    };
-    return {
-        ready: new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; }),
-        send: (method, params = {}) => new Promise((res, rej) => {
-            const i = ++id;
-            pending.set(i, { res, rej });
-            ws.send(JSON.stringify({ id: i, method, params }));
-        }),
-        once: method => new Promise(res => waits.push({ method, res }))
-    };
-}
-
-async function launch() {
-    const port = 9300 + Math.floor(Math.random() * 600);
-    const profile = mkdtempSync(join(tmpdir(), 'capture-'));
-    spawn(EDGE, [
-        '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
-        '--no-first-run', '--hide-scrollbars', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
-        'about:blank'
-    ], { stdio: 'ignore' });
-    const json = async path => {
-        for (let i = 0; i < 100; i++) {
-            try {
-                const r = await fetch(`http://127.0.0.1:${port}${path}`);
-                if (r.ok) return r.json();
-            } catch { /* Edge démarre encore */ }
-            await sleep(100);
-        }
-        throw new Error('Edge ne répond pas');
-    };
-    const browser = connect((await json('/json/version')).webSocketDebuggerUrl);
-    const page = connect((await json('/json/list')).find(t => t.type === 'page').webSocketDebuggerUrl);
-    await Promise.all([browser.ready, page.ready]);
-    await page.send('Page.enable');
-    return {
-        page,
-        async close() {
-            await browser.send('Browser.close').catch(() => {});
-            await sleep(500);
-            rmSync(profile, { recursive: true, force: true });
-        }
-    };
-}
-
-async function capture(page, url, out, width) {
-    const mobile = width < 768;
-    await page.send('Emulation.setDeviceMetricsOverride',
-        { width, height: mobile ? 812 : 900, deviceScaleFactor: mobile ? 2 : 1, mobile });
-    await page.send('Emulation.setTouchEmulationEnabled', mobile ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
-    const loaded = page.once('Page.loadEventFired');
-    await page.send('Page.navigate', { url });
-    await loaded;
-    await sleep(2000);
-    const { result } = await page.send('Runtime.evaluate', { expression: SCROLL_THROUGH, awaitPromise: true, returnByValue: true });
-    const { cssContentSize } = await page.send('Page.getLayoutMetrics');
-    const shot = await page.send('Page.captureScreenshot', {
-        format: 'png', captureBeyondViewport: true,
-        clip: { x: 0, y: 0, width, height: Math.ceil(cssContentSize.height), scale: 1 }
-    });
-    writeFileSync(out, Buffer.from(shot.data, 'base64'));
-    const m = result.value;
-    console.log(`${out}  ${m.scrollWidth > m.clientWidth ? `DÉBORDEMENT HORIZONTAL (${m.scrollWidth} > ${m.clientWidth})` : 'ok'}`);
-}
-
-const args = process.argv.slice(2);
-const edge = await launch();
-try {
-    if (args[0] === '--serie') {
-        const [, base, dir] = args;
-        mkdirSync(dir, { recursive: true });
-        for (const [name, path] of PAGES) {
-            for (const width of WIDTHS) await capture(edge.page, new URL(path, base).href, join(dir, `${name}-${width}.png`), width);
-        }
-    } else {
-        const [url, out, width = '1440'] = args;
-        await capture(edge.page, url, out, Number(width));
-    }
-} finally {
-    await edge.close();
-}
-```
+- Edge sans interface sur un port aléatoire, avec un profil temporaire (`--headless=new`, `--hide-scrollbars`, `--use-angle=swiftshader`, `--enable-unsafe-swiftshader`), fermé par `Browser.close` et profil supprimé à la fin ;
+- pour chaque capture : `Emulation.setDeviceMetricsOverride` (375 × 812, échelle 2, émulation mobile et tactile sous 768 px ; 900 px de haut et échelle 1 au-delà), navigation, 2 s d'attente, puis `SCROLL_THROUGH` : toute la page défile par demi-écrans pour déclencher les apparitions, retour en haut, mesure du débordement horizontal ;
+- écrans successifs : `Page.captureScreenshot` de la fenêtre seule (ni `clip` ni `captureBeyondViewport`), 900 ms après chaque défilement pour que la scène se dessine ; l'écran suivant commence un écran plus bas, moins la bande que la barre collante cache (`TOP_BAND`, mesurée dans la page) et moins `OVERLAP` (48 px) ; le dernier écran est ramené au bas de la page ;
+- une ligne par page et par largeur : les fichiers écrits, puis `ok` ou `DÉBORDEMENT HORIZONTAL (…)`.
 
 - [ ] **Step 2 : captures « avant » du site en ligne**
 
 Run : `node tools/capture.mjs --serie https://madirayanportfolio.netlify.app/ .captures/avant`
-Expected : 12 lignes `… ok`, 12 fichiers PNG dans `.captures/avant/`.
+Expected : 12 lignes `… ok`, une par page et par largeur, chacune listant ses écrans ; plusieurs fichiers par page et par largeur dans `.captures/avant/` (`accueil-375-1.png` à `accueil-375-5.png`, …).
 
-Ouvrir (`Read`) `accueil-375.png` et `accueil-1440.png` : page entière, galaxie visible, aucun texte coupé à droite. Si la galaxie est vide, relancer : SwiftShader peut échouer au premier démarrage.
+Ouvrir (`Read`) `accueil-375-1.png` et `accueil-1440-1.png`, puis les écrans suivants : galaxie visible, aucun texte coupé à droite, rien de perdu sous la barre d'un écran à l'autre. Si la galaxie est vide, relancer : SwiftShader peut échouer au premier démarrage.
+
+Les captures du 07/10 (21 fichiers : 375 px écran par écran, une image par largeur au-delà, avec la couture du fond) ont été refaites le 09/10 avec l'outil final, 36 fichiers, depuis `main` d'avant le lot (`e3ffcd4`, le contenu du site en ligne) servi en local par `tools/serve.mjs` ; l'ancienne série est gardée dans `.captures/avant-0710-ancien-outil/`.
 
 - [ ] **Step 3 : documenter l'outil dans la spec**
 
@@ -758,16 +641,16 @@ Dans la spec, section 3.8, puce **Outils**, remplacer le texte par :
   dépendance, pour les vérifications de la section 8.2 (formes courtes,
   règles de `_redirects`, page 404, `?nojs` pour servir une page sans script,
   `--lent=<préfixe>` pour simuler un réseau lent) ; `tools/capture.mjs`,
-  captures pleine page par Edge sans interface (émulation mobile réelle,
-  WebGL logiciel) pour la section 8.3.
+  captures page entière, écran par écran à chaque largeur, par Edge sans
+  interface (émulation mobile réelle, WebGL logiciel) pour la section 8.3.
 ```
 
-Dans 8.3, première puce, après « servie par `tools/serve.mjs` », ajouter « et capturée par `tools/capture.mjs --serie` ».
+Dans 8.3, première puce, après « servie par `tools/serve.mjs` », ajouter « et capturée par `tools/capture.mjs --serie` », puis, après « page entière », préciser que la page est capturée écran par écran, à la taille de la fenêtre, comme le visiteur la voit en défilant.
 
 - [ ] **Step 4 : commit**
 
 ```bash
-git add tools/capture.mjs docs/superpowers/specs/2026-10-07-refonte-portfolio-design.md
+git add tools/capture.mjs tests/capture.test.mjs docs/superpowers/specs/2026-10-07-refonte-portfolio-design.md
 git commit -m "Outil de captures pleine page et captures avant le lot 1"
 ```
 
