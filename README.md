@@ -33,10 +33,14 @@ aucun script.
 node --test "tests/**/*.test.mjs"
 ```
 
+`npm test` lance la même commande, sans rien installer.
+
 ## Organisation
 
 - `index.html`, `mesprojets.html`, `contact.html`, `404.html` : les pages.
 - `assets/` : styles, scripts, images, vidéos et CV.
 - `tools/` : serveur de développement et captures d'écran.
 - `tests/` : tests automatiques, Node seul.
+- `package.json` : dit à Node que les `.js` importés par les tests sont des
+  modules ES ; aucune dépendance, non publié.
 - `docs/` et `proto/` : conception et prototypes, non publiés.

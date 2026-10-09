@@ -6,6 +6,7 @@
 /tools/*       /404.html  404!
 /README.md     /404.html  404!
 /_config.yml   /404.html  404!
+/package.json  /404.html  404!
 
 # Anciens chemins du CV, tous deux publics un temps
 /assets/cv/cv%20pour%20alternance%20de%20Rayan.pdf  /assets/cv/Rayan-Madi-CV-alternance.pdf  301!

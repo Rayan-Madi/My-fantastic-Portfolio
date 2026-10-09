@@ -64,7 +64,14 @@ const STACK = [
         cle: /\bHTML\b/,
         preuve(puce) {
             assert.match(puce, /sans framework/, `stack : « ${puce} » ne dit pas « sans framework »`);
-            assert.ok(!fileExists('package.json'), 'stack : un package.json, donc des dépendances ou un build');
+            // package.json : le type des modules pour Node et des raccourcis
+            // vers node, rien à installer ni à construire.
+            const pkg = fileExists('package.json') ? JSON.parse(readText('package.json')) : {};
+            const deps = Object.keys(pkg).filter(k => /dependencies$/i.test(k));
+            assert.deepEqual(deps, [], `stack : package.json déclare ${deps.join(', ')}, donc des dépendances`);
+            const etapes = Object.entries(pkg.scripts ?? {})
+                .filter(([nom, cmd]) => !/^node\s/.test(cmd) || /build|install|prepare/i.test(nom)).map(([nom]) => nom);
+            assert.deepEqual(etapes, [], `stack : package.json lance une installation ou un build : ${etapes.join(', ')}`);
             for (const page of [...PAGES, '404.html']) {
                 for (const { attrs: { src } } of byTag(loadPage(page), 'script')) {
                     if (src) assert.ok(!EXTERNAL.test(src) && fileExists(src), `stack : ${page} charge ${src}, hors du dépôt`);

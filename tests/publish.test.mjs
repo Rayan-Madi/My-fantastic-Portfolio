@@ -9,7 +9,7 @@ import { parseRedirects, createSiteServer } from '../tools/serve.mjs';
 
 const CV = 'assets/cv/Rayan-Madi-CV-alternance.pdf';
 const OLD_CV = ['/assets/cv/cv%20pour%20alternance%20de%20Rayan.pdf', '/assets/cv/CV-Rayan-Madi.pdf'];
-const PRIVATE = ['/docs/*', '/proto/*', '/tests/*', '/tools/*', '/README.md', '/_config.yml'];
+const PRIVATE = ['/docs/*', '/proto/*', '/tests/*', '/tools/*', '/README.md', '/_config.yml', '/package.json'];
 const PROTOS = readdirSync(new URL('proto/', ROOT)).filter(f => f.endsWith('.html')).map(f => `proto/${f}`);
 const WITH_CV = ['index.html', 'contact.html'];
 
@@ -127,17 +127,18 @@ function jekyllExcluded(src) {
     return [].concat(config.exclude ?? []).filter(e => !include.includes(e));
 }
 
-const EXCLUDED = ['docs', 'proto', 'tests', 'tools', 'README.md'];
-const EXCLUDE_LINE = 'exclude: [docs, proto, tests, tools, README.md]';
+const EXCLUDED = ['docs', 'proto', 'tests', 'tools', 'README.md', 'package.json'];
+const EXCLUDE_LINE = 'exclude: [docs, proto, tests, tools, README.md, package.json]';
 
 test('_config.yml : Jekyll exclut les fichiers de travail', () => {
     assert.deepEqual(jekyllExcluded(readText('_config.yml')), EXCLUDED);
 });
 
 for (const [name, to, expected] of [
-    ['tools retiré de exclude', 'exclude: [docs, proto, tests, README.md]', ['docs', 'proto', 'tests', 'README.md']],
+    ['tools retiré de exclude', 'exclude: [docs, proto, tests, README.md, package.json]', ['docs', 'proto', 'tests', 'README.md', 'package.json']],
+    ['package.json retiré de exclude', 'exclude: [docs, proto, tests, tools, README.md]', ['docs', 'proto', 'tests', 'tools', 'README.md']],
     ['clé exclude répétée, vide la seconde fois', `${EXCLUDE_LINE}\nexclude: []`, []],
-    ['docs réintroduit par include', `${EXCLUDE_LINE}\ninclude: [docs]`, ['proto', 'tests', 'tools', 'README.md']]
+    ['docs réintroduit par include', `${EXCLUDE_LINE}\ninclude: [docs]`, ['proto', 'tests', 'tools', 'README.md', 'package.json']]
 ]) {
     for (const eol of Object.keys(EOL)) test(`témoin _config.yml : ${name} (${eol}), est signalé`, () => {
         assert.deepEqual(jekyllExcluded(swap('_config.yml', EXCLUDE_LINE, to, eol)), expected);
@@ -146,7 +147,7 @@ for (const [name, to, expected] of [
 
 // Contre-témoins : la lecture suit la valeur, pas l'écriture.
 for (const [name, to] of [
-    ['même liste en items « - », guillemets et CRLF', `exclude:\r\n  - docs\r\n  - 'proto'\r\n  - "tests"\r\n  - tools\r\n  - README.md\r\n`],
+    ['même liste en items « - », guillemets et CRLF', `exclude:\r\n  - docs\r\n  - 'proto'\r\n  - "tests"\r\n  - tools\r\n  - README.md\r\n  - package.json\r\n`],
     ['exclude vide en commentaire', `${EXCLUDE_LINE}\n# exclude: []`]
 ]) {
     for (const eol of Object.keys(EOL)) test(`contre-témoin _config.yml : ${name} (${eol}), accepté`, () => {
@@ -341,7 +342,7 @@ test('serveur local sur le dépôt réel : règles appliquées', async () => {
     const base = `http://127.0.0.1:${server.address().port}`;
     try {
         for (const path of ['/docs/superpowers/specs/2026-10-07-refonte-portfolio-design.md', '/proto/accueil.html',
-            '/README.md', '/_config.yml', '/tests/publish.test.mjs', '/tools/serve.mjs', '/nimporte-quoi']) {
+            '/README.md', '/_config.yml', '/package.json', '/tests/publish.test.mjs', '/tools/serve.mjs', '/nimporte-quoi']) {
             assert.equal((await fetch(base + path)).status, 404, path);
         }
         for (const path of ['/index.html', '/assets/css/base.css', '/mesprojets', '/contact', `/${CV}`]) {
