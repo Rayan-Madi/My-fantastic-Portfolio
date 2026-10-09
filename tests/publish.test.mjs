@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PAGES, ROOT, parseHTML, loadPage, byTag, descendants, text, readText, fileExists, localRefs } from './helpers/html.mjs';
 import { parseCSS } from './helpers/css.mjs';
@@ -9,7 +11,7 @@ import { parseRedirects, createSiteServer } from '../tools/serve.mjs';
 
 const CV = 'assets/cv/Rayan-Madi-CV-alternance.pdf';
 const OLD_CV = ['/assets/cv/cv%20pour%20alternance%20de%20Rayan.pdf', '/assets/cv/CV-Rayan-Madi.pdf'];
-const PRIVATE = ['/docs/*', '/proto/*', '/tests/*', '/tools/*', '/README.md', '/_config.yml', '/package.json'];
+const PRIVATE = ['/docs/*', '/proto/*', '/tests/*', '/tools/*', '/README.md', '/_config.yml', '/package.json', '/package-lock.json'];
 const PROTOS = readdirSync(new URL('proto/', ROOT)).filter(f => f.endsWith('.html')).map(f => `proto/${f}`);
 const WITH_CV = ['index.html', 'contact.html'];
 
@@ -357,4 +359,49 @@ test('serveur local sur le dépôt réel : règles appliquées', async () => {
         server.closeAllConnections();
         server.close();
     }
+});
+
+/* ─── package-lock.json ────────────────────────────────── */
+
+// Absent du dépôt, écrit au déploiement : un package.json à la racine suffit
+// pour que Netlify lance npm install avant de publier, même sans commande de
+// build, et npm écrit package-lock.json à côté d'index.html, dans le dossier
+// publié. Contenu tel que npm 10 l'écrit pour ce package.json, dans le
+// dossier où Netlify construit (/opt/build/repo).
+const LOCK = '{\n    "name": "repo",\n    "lockfileVersion": 3,\n    "requires": true,\n    "packages": {}\n}\n';
+const LOCK_RULE = '/package-lock.json  /404.html  404!\n';
+
+/** Statut de /package-lock.json sur un dossier publié comme celui de Netlify
+    après l'installation : ces règles de _redirects, 404.html et le fichier
+    écrit par npm. */
+async function lockStatus(redirects) {
+    const dir = mkdtempSync(join(tmpdir(), 'publish-lock-'));
+    const server = createSiteServer({ root: dir });
+    try {
+        writeFileSync(join(dir, '_redirects'), redirects);
+        copyFileSync(new URL('404.html', ROOT), join(dir, '404.html'));
+        writeFileSync(join(dir, 'package-lock.json'), LOCK);
+        await new Promise(r => server.listen(0, '127.0.0.1', r));
+        return (await fetch(`http://127.0.0.1:${server.address().port}/package-lock.json`)).status;
+    } finally {
+        server.closeAllConnections();
+        server.close();
+        rmSync(dir, { recursive: true, force: true });
+    }
+}
+
+test('package-lock.json écrit au déploiement : 404 forcé, pas servi', async () => {
+    assert.equal(await lockStatus(readText('_redirects')), 404);
+});
+
+// Témoin : sans sa règle, le fichier écrit par npm est servi.
+for (const eol of Object.keys(EOL)) test(`témoin package-lock.json : règle retirée de _redirects (${eol}), servi en 200`, async () => {
+    assert.equal(await lockStatus(swap('_redirects', LOCK_RULE, '', eol)), 200);
+});
+
+// Un npm install local écrit le même fichier : jamais versionné, donc absent
+// du miroir GitHub Pages, construit depuis le dépôt.
+test('package-lock.json ignoré par git', () => {
+    const lines = readText('.gitignore').split(/\r?\n/).map(l => l.trim());
+    assert.ok(lines.some(l => /^\/?package-lock\.json$/.test(l)), JSON.stringify(lines));
 });

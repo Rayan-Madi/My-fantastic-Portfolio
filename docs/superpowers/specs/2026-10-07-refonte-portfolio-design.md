@@ -222,14 +222,18 @@ vers `https://www.linkedin.com/in/rayan-madi-/`. Le texte devient
   officielle courte (`https://madirayanportfolio.netlify.app/`, `/mesprojets`,
   `/contact`) ; `og:url` suit la même forme.
 - **Fichiers non publiés** : `docs/`, `proto/`, `tests/`, `tools/`,
-  `README.md` et `_config.yml` ne doivent pas être servis.
+  `README.md`, `_config.yml` et `package.json` ne doivent pas être servis, ni
+  `package-lock.json` : absent du dépôt (`.gitignore` l'écarte), il est écrit
+  au déploiement dans le dossier publié par le `npm install` que Netlify lance
+  dès qu'il trouve un `package.json`.
   - GitHub Pages (build Jekyll) : `_config.yml` avec
-    `exclude: [docs, proto, tests, tools, README.md]` ; les fichiers commençant
-    par `_` (dont `_redirects`) ne sont pas publiés par Jekyll.
+    `exclude: [docs, proto, tests, tools, README.md, package.json]` ; les
+    fichiers commençant par `_` (dont `_redirects`) ne sont pas publiés par
+    Jekyll.
   - Netlify : `_redirects` avec des règles **forcées** (`!`), sans quoi Netlify
     sert quand même un fichier qui existe :
     `/docs/* /404.html 404!`, de même pour `/proto/*`, `/tests/*`, `/tools/*`,
-    `/README.md` et `/_config.yml`.
+    `/README.md`, `/_config.yml`, `/package.json` et `/package-lock.json`.
 - **Page 404** : `404.html` **autonome** (servie à n'importe quelle profondeur
   d'URL, et le miroir est sous un sous-chemin) : CSS en ligne, aucun fichier
   externe, favicon en `data:` URI, lien absolu vers
@@ -701,7 +705,8 @@ Aucun lot n'est poussé sur `main` avant que Rayan ait vu son rendu réel :
   performance 90 au moins, accessibilité 95 au moins.
 - Par `curl`, sur Netlify et sur GitHub Pages (après la fin du workflow
   « pages build and deployment ») : `/proto/accueil.html`, `/README.md`,
-  `/_config.yml`, `/docs/superpowers/specs/2026-10-07-refonte-portfolio-design.md`
+  `/_config.yml`, `/package.json`, `/package-lock.json`,
+  `/docs/superpowers/specs/2026-10-07-refonte-portfolio-design.md`
   et un fichier de `tests/` répondent 404 ; `/index.html` et
   `/assets/css/base.css` répondent 200. Sur Netlify, les anciens chemins du CV
   répondent 301 vers le nouveau.

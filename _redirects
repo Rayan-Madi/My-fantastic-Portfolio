@@ -7,6 +7,9 @@
 /README.md     /404.html  404!
 /_config.yml   /404.html  404!
 /package.json  /404.html  404!
+# Écrit au déploiement : Netlify lance npm install dès qu'il trouve
+# package.json, et npm pose son verrou dans le dossier publié.
+/package-lock.json  /404.html  404!
 
 # Anciens chemins du CV, tous deux publics un temps
 /assets/cv/cv%20pour%20alternance%20de%20Rayan.pdf  /assets/cv/Rayan-Madi-CV-alternance.pdf  301!
