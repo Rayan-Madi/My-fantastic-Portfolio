@@ -4,6 +4,7 @@ import { parseHTML, byClass, byTag, byId, text, norm, localRefs, brokenRefs, ids
 import { parseCSS, rulesFor } from './helpers/css.mjs';
 import { matches, specificity, cascaded } from './helpers/cascade.mjs';
 import { parseMarkdown, inline, decodeEntities, sectionBlocks, commands } from './helpers/markdown.mjs';
+import { mp4Size } from './helpers/mp4.mjs';
 
 test('HTML : imbrication, éléments vides et contenu de script', () => {
     const doc = parseHTML(`<div class="a"><img src="x.png"><p class="b">un <em>deux</em></p>
@@ -227,4 +228,26 @@ test('Markdown : images, liens et adresses nues, rien dans le code en ligne', ()
     const cadratin = String.fromCodePoint(0x2014);
     assert.ok(text.endsWith(`${cadratin} fin`), `entité &mdash; non décodée : ${text}`);
     assert.equal(decodeEntities('&#8212;&#x2014;&mdash;&inconnue;&#0;'), `${cadratin.repeat(3)}&inconnue;&#0;`);
+});
+
+// MP4 minimal : boîtes [taille, type, contenu] ; tkhd version 0, 84 octets de contenu.
+const box = (type, ...parts) => {
+    const body = Buffer.concat(parts), head = Buffer.alloc(8);
+    head.writeUInt32BE(8 + body.length);
+    head.write(type, 4, 'latin1');
+    return Buffer.concat([head, body]);
+};
+const tkhd = (w, h) => {
+    const b = Buffer.alloc(84);
+    b.writeUInt32BE(Math.round(w * 65536), 76);
+    b.writeUInt32BE(Math.round(h * 65536), 80);
+    return box('tkhd', b);
+};
+
+test('MP4 : taille lue dans le tkhd de la piste vidéo, piste audio (0×0) ignorée', () => {
+    const file = Buffer.concat([box('ftyp', Buffer.from('isom')),
+        box('moov', box('mvhd', Buffer.alloc(100)), box('trak', tkhd(0, 0)), box('trak', tkhd(1000, 891.5)))]);
+    assert.deepEqual(mp4Size(file), { width: 1000, height: 891.5 });
+    assert.throws(() => mp4Size(box('moov', box('trak', tkhd(0, 0)))), /aucune piste vidéo/);
+    assert.throws(() => mp4Size(file.subarray(0, file.length - 10)), /tronquée/);
 });

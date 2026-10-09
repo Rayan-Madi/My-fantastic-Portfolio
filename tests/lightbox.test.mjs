@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Script, createContext } from 'node:vm';
-import { loadPage, parseHTML, byId, byClass, byTag, descendants, text, readText } from './helpers/html.mjs';
+import { readFileSync } from 'node:fs';
+import { ROOT, loadPage, parseHTML, byId, byClass, byTag, descendants, text, readText } from './helpers/html.mjs';
 import { loadCSS, parseCSS, pageRules, rulesFor } from './helpers/css.mjs';
 import { cascaded, matches as selects } from './helpers/cascade.mjs';
+import { mp4Size } from './helpers/mp4.mjs';
 
 const PAGE = 'mesprojets.html';
 const LIGHTBOX_JS = 'assets/js/video-lightbox.js';
@@ -707,8 +709,8 @@ test('projets.css (cascade) : fermé, le dialog disparaît ; ouvert, il couvre l
 });
 
 // projets.css avec un défaut dans la règle `selector` (en début de ligne).
-function brokenRule(selector, edit) {
-    const css = readText(PROJETS_CSS);
+// css : texte de départ, pour enchaîner plusieurs défauts (brokenRule(…)[PROJETS_CSS]).
+function brokenRule(selector, edit, css = readText(PROJETS_CSS)) {
     const start = css.indexOf(`\n${selector} {`), end = css.indexOf('}', start);
     assert.ok(start >= 0, `règle ${selector} introuvable`);
     const rule = css.slice(start, end), changed = edit(rule);
@@ -756,4 +758,166 @@ test('boîte du dialog : 100vw, hauteur auto entre inset 0, marges auto et posit
         swap('margin: 0;', 'margin: auto;'), drop('position: fixed')
     ].reduce((r, f) => f(r), rule));
     assert.deepEqual(boxProblems(variant), []);
+});
+
+/* ─── La vidéo tient dans la fenêtre ───────────────────────
+   Relevé dans Edge le 09/10 : la démo de Battle of Roles (1000×891,
+   presque carrée) dépassait la fenêtre des portables. À 1366×768, le ×
+   était en y -44 et les commandes du lecteur sous le bas de l'écran ;
+   rien ne défilait (dialog en overflow: hidden, page bloquée) et le focus
+   de showModal() tombait sur ce × invisible. Ici, pour chaque vidéo de la
+   page (taille lue dans le fichier) et plusieurs fenêtres, mise en page
+   minimale de la boîte d'après la cascade de la page : boîte centrée dans
+   le dialog, titre d'une ligne, vidéo à la largeur de la boîte et à son
+   rapport largeur/hauteur, max-height ; en colonne flex, la vidéo
+   rétrécit si son min-height le permet (min-height: auto = sa propre
+   hauteur). Tout ce que le visiteur doit voir (×, titre, vidéo et ses
+   commandes) doit tenir dans la fenêtre. Une valeur hors de ce modèle
+   lève « non géré » plutôt que d'être ignorée. */
+const FIT_VIEWS = [
+    { W: 1366, H: 768 }, { W: 1280, H: 800 }, { W: 1536, H: 864 }, { W: 1440, H: 900 },
+    { W: 812, H: 375 }, { W: 375, H: 667 }, { W: 820, H: 1180 }
+];
+const FIT_INITIAL = { 'flex-direction': 'row', flex: '0 1 auto', 'min-height': 'auto', overflow: 'visible' };
+
+const splitArgs = s => {
+    const out = [];
+    let depth = 0, cur = '';
+    for (const ch of s) {
+        if (ch === '(') depth++;
+        if (ch === ')') depth--;
+        if (ch === ',' && depth === 0) { out.push(cur.trim()); cur = ''; } else cur += ch;
+    }
+    return [...out, cur.trim()];
+};
+// Longueur en px : celles de length(), plus min(), max() et dvh, svh, lvh (= vh ici).
+function px(v, ref, view) {
+    const fn = /^(min|max)\((.*)\)$/.exec(v ?? '');
+    if (fn) return Math[fn[1]](...splitArgs(fn[2]).map(a => px(a, ref, view)));
+    const out = length(String(v).replace(/(\d)[dsl]vh\b/g, '$1vh'), ref, view);
+    if (Number.isNaN(out)) throw new Error(`longueur non gérée : ${v}`);
+    return out;
+}
+const borderWidth = v => {
+    if (isNone(v)) return 0;
+    const w = String(v).split(/\s+/).find(t => /^\d*\.?\d+px$/.test(t));
+    return w ? parseFloat(w) : 3;   // medium
+};
+// flex : none, auto, ou « grow [shrink] [basis] » ; renvoie le facteur de rétrécissement.
+function flexShrink(v) {
+    if (v === 'none') return 0;
+    if (v === 'auto') return 1;
+    const nums = String(v).split(/\s+/).filter(t => /^\d*\.?\d+$/.test(t));
+    if (!nums.length) throw new Error(`flex non géré : ${v}`);
+    return nums.length > 1 ? Number(nums[1]) : 1;
+}
+
+function fitProblems(replace = {}) {
+    const doc = loadPage(PAGE), rules = pageRules(doc, replace), out = [];
+    const dialog = byId(doc, 'video-lightbox');
+    const [inner] = byClass(dialog, 'video-lightbox-inner'), [title] = byClass(dialog, 'video-lightbox-title');
+    const [close] = byClass(dialog, 'video-lightbox-close'), video = byId(dialog, 'video-lightbox-player');
+    if (!inner || !title || !close || !video) return ['boîte, titre, × ou lecteur introuvable'];
+    const clips = byClass(doc, 'play-demo').map(b => ({
+        name: b.attrs['data-title'], ...mp4Size(readFileSync(new URL(b.attrs['data-video'], ROOT)))
+    }));
+    if (!clips.length) return ['aucune vidéo'];
+    dialog.attrs.open = '';
+    for (const view of FIT_VIEWS) {
+        const getter = node => prop => {
+            const v = cascaded(rules, node, prop, { width: view.W }) ?? cascaded(UA_DIALOG, node, prop, { width: view.W });
+            return v ?? (prop in FIT_INITIAL ? FIT_INITIAL[prop] : INITIAL[prop]);
+        };
+        const getD = getter(dialog), getI = getter(inner), getT = getter(title), getX = getter(close), getV = getter(video);
+        // Dialog : la fenêtre entière (test précédent) ; boîte de contenu = fenêtre moins le padding
+        if (getD('display') !== 'flex' || getD('flex-direction') !== 'row') {
+            throw new Error(`dialog non géré : ${getD('display')} ${getD('flex-direction')}`);
+        }
+        const ai = getD('align-items');
+        if (!['center', 'safe center', 'flex-start', 'start'].includes(ai)) throw new Error(`align-items non géré : ${ai}`);
+        if (!/^(hidden|clip)$/.test(getD('overflow'))) throw new Error(`overflow du dialog non géré : ${getD('overflow')}`);
+        const cw = view.W - px(getD('padding-left'), view.W, view) - px(getD('padding-right'), view.W, view);
+        const y0 = px(getD('padding-top'), view.W, view), ch = view.H - y0 - px(getD('padding-bottom'), view.W, view);
+        // Boîte : largeur, bordure, padding (box-sizing de la page)
+        const borderBox = getI('box-sizing') === 'border-box';
+        const ib = borderWidth(getI('border')), pad = side => px(getI(`padding-${side}`), cw, view);
+        const chromeX = pad('left') + pad('right') + 2 * ib, chromeY = pad('top') + pad('bottom') + 2 * ib;
+        const icw = px(getI('width'), cw, view) - (borderBox ? chromeX : 0);
+        const maxI = getI('max-height') === 'none' ? Infinity : px(getI('max-height'), ch, view) - (borderBox ? chromeY : 0);
+        // Titre : une ligne de font-size × line-height, plus ses marges
+        const fontSize = px(getT('font-size'), 16, view);
+        const lh = getT('line-height') ?? /\/\s*(\S+)/.exec(getT('font') ?? '')?.[1];
+        const lineH = /^\d*\.?\d+$/.test(lh ?? '') ? Number(lh) * fontSize : px(lh, fontSize, view);
+        const titleBlock = px(getT('margin-top'), icw, view) + lineH + px(getT('margin-bottom'), icw, view);
+        for (const clip of clips) {
+            const where = `${view.W}×${view.H}, ${clip.name} (${Math.round(clip.width)}×${Math.round(clip.height)})`;
+            // Vidéo : élément remplacé, hauteur auto, rapport largeur/hauteur du fichier
+            if (getV('height') !== 'auto') throw new Error(`hauteur de vidéo non gérée : ${getV('height')}`);
+            const maxW = getV('max-width') === 'none' ? Infinity : px(getV('max-width'), icw, view);
+            const maxHv = getV('max-height');
+            if (/%/.test(maxHv)) throw new Error(`max-height en % sur la vidéo non géré : ${maxHv}`);
+            const maxH = maxHv === 'none' ? Infinity : px(maxHv, 0, view);
+            let vh;
+            if (getV('width') === 'auto') {
+                vh = clip.height * Math.min(1, maxW / clip.width, maxH / clip.height);
+            } else {
+                vh = Math.min(Math.min(px(getV('width'), icw, view), maxW) * clip.height / clip.width, maxH);
+            }
+            // Boîte : hauteur du contenu, plafonnée ; en colonne flex, la vidéo rétrécit
+            // Élément flex du dialog : son display est « blockifié » (inline devient block)
+            const display = { inline: 'block', 'inline-block': 'block', 'inline-flex': 'flex' }[getI('display')] ?? getI('display');
+            if (display === 'flex') {
+                if (getI('flex-direction') !== 'column') throw new Error(`flex-direction non géré : ${getI('flex-direction')}`);
+                const minV = getV('min-height') === 'auto' ? vh : px(getV('min-height'), 0, view);
+                const over = titleBlock + vh - maxI;
+                if (over > 0 && flexShrink(getV('flex')) > 0) vh = Math.max(minV, vh - over);
+            } else if (display !== 'block') {
+                throw new Error(`display de la boîte non géré : ${display}`);
+            }
+            const innerH = Math.min(titleBlock + vh, maxI) + chromeY, free = ch - innerH;
+            const top = ai === 'center' ? y0 + free / 2 : ai === 'safe center' ? y0 + Math.max(0, free / 2) : y0;
+            const x = top + ib + px(getX('top'), innerH, view), xh = px(getX('height'), innerH, view);
+            const vTop = top + ib + pad('top') + titleBlock, vBottom = vTop + vh;
+            const r = Math.round;
+            if (x < 0 || x + xh > view.H) out.push(`${where} : × en y ${r(x)} à ${r(x + xh)}, hors de la fenêtre`);
+            if (top + ib + pad('top') < 0) out.push(`${where} : titre au-dessus de la fenêtre (boîte en y ${r(top)})`);
+            if (vTop < 0) out.push(`${where} : haut de la vidéo en y ${r(vTop)}, hors de la fenêtre`);
+            if (vBottom > view.H) out.push(`${where} : bas de la vidéo en y ${r(vBottom)}, commandes sous la fenêtre (${view.H})`);
+        }
+    }
+    return out;
+}
+
+test('projets.css (mise en page) : ×, titre et vidéo avec ses commandes tiennent dans la fenêtre, portables et téléphone en paysage compris', () => {
+    assert.deepEqual(fitProblems(), []);
+});
+
+// Témoins : chaque défaut, appliqué à projets.css, doit être signalé.
+const BATTLE_1366 = '1366×768, Battle of Roles — partie en ligne (999×890)';
+const FIT_WITNESSES = [
+    ['boîte sans max-height', () => brokenRule('.video-lightbox-inner', drop('max-height: 100%')),
+        [`${BATTLE_1366} : × en y -44 à -12, hors de la fenêtre`, 'commandes sous la fenêtre']],
+    ['vidéo sans min-height: 0 (rétrécissement bloqué)', () => brokenRule('.video-lightbox video', swap(' min-height: 0;', '')),
+        [`${BATTLE_1366} : bas de la vidéo en y 886, commandes sous la fenêtre (768)`]],
+    ['boîte en bloc, sans colonne flex', () => brokenRule('.video-lightbox-inner', drop('display: flex', 'flex-direction: column')),
+        [`${BATTLE_1366} : bas de la vidéo en y 886, commandes sous la fenêtre (768)`]],
+    ['vidéo en flex: none', () => brokenRule('.video-lightbox video', swap(' min-height: 0;', ' min-height: 0; flex: none;')),
+        [`${BATTLE_1366} : bas de la vidéo en y 886, commandes sous la fenêtre (768)`]]
+];
+for (const [name, defect, expected] of FIT_WITNESSES) {
+    test(`témoin mise en page de la lightbox : ${name}`, () => {
+        const problems = fitProblems(defect());
+        for (const fragment of expected) {
+            assert.ok(problems.some(p => p.includes(fragment)), `attendu « ${fragment} », obtenu ${JSON.stringify(problems)}`);
+        }
+    });
+}
+
+// Contre-témoin : autre correction valable (vidéo plafonnée à la hauteur de
+// l'écran, largeur auto, sans colonne flex) ; le test lit l'effet, pas le texte.
+test('mise en page de la lightbox : vidéo plafonnée en dvh, largeur auto, sans colonne flex, passe', () => {
+    const inner = brokenRule('.video-lightbox-inner', drop('max-height: 100%', 'display: flex', 'flex-direction: column'));
+    const variant = brokenRule('.video-lightbox video', swap('width: 100%; min-height: 0;',
+        'width: auto; max-width: 100%; max-height: calc(100dvh - 44px - 34px - 22.5px); margin: 0 auto;'), inner[PROJETS_CSS]);
+    assert.deepEqual(fitProblems(variant), []);
 });

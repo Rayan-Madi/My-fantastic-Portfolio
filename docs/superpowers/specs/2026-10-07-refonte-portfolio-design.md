@@ -168,7 +168,10 @@ vers `https://www.linkedin.com/in/rayan-madi-/`. Le texte devient
     `.video-lightbox::backdrop` est transparent. Pour les navigateurs sans
     `<dialog>` (Safari avant 15.4, Firefox avant 98), qui le lisent comme un
     élément inconnu que rien ne masque, `.video-lightbox:not([open])` est en
-    `display: none`.
+    `display: none`. `.video-lightbox-inner` ne dépasse pas la hauteur du
+    dialog (`max-height: 100%`, colonne flex) et la vidéo y rétrécit
+    (`min-height: 0`, `object-fit: contain`) : la démo presque carrée de
+    Battle of Roles (1000×891) sortait de l'écran d'un portable (1366×768).
   - **JS** : `showModal()` et `close()` remplacent la classe `.open`. Le
     nettoyage (pause, retrait du `src`, `load()`, rétablissement du défilement,
     retour du focus au déclencheur) se fait dans l'écouteur de l'événement
@@ -179,6 +182,8 @@ vers `https://www.linkedin.com/in/rayan-madi-/`. Le texte devient
 - **Acceptation** : au clavier, le focus entre dans la lightbox à l'ouverture
   et n'en sort pas avec Tab. Après Échap, × ou clic sur le fond, la vidéo est
   arrêtée, la page défile de nouveau et le focus revient au bouton déclencheur.
+  Le ×, le titre et les commandes du lecteur restent dans la fenêtre, sur un
+  portable comme sur un téléphone en paysage.
 
 ### 3.8 Hygiène
 
