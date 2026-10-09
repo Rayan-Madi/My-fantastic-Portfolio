@@ -18,7 +18,9 @@ export function rect16x10(largeur, hauteur, rect = null) {
     if (rect) {
         const { x, y, l, h } = rect;
         if (x + l > largeur || y + h > hauteur) throw new Error(`rectangle ${x},${y},${l},${h} hors de l'image ${largeur}x${hauteur}`);
-        if (Math.abs(l / h - RATIO) > 0.01) throw new Error(`rectangle ${l}x${h} pas en 16:10`);
+        // l et h positifs d'abord : 0 / 0 donne NaN, qui passerait la
+        // comparaison, et -16 / -10 donne 1,6.
+        if (!(l > 0 && h > 0) || Math.abs(l / h - RATIO) > 0.01) throw new Error(`rectangle ${l}x${h} pas en 16:10`);
         return { x, y, l, h };
     }
     const l = Math.min(largeur, Math.floor(hauteur * RATIO));
