@@ -54,6 +54,9 @@ Dans toute la spec, le **premier écran** désigne ces conteneurs : `.hero`
 | 07/10 | Démo d'AITHAN réenregistrée en clip court, avec le son (exception à la règle « sans son », 4.4). |
 | 07/10 | Nom du guide : **Dédale** (« Pix » était provisoire ; « Talos » écarté, trop proche de Thales à l'oral). Corps aux couleurs du site, pas de variante bronze. |
 | 09/10 | Tout Night n'entre pas à l'accueil : il a seulement sa fiche sur la page Projets (5ᵉ). Battle of Roles reste à l'accueil. L'accroche cite donc le jeu de cartes au lieu de l'application temps réel (5.1). Les pastilles Django et Docker restent prévues (la fiche Tout Night les prouve), l'étape 6 de Dédale aussi. |
+| 09/10 | Page Projets : sous le titre, « Projets conçus et menés seul, avec un développement assisté par IA (Claude Code). » Les fiches ne disent plus « écrit à la main » ni « seul sur le code ». |
+| 09/10 | Textes des cinq fiches validés (4.3, repris mot pour mot dans le plan du lot 2). FEMED : la carte D3 des membres est de Rayan (pastille D3.js), et c'est elle qui sert de vignette (aucun visage). AITHAN : « 279 tests » confirmé par Rayan. Sniper : plus de « projet le plus ambitieux ». |
+| 09/10 | Médias : Rayan fait lui-même la capture en jeu de Sniper (1920×1080) ; AITHAN prend en attendant son clip la vignette de repli sur la sphère, sans aucun texte (enregistrement du 07/10 à 1:07) ; Tout Night est capturé dans sa version publiée (dernier commit), pas dans la refonte locale non commitée. |
 
 Ordre de livraison : **lot 1** (bugs et hygiène) → **lot 2** (projets) →
 **lot 3** (premier écran et lisibilité) → **lot 4** (Dédale et motion design).
