@@ -105,13 +105,33 @@
     margin: 0 0 9px;
 }
 .project-body h2 { font-size: 25px; margin: 0 0 10px; }
-.project-body .desc {
-    font-size: 13.5px;
-    line-height: 1.72;
-    color: #a8b2c0;
+/* Fiche lisible en diagonale : trois entrées courtes, libellé à gauche */
+.project-facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 8px 16px;
     margin: 0 0 16px;
 }
-.project-body .desc strong { color: var(--text); font-weight: 600; }
+.project-facts dt {
+    font: 600 11px/1.9 var(--mono);
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+.project-facts dd {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.65;
+    color: #a8b2c0;
+}
+
+.page-head .page-intro {
+    margin: 0 0 10px;
+    max-width: 60ch;
+    font-size: 13.5px;
+    line-height: 1.6;
+    color: #a8b2c0;
+}
 .project-body .pills { margin-bottom: 18px; }
 
 .project-links { display: flex; flex-wrap: wrap; gap: 18px; }
@@ -255,4 +275,6 @@
         padding: 26px 0;
     }
     .project-section:nth-child(even) .project-media { order: 0; }
+    .project-facts { grid-template-columns: 1fr; gap: 2px; }
+    .project-facts dd { margin-bottom: 10px; }
 }

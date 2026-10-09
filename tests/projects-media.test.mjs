@@ -27,7 +27,10 @@ test('témoin : une image 2:1 ou trop lourde est refusée', () => {
     faux.write('RIFF', 0); faux.write('WEBP', 8); faux.write('VP8X', 12);
     faux.writeUIntLE(1899, 24, 3); faux.writeUIntLE(940, 27, 3);
     assert.match(problemesVignette(faux).join(), /16:10/);
-    assert.match(problemesVignette(readFileSync(new URL('assets/img/site-vitrine.webp', ROOT))).join(), /16:10|150 Ko/);
+    const lourd = Buffer.alloc(160 * 1024);
+    lourd.write('RIFF', 0); lourd.write('WEBP', 8); lourd.write('VP8X', 12);
+    lourd.writeUIntLE(1279, 24, 3); lourd.writeUIntLE(799, 27, 3);
+    assert.match(problemesVignette(lourd).join(), /150 Ko/);
 });
 
 for (const [id, chemin] of Object.entries(VIGNETTES)) {

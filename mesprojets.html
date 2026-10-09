@@ -11,11 +11,11 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
     <link rel="stylesheet" href="assets/css/base.css">
     <link rel="stylesheet" href="assets/css/projets.css">
-    <meta name="description" content="Les projets de Rayan Madi : un jeu de tir 3D en Three.js avec mode multijoueur, le site d'une ONG présente dans 13 pays, un jeu de cartes en ligne en Flask et MySQL.">
+    <meta name="description" content="Les projets de Rayan Madi : un jeu de tir 3D en Three.js avec mode multijoueur, un assistant vocal IA local, le site d'une ONG présente dans 13 pays, un jeu de cartes en ligne et une plateforme d'événements en temps réel.">
     <link rel="canonical" href="https://madirayanportfolio.netlify.app/mesprojets">
     <meta property="og:type" content="website">
-    <meta property="og:title" content="Projets — Rayan Madi">
-    <meta property="og:description" content="Jeu 3D Three.js, site d'ONG en production, jeu de cartes multijoueur.">
+    <meta property="og:title" content="Projets | Rayan Madi">
+    <meta property="og:description" content="Jeu 3D Three.js, assistant vocal IA local, site d'ONG en production, jeu de cartes multijoueur, plateforme d'événements.">
     <meta property="og:url" content="https://madirayanportfolio.netlify.app/mesprojets">
     <meta property="og:image" content="https://madirayanportfolio.netlify.app/assets/img/og-banner.png">
     <meta property="og:image:width" content="1200">
@@ -44,7 +44,8 @@
             <div class="wrap">
                 <div class="page-head-inner">
                     <h1>Projets</h1>
-                    <p class="count">4 PROJETS · 2 DÉMOS VIDÉO · 1 EN PRODUCTION</p>
+                    <p class="page-intro">Projets conçus et menés seul, avec un développement assisté par IA (Claude Code).</p>
+                    <p class="count">5 PROJETS · 2 DÉMOS VIDÉO · 1 EN PRODUCTION</p>
                 </div>
             </div>
         </div>
@@ -57,29 +58,59 @@
                     <button type="button" class="play-demo"
                             data-video="assets/video/sniper.mp4"
                             data-poster="assets/img/sniper-poster.webp"
-                            data-title="Sniper — gameplay"
+                            data-title="Sniper, gameplay"
                             aria-label="Voir la démo vidéo de Sniper">
                         <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-play"></use></svg>
                         DÉMO VIDÉO
                     </button>
-                    <img src="assets/img/sniper.jpg" alt="Sniper — jeu de tir 3D en Three.js" loading="lazy">
+                    <img src="assets/img/sniper.jpg" alt="Sniper, jeu de tir 3D en Three.js" loading="lazy">
                 </div>
                 <div class="project-body">
-                    <p class="project-kicker">JEU 3D · PROJET LE PLUS AMBITIEUX</p>
+                    <p class="project-kicker">JEU 3D · CAMPAGNE ET MULTIJOUEUR 1V1</p>
                     <h2>Sniper</h2>
-                    <p class="desc"><strong>Mon projet JavaScript le plus ambitieux</strong> : un jeu de tir 3D
-                        complet développé « from scratch » en Three.js / WebGL, sans aucun moteur de jeu. Tout est
-                        fait main — rendu, animations de squelette, IA des PNJ, audio synthétisé, physique de balle
-                        et cinématiques 3D. Il propose une campagne solo de 6 missions et surtout un
-                        <strong>mode multijoueur 1v1 en temps réel</strong> conçu de bout en bout
-                        (« Sniper vs Contre-tueur »), avec une foule synchronisée entre les deux joueurs par seed
-                        partagé et un <strong>relais WebSocket Node.js</strong> écrit maison.</p>
+                    <dl class="project-facts">
+                        <dt>Contexte</dt>
+                        <dd>Projet personnel : un jeu de tir 3D qui tourne dans le navigateur, écrit en Three.js sans moteur de jeu.</dd>
+                        <dt>Mon rôle</dt>
+                        <dd>Conception, histoire et code : rendu 3D, PNJ qui fuient, son synthétisé, briefings animés, mode 1v1 et relais WebSocket Node.js.</dd>
+                        <dt>Résultat</dt>
+                        <dd>Une campagne de 6 missions et un 1v1 en bêta : 54 invités placés à l'identique chez les deux joueurs grâce à une graine partagée.</dd>
+                    </dl>
                     <div class="pills">
                         <span>Three.js</span><span>WebGL</span><span>JavaScript</span>
-                        <span>Node.js</span><span>WebSocket</span><span>Vite</span>
+                        <span>Web Audio API</span><span>Node.js</span><span>WebSocket</span><span>Vite</span>
                     </div>
                     <div class="project-links">
                         <a href="https://github.com/Rayan-Madi/Sniper-Game" target="_blank" rel="noopener">
+                            <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-github"></use></svg>
+                            VOIR SUR GITHUB
+                        </a>
+                    </div>
+                </div>
+            </article>
+
+            <!-- ═══ AITHAN ════════════════════════════════ -->
+            <article class="project-section reveal" id="aithan">
+                <div class="project-media">
+                    <img src="assets/img/aithan.webp" alt="AITHAN, interface de l'assistant vocal" loading="lazy">
+                </div>
+                <div class="project-body">
+                    <p class="project-kicker">ASSISTANT VOCAL · FORK DE MARK-XLIX</p>
+                    <h2>AITHAN</h2>
+                    <dl class="project-facts">
+                        <dt>Contexte</dt>
+                        <dd>Fork de Mark-XLIX (FatihMakes, CC BY-NC 4.0), un assistant vocal qui pense via l'API Gemini Live. Je voulais le faire tourner en local.</dd>
+                        <dt>Mon rôle</dt>
+                        <dd>J'ai remplacé le cerveau cloud par une pile vocale locale (Ollama, Whisper), puis ajouté mémoire, RAG, interface Cosmos et 279 tests.</dd>
+                        <dt>Résultat</dt>
+                        <dd>Cerveau, transcription et mémoire tournent sur ma machine, sans quota. Au micro, il appelle ses outils et répond sur mes documents.</dd>
+                    </dl>
+                    <div class="pills">
+                        <span>Python</span><span>Ollama</span><span>faster-whisper</span>
+                        <span>PyQt6</span><span>RAG</span><span>pytest</span>
+                    </div>
+                    <div class="project-links">
+                        <a href="https://github.com/Rayan-Madi/AITHAN" target="_blank" rel="noopener">
                             <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-github"></use></svg>
                             VOIR SUR GITHUB
                         </a>
@@ -94,22 +125,22 @@
                         <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-live"></use></svg>
                         EN LIGNE
                     </span>
-                    <img src="assets/img/femed.webp" alt="FEMED — site d'une ONG internationale" loading="lazy">
+                    <img src="assets/img/femed.webp" alt="FEMED, carte des associations membres" loading="lazy">
                 </div>
                 <div class="project-body">
-                    <p class="project-kicker">ONG INTERNATIONALE · EN PRODUCTION</p>
+                    <p class="project-kicker">STAGE · ONG INTERNATIONALE · EN PRODUCTION</p>
                     <h2>FEMED</h2>
-                    <p class="desc">Développement et maintenance d'un thème WordPress entièrement personnalisé pour
-                        une ONG internationale présente dans 13 pays. Le site est multilingue (français, arabe,
-                        anglais) et couvre l'ensemble des activités de la fédération : publications, rapports,
-                        revues, carte interactive, actualités et dons. Travail réalisé directement dans les fichiers
-                        PHP du thème, <strong>sans page builder</strong>. Parmi les fonctionnalités développées :
-                        intégration de PDF.js pour la prévisualisation interactive de documents dans le navigateur,
-                        carousel hero animé, système de lightbox PDF, templates de pages dédiées, archive de
-                        publications entièrement cliquable, et corrections de bugs sur un site en production.</p>
+                    <dl class="project-facts">
+                        <dt>Contexte</dt>
+                        <dd>Stage de mars à mai 2026 à la FEMED, fédération de 29 associations dans 13 pays, dont le site reposait sur un page builder.</dd>
+                        <dt>Mon rôle</dt>
+                        <dd>Refonte complète : thème WordPress sur mesure écrit en PHP, sans page builder. Carte D3 des membres, aperçus PDF.js, anti-spam.</dd>
+                        <dt>Résultat</dt>
+                        <dd>Le thème est en ligne depuis le printemps 2026 et tourne toujours, après le passage de WordPress 6.9 à 7.1.</dd>
+                    </dl>
                     <div class="pills">
                         <span>PHP</span><span>WordPress</span><span>JavaScript</span>
-                        <span>PDF.js</span><span>Polylang</span><span>MySQL</span>
+                        <span>PDF.js</span><span>D3.js</span><span>GTranslate</span>
                     </div>
                     <div class="project-links">
                         <a href="https://disparitions-euromed.org/" target="_blank" rel="noopener">
@@ -126,26 +157,27 @@
                     <button type="button" class="play-demo"
                             data-video="assets/video/battle-of-roles.mp4"
                             data-poster="assets/img/battle-poster.webp"
-                            data-title="Battle of Roles — partie en ligne"
+                            data-title="Battle of Roles, partie en ligne"
                             aria-label="Voir la démo vidéo de Battle of Roles">
                         <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-play"></use></svg>
                         DÉMO VIDÉO
                     </button>
-                    <img src="assets/img/battle-of-roles.webp" alt="Battle of Roles — jeu de cartes multijoueur" loading="lazy">
+                    <img src="assets/img/battle-of-roles.webp" alt="Battle of Roles, jeu de cartes multijoueur" loading="lazy">
                 </div>
                 <div class="project-body">
                     <p class="project-kicker">JEU MULTIJOUEUR · BASE DE DONNÉES</p>
                     <h2>Battle of Roles</h2>
-                    <p class="desc">Jeu web multijoueur développé en Python avec Flask et une base MySQL. Deux
-                        joueurs s'affrontent en tour par tour en jouant des cartes représentant trois rôles — Mage,
-                        Chevalier et Loup — chacun battant un autre selon un cycle logique. Une carte spéciale, le
-                        <strong>Bouffon</strong>, peut être jouée une seule fois par partie pour inverser les règles.
-                        Le projet intègre un backend Flask (routes, logique du jeu, sessions, utilisateurs), une base
-                        MySQL (comptes, parties, scores) et un frontend animé. Les joueurs peuvent s'inscrire, se
-                        connecter ou jouer en invité, leurs scores étant enregistrés dans un leaderboard global.</p>
+                    <dl class="project-facts">
+                        <dt>Contexte</dt>
+                        <dd>Jeu de cartes à deux, façon pierre-feuille-ciseaux : Mage, Chevalier et Loup se battent en cycle, le Bouffon l'inverse pour une manche.</dd>
+                        <dt>Mon rôle</dt>
+                        <dd>Back-end Flask, base MySQL via SQLAlchemy (comptes, parties, manches), appariement automatique des joueurs et mode invité.</dd>
+                        <dt>Résultat</dt>
+                        <dd>Jouable en local dans deux navigateurs : premier à 3 manches gagnées, état relu toutes les 2 s, historique, classement et espace admin.</dd>
+                    </dl>
                     <div class="pills">
-                        <span>Python</span><span>Flask</span><span>MySQL</span>
-                        <span>HTML</span><span>CSS</span><span>JavaScript</span>
+                        <span>Python</span><span>Flask</span><span>SQLAlchemy</span>
+                        <span>MySQL</span><span>Flask-Login</span><span>JavaScript</span>
                     </div>
                     <div class="project-links">
                         <a href="https://github.com/Rayan-Madi/Battle-Of-Roles" target="_blank" rel="noopener">
@@ -156,25 +188,34 @@
                 </div>
             </article>
 
-            <!-- ═══ Site vitrine ══════════════════════════ -->
-            <article class="project-section reveal" id="vitrine">
+            <!-- ═══ Tout Night ════════════════════════════ -->
+            <article class="project-section reveal" id="toutnight">
                 <div class="project-media">
-                    <img src="assets/img/site-vitrine.webp" alt="Site vitrine" loading="lazy">
+                    <img src="assets/img/toutnight.webp" alt="Tout Night, liste des événements" loading="lazy">
                 </div>
                 <div class="project-body">
-                    <p class="project-kicker">EXERCICE · RESPONSIVE</p>
-                    <h2>Site vitrine</h2>
-                    <p class="desc">Site développé comme un exercice pour simuler la présence en ligne d'une
-                        entreprise. Il comprend plusieurs sections classiques (accueil, services, à propos, contact)
-                        et vise à montrer ma capacité à concevoir un site professionnel, bien organisé et responsive,
-                        sans dépendance externe.</p>
+                    <p class="project-kicker">PLATEFORME TEMPS RÉEL · PROJET SOLO</p>
+                    <h2>Tout Night</h2>
+                    <dl class="project-facts">
+                        <dt>Contexte</dt>
+                        <dd>Une plateforme d'événements : on cherche un concert ou une conférence, on réserve ses billets et on discute dans le chat de l'événement.</dd>
+                        <dt>Mon rôle</dt>
+                        <dd>API Django avec authentification JWT, serveur Node.js et Socket.IO pour le chat, front React, puis une version Docker.</dd>
+                        <dt>Résultat</dt>
+                        <dd>Le serveur Node.js vérifie le jeton JWT émis par Django. Une version Docker Compose réunit MySQL, Gunicorn, Node.js et Nginx.</dd>
+                    </dl>
                     <div class="pills">
-                        <span>HTML</span><span>CSS</span><span>JavaScript</span>
+                        <span>Django</span><span>React</span><span>Node.js</span><span>Socket.IO</span>
+                        <span>JWT</span><span>MySQL</span><span>Docker</span>
                     </div>
                     <div class="project-links">
-                        <a href="https://github.com/Rayan-Madi/Site-Vitrine-" target="_blank" rel="noopener">
+                        <a href="https://github.com/Rayan-Madi/Tout-Night-" target="_blank" rel="noopener">
                             <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-github"></use></svg>
                             VOIR SUR GITHUB
+                        </a>
+                        <a href="https://github.com/Rayan-Madi/Tout-Night-Version-Docker-" target="_blank" rel="noopener">
+                            <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-github"></use></svg>
+                            VERSION DOCKER
                         </a>
                     </div>
                 </div>
