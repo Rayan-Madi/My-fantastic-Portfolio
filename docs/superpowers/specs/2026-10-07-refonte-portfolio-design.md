@@ -687,8 +687,10 @@ Aucun lot n'est poussé sur `main` avant que Rayan ait vu son rendu réel :
   d'un seul tenant, rendue hors fenêtre, ne peint le fond fixe du site que
   sur le premier écran) ; 768 et 1024 px en plus quand la mise en page change
   à ces largeurs ;
-- en regard, les mêmes captures de l'état « avant » (site en ligne, prises
-  avant le début du lot 1) ;
+- en regard, les mêmes captures de l'état « avant » : le site en ligne,
+  c'est-à-dire `main` avant le lot, pris avec la même version de l'outil
+  (pour le lot 1 : `e3ffcd4` servi en local, captures refaites le 09/10 quand
+  l'outil est passé à l'écran par écran à toutes les largeurs) ;
 - les animations (Dédale, transitions) sont montrées en courtes séquences
   d'images, ou Rayan les essaie lui-même sur le serveur local ;
 - le push n'a lieu qu'après son accord explicite, lot par lot.
