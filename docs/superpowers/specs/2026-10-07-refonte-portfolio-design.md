@@ -165,13 +165,17 @@ vers `https://www.linkedin.com/in/rayan-madi-/`. Le texte devient
     max-height: none; margin: 0; padding: 22px; border: 0; background:
     transparent; color: inherit; overflow: hidden`.
     `.video-lightbox[open]` est en `display: flex` centré ;
-    `.video-lightbox::backdrop` est transparent.
+    `.video-lightbox::backdrop` est transparent. Pour les navigateurs sans
+    `<dialog>` (Safari avant 15.4, Firefox avant 98), qui le lisent comme un
+    élément inconnu que rien ne masque, `.video-lightbox:not([open])` est en
+    `display: none`.
   - **JS** : `showModal()` et `close()` remplacent la classe `.open`. Le
     nettoyage (pause, retrait du `src`, `load()`, rétablissement du défilement,
     retour du focus au déclencheur) se fait dans l'écouteur de l'événement
     `close`, qui se déclenche quelle que soit la cause de fermeture. L'écouteur
     `keydown` Échap actuel est supprimé ; aucun script n'appelle
-    `preventDefault()` sur Échap.
+    `preventDefault()` sur Échap. Sans `showModal()` (mêmes navigateurs),
+    le bouton ouvre la vidéo seule dans l'onglet et la page reste défilable.
 - **Acceptation** : au clavier, le focus entre dans la lightbox à l'ouverture
   et n'en sort pas avec Tab. Après Échap, × ou clic sur le fond, la vidéo est
   arrêtée, la page défile de nouveau et le focus revient au bouton déclencheur.

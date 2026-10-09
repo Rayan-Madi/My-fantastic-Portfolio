@@ -173,16 +173,18 @@ class FakeVideo extends FakeElement {
 }
 
 // `replace` substitue le texte de la page ou d'un script (témoins).
-async function makePage(replace = {}) {
+// dialogSupport: false imite Safari avant 15.4 et Firefox avant 98 : <dialog>
+// y est un élément inconnu, sans showModal() ni close().
+async function makePage(replace = {}, { dialogSupport = true } = {}) {
     const read = rel => replace[rel] ?? readText(rel);
     const doc = parseHTML(read(PAGE));
     const wraps = new Map(), tasks = [];
     const page = {
         scripts: byTag(doc, 'script').filter(s => s.attrs.src && s.attrs.type !== 'module').map(s => s.attrs.src),
-        registered: [], errors: [], modal: null, focused: null,
+        registered: [], errors: [], modal: null, focused: null, visited: [],
         wrap: node => {
             if (!wraps.has(node)) {
-                const Kind = { dialog: FakeDialog, video: FakeVideo }[node.tag] ?? FakeElement;
+                const Kind = { dialog: dialogSupport ? FakeDialog : FakeElement, video: FakeVideo }[node.tag] ?? FakeElement;
                 wraps.set(node, new Kind(page, node));
             }
             return wraps.get(node);
@@ -258,8 +260,15 @@ async function makePage(replace = {}) {
     // Une API sans doublure fait planter son script : une ligne nette dans
     // le test principal (« ui.js plante : X is not defined »), témoins intacts.
     const Observer = class { observe() {} unobserve() {} disconnect() {} };
+    // location : une navigation est notée, la page factice reste en place.
+    const location = {
+        get href() { return `http://127.0.0.1/${PAGE}`; },
+        set href(url) { page.visited.push(String(url)); },
+        assign: url => { page.visited.push(String(url)); },
+        replace: url => { page.visited.push(String(url)); }
+    };
     const sandbox = {
-        document, scrollY: 0,
+        document, location, scrollY: 0,
         addEventListener: (...args) => win.addEventListener(...args),
         removeEventListener: (...args) => win.removeEventListener(...args),
         close: () => {},   // window.close() sur une fenêtre ouverte par le visiteur : sans effet
@@ -323,6 +332,7 @@ async function lightboxProblems(replace = {}) {
                 check(title.textContent === btn.dataset.title, `titre = ${title.textContent}`);
                 check(!player.paused, 'lecture non lancée');
                 check(document.body.style.overflow === 'hidden', 'page défilable sous la lightbox');
+                check(!page.visited.length, `la page part vers ${page.visited.at(-1)} au lieu d'ouvrir la lightbox`);
                 for (const attr of ['role', 'aria-modal', 'aria-hidden']) check(!dialog.hasAttribute(attr), `${attr} posé sur le dialog`);
                 check(!dialog.classList.contains('open'), 'classe open : l\'état passe par l\'attribut open');
                 for (const inside of [dialog.querySelector('.video-lightbox-inner'), title, player]) {
@@ -449,6 +459,8 @@ const LIGHTBOX_WITNESSES = [
     ['ui.js plante au chargement : la lightbox reste jugée',
         () => ({ ...broken(UI_JS, beforeEnd('    sansDoublure();')), ...broken(LIGHTBOX_JS, 'if (lastTrigger) lastTrigger.focus();', '') }),
         [`${UI_JS} plante : sansDoublure is not defined`, 'focus pas rendu au bouton']],
+    ['repli sans <dialog> pris même quand showModal() existe',
+        () => broken(LIGHTBOX_JS, "typeof lightbox.showModal !== 'function'", 'true'), ['reste fermé après Entrée', 'la page part vers assets/video/']],
     ['script de la lightbox absent de la page',
         () => broken(PAGE, '<script src="assets/js/video-lightbox.js"></script>', ''), ['reste fermé après Entrée']]
 ];
@@ -502,6 +514,58 @@ test('contre-témoin lightbox : ui.js avec le bloc « Barre » de la tâche 10 l
     assert.doesNotThrow(() => new Script(ui), 'ui.js reste du JavaScript valide');
     assert.deepEqual(await lightboxProblems({ [UI_JS]: ui }), []);
 });
+
+/* ─── Navigateur sans <dialog> ─────────────────────────────
+   Safari avant 15.4 et Firefox avant 98 lisent <dialog> comme un élément
+   inconnu : ni showModal() ni close(). Avant correction, le clic sur
+   « DÉMO VIDÉO » bloquait le défilement (overflow: hidden) puis plantait
+   sur showModal() : la page ne défilait plus. Attendu : la page reste
+   défilable, aucun script ne plante, la vidéo s'ouvre quand même (dans
+   l'onglet, lecteur du navigateur). */
+async function noDialogProblems(replace = {}) {
+    const out = [];
+    try {
+        const page = await makePage(replace, { dialogSupport: false }), { document } = page;
+        for (const btn of document.querySelectorAll('.play-demo')) {
+            const check = (ok, msg) => { if (!ok) out.push(`${btn.dataset.title} : ${msg}`); };
+            const visited = page.visited.length;
+            btn.focus();
+            await page.press('Enter');
+            check(document.body.style.overflow !== 'hidden', 'défilement de la page bloqué');
+            check(page.visited.length > visited && page.visited.at(-1) === btn.dataset.video,
+                `vidéo inaccessible (navigation : ${page.visited.slice(visited).join(', ') || 'aucune'})`);
+            document.body.style.overflow = '';   // repartir d'une page défilable
+        }
+        out.push(...page.errors);
+    } catch (e) {
+        out.push(`plante : ${e.message}`);
+    }
+    return [...new Set(out)];
+}
+
+test('Projets, navigateur sans <dialog> : page défilable, aucun plantage, la vidéo s\'ouvre dans l\'onglet', async () => {
+    assert.deepEqual(await noDialogProblems(), []);
+});
+
+const NO_DIALOG_WITNESSES = [
+    ['test de showModal retiré',
+        () => broken(LIGHTBOX_JS, /\r?\n[^\n]*typeof lightbox\.showModal[^\n]*/, ''),
+        ['vidéo inaccessible', 'plante sur click : lightbox.showModal is not a function']],
+    ['état d\'avant : sans test, défilement bloqué avant showModal()',
+        () => broken(LIGHTBOX_JS, src => src.replace(/\r?\n[^\n]*typeof lightbox\.showModal[^\n]*/, '')
+            .replace(/(lightbox\.showModal\(\);)(\r?\n\s*)(document\.body\.style\.overflow = 'hidden';)/, '$3$2$1')),
+        ['défilement de la page bloqué', 'vidéo inaccessible', 'plante sur click : lightbox.showModal is not a function']],
+    ['sortie sans ouvrir la vidéo',
+        () => broken(LIGHTBOX_JS, 'location.assign(src);', ''), ['vidéo inaccessible (navigation : aucune)']]
+];
+for (const [name, defect, expected] of NO_DIALOG_WITNESSES) {
+    test(`témoin sans <dialog> : ${name}`, async () => {
+        const problems = await noDialogProblems(defect());
+        for (const fragment of expected) {
+            assert.ok(problems.some(p => p.includes(fragment)), `attendu « ${fragment} », obtenu ${JSON.stringify(problems)}`);
+        }
+    });
+}
 
 test('projets.css : dialog neutralisé, ouvert en flex, fond du top layer transparent', () => {
     const rules = loadCSS('assets/css/projets.css');
@@ -606,6 +670,10 @@ function boxProblems(replace = {}) {
         delete dialog.attrs.open;
         const closed = getter(dialog)('display');
         if (closed !== 'none') out.push(`${at}, fermé : display ${closed}, le dialog couvre la page`);
+        // Sans <dialog> (Safari avant 15.4, Firefox avant 98) : élément inconnu,
+        // en ligne par défaut, sans la feuille du navigateur ci-dessus.
+        const unknown = cascaded(rules, dialog, 'display', { width: view.W }) ?? 'inline';
+        if (unknown !== 'none') out.push(`${at}, fermé, navigateur sans <dialog> : display ${unknown}, le voile couvre la page`);
 
         dialog.attrs.open = '';
         const get = getter(dialog), getB = getter(backdrop), getI = getter(inner);
@@ -659,7 +727,9 @@ const BOX_WITNESSES = [
     ['max-height retiré', '.video-lightbox', drop('max-height: none'), ['dialog en hauteur']],
     ['border retiré', '.video-lightbox', drop('border: 0'), ['bordure solid']],
     ['background retiré', '.video-lightbox', drop('background: transparent'), ['fond Canvas']],
-    ['display: flex sur la règle de base', '.video-lightbox', add('display: flex'), ['fermé : display flex']],
+    ['règle :not([open]) vidée', '.video-lightbox:not([open])', swap('display: none;', ''), ['fermé, navigateur sans <dialog> : display inline']],
+    ['display: flex dans la règle :not([open])', '.video-lightbox:not([open])', swap('display: none', 'display: flex'),
+        ['fermé : display flex', 'fermé, navigateur sans <dialog> : display flex']],
     ['[open] sans display: flex', '.video-lightbox[open]', drop('display: flex'), ['boîte pas centrée']],
     ['[open] sans centrage', '.video-lightbox[open]', drop('align-items: center', 'justify-content: center'), ['boîte pas centrée']],
     ['voile sans inset', '.video-lightbox-backdrop', drop('inset: 0'), ['voile en largeur', 'voile en hauteur']],
@@ -675,7 +745,11 @@ for (const [name, selector, edit, expected] of BOX_WITNESSES) {
     });
 }
 
-// Contre-témoin : des écritures équivalentes passent, le test lit l'effet, pas le texte.
+// Contre-témoins : des écritures équivalentes passent, le test lit l'effet, pas le texte.
+test('boîte du dialog : display: flex sur la règle de base, masqué fermé par :not([open]), passe', () => {
+    assert.deepEqual(boxProblems(brokenRule('.video-lightbox', add('display: flex'))), []);
+});
+
 test('boîte du dialog : 100vw, hauteur auto entre inset 0, marges auto et position retirée (fixe par le navigateur) passent', () => {
     const variant = brokenRule('.video-lightbox', rule => [
         swap('width: 100%;', 'width: 100vw;'), swap('height: 100%;', 'height: auto;'),

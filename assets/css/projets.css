@@ -175,6 +175,9 @@
     color: inherit;
     overflow: hidden;
 }
+/* Navigateur sans <dialog> (Safari avant 15.4, Firefox avant 98) : élément
+   inconnu, que la feuille du navigateur ne masque pas une fois fermé. */
+.video-lightbox:not([open]) { display: none; }
 .video-lightbox[open] {
     display: flex;
     align-items: center;

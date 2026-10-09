@@ -10,12 +10,15 @@
     let lastTrigger = null;
 
     function open(src, title, trigger, poster) {
+        // Navigateur sans <dialog> (Safari avant 15.4, Firefox avant 98) :
+        // la vidéo s'ouvre seule dans l'onglet, la page n'est jamais bloquée.
+        if (typeof lightbox.showModal !== 'function') { location.assign(src); return; }
         lastTrigger = trigger || null;
         titleEl.textContent = title || '';
         if (poster) { player.poster = poster; } else { player.removeAttribute('poster'); }
         player.src = src;
-        document.body.style.overflow = 'hidden';
         lightbox.showModal();
+        document.body.style.overflow = 'hidden';
         player.play().catch(function () { /* lecture bloquée : le visiteur cliquera play */ });
     }
 
