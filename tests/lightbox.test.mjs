@@ -819,7 +819,7 @@ function fitProblems(replace = {}) {
     const [close] = byClass(dialog, 'video-lightbox-close'), video = byId(dialog, 'video-lightbox-player');
     if (!inner || !title || !close || !video) return ['boîte, titre, × ou lecteur introuvable'];
     const clips = byClass(doc, 'play-demo').map(b => ({
-        name: b.attrs['data-title'], ...mp4Size(readFileSync(new URL(b.attrs['data-video'], ROOT)))
+        name: b.attrs['data-video'].split('/').pop(), ...mp4Size(readFileSync(new URL(b.attrs['data-video'], ROOT)))
     }));
     if (!clips.length) return ['aucune vidéo'];
     dialog.attrs.open = '';
@@ -893,7 +893,7 @@ test('projets.css (mise en page) : ×, titre et vidéo avec ses commandes tienne
 });
 
 // Témoins : chaque défaut, appliqué à projets.css, doit être signalé.
-const BATTLE_1366 = '1366×768, Battle of Roles — partie en ligne (999×890)';
+const BATTLE_1366 = '1366×768, battle-of-roles.mp4 (999×890)';
 const FIT_WITNESSES = [
     ['boîte sans max-height', () => brokenRule('.video-lightbox-inner', drop('max-height: 100%')),
         [`${BATTLE_1366} : × en y -44 à -12, hors de la fenêtre`, 'commandes sous la fenêtre']],
