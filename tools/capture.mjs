@@ -90,14 +90,15 @@ function connect(wsUrl) {
     };
 }
 
-async function launch() {
+export async function launch() {
     const port = 9300 + Math.floor(Math.random() * 600);
     const profile = mkdtempSync(join(tmpdir(), 'capture-'));
-    spawn(EDGE, [
+    const proc = spawn(EDGE, [
         '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
         '--no-first-run', '--hide-scrollbars', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
         'about:blank'
     ], { stdio: 'ignore' });
+    const exited = new Promise(res => proc.once('exit', res));
     const json = async path => {
         for (let i = 0; i < 100; i++) {
             try {
@@ -116,7 +117,12 @@ async function launch() {
         page,
         async close() {
             await browser.send('Browser.close').catch(() => {});
-            await sleep(500);
+            // Browser.close répond tout de suite, mais Edge écrit encore dans
+            // son profil jusqu'à sa sortie, 600 à 700 ms plus tard (mesuré le
+            // 09/10) : la suppression attend cette sortie. Tué s'il traîne.
+            const timer = setTimeout(() => proc.kill(), 10000);
+            await exited;
+            clearTimeout(timer);
             rmSync(profile, { recursive: true, force: true });
         }
     };
