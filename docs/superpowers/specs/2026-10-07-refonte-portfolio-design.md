@@ -49,10 +49,11 @@ Dans toute la spec, le **premier écran** désigne ces conteneurs : `.hero`
 | 07/10 | Textes du parcours et des questions validés (section 6.7). « Disponible immédiatement » confirmé. |
 | 07/10 | FEMED : « refonte complète » partout, pastille GTranslate (Polylang retiré). |
 | 07/10 | Tout Night est un projet solo : pastilles Django et Docker validées, textes de l'étape 6 et de la question 3 confirmés. |
-| 07/10 | Battle of Roles quitte l'accueil et garde sa fiche sur la page Projets (confirmé). |
+| 07/10 | Battle of Roles quitte l'accueil et garde sa fiche sur la page Projets (confirmé). Remplacé le 09/10, voir plus bas. |
 | 07/10 | Accroche du héros : version qui cite les quatre projets de l'accueil (5.1). |
 | 07/10 | Démo d'AITHAN réenregistrée en clip court, avec le son (exception à la règle « sans son », 4.4). |
 | 07/10 | Nom du guide : **Dédale** (« Pix » était provisoire ; « Talos » écarté, trop proche de Thales à l'oral). Corps aux couleurs du site, pas de variante bronze. |
+| 09/10 | Tout Night n'entre pas à l'accueil : il a seulement sa fiche sur la page Projets (5ᵉ). Battle of Roles reste à l'accueil. L'accroche cite donc le jeu de cartes au lieu de l'application temps réel (5.1). Les pastilles Django et Docker restent prévues (la fiche Tout Night les prouve), l'étape 6 de Dédale aussi. |
 
 Ordre de livraison : **lot 1** (bugs et hygiène) → **lot 2** (projets) →
 **lot 3** (premier écran et lisibilité) → **lot 4** (Dédale et motion design).
@@ -254,8 +255,8 @@ vers `https://www.linkedin.com/in/rayan-madi-/`. Le texte devient
 
 | Page | Projets |
 |---|---|
-| Accueil (4 vignettes et 4 nœuds de galaxie) | Sniper, AITHAN, FEMED, Tout Night |
-| Projets (5 fiches) | Sniper, AITHAN, FEMED, Tout Night, Battle of Roles |
+| Accueil (4 vignettes et 4 nœuds de galaxie) | Sniper, AITHAN, FEMED, Battle of Roles |
+| Projets (5 fiches) | Sniper, AITHAN, FEMED, Battle of Roles, Tout Night |
 
 Le site vitrine disparaît (fiche, vignette, nœud, image `site-vitrine.webp`).
 La ligne de comptage de la page Projets et les meta descriptions sont mises à
@@ -270,9 +271,9 @@ par identifiant. Identifiants : `sniper`, `aithan`, `femed`, `toutnight`,
 `battle`. Ce sont aussi les `id` des fiches de la page Projets (`#aithan` et
 `#toutnight` sont créés ici).
 
-Couleurs des nœuds, par catégorie : jeux en cyan (`#35d6e8`), web en accent
-(`#f5436f`, voir 5.4), IA en violet (`#9a58eb`, déjà présent dans les halos du
-fond).
+Couleurs des nœuds, par catégorie : jeux en cyan (`#35d6e8` : Sniper, Battle
+of Roles), web en accent (`#f5436f`, voir 5.4 : FEMED), IA en violet
+(`#9a58eb`, déjà présent dans les halos du fond : AITHAN).
 
 ### 4.3 Format des fiches
 
@@ -336,12 +337,13 @@ par Rayan avant publication.
 - Sur-titre au-dessus du `h1`, lisible (13 px au moins) :
   « Rayan Madi · Développeur full-stack ».
 - Le paragraphe d'accroche (`.lead`) est réécrit pour citer les quatre projets
-  de l'accueil (il cite aujourd'hui le jeu de cartes, qui quitte l'accueil) et
-  perd son tiret cadratin. Texte validé : « Je développe des applications web
-  complètes, du front au back : interfaces, API, bases de données, mise en
-  production. Parmi mes derniers projets : un jeu 3D multijoueur écrit sans
-  moteur, le site d'une ONG présente dans 13 pays, un assistant vocal IA 100 %
-  local et une application temps réel en Django et React. »
+  de l'accueil et perd son tiret cadratin. Texte (validé le 07/10, fin ajustée
+  le 09/10 quand Tout Night a quitté l'accueil, à revalider par Rayan) :
+  « Je développe des applications web complètes, du front au back : interfaces,
+  API, bases de données, mise en production. Parmi mes derniers projets : un
+  jeu 3D multijoueur écrit sans moteur, le site d'une ONG présente dans 13
+  pays, un assistant vocal IA 100 % local et un jeu de cartes en ligne avec sa
+  base de données. »
 - Sous le paragraphe, une ligne de disponibilité visible à toutes les largeurs,
   qui mène à la page Contact : « Alternance 2026-2027 · 3 semaines entreprise /
   1 semaine école · Paris et Île-de-France · disponible immédiatement ».
