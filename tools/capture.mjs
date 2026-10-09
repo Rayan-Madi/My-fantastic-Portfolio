@@ -22,16 +22,18 @@
 //
 //   node tools/capture.mjs <url> <fichier.png> <largeur>
 //   node tools/capture.mjs --serie <url-de-base> <dossier>
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 
 const EDGE = process.env.EDGE ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const PAGES = [['accueil', ''], ['projets', 'mesprojets'], ['contact', 'contact']];
 const WIDTHS = [375, 768, 1024, 1440];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const run = promisify(execFile);
 // Recouvrement entre deux écrans, en px CSS, en plus de la bande
 // cachée par la barre : deux lignes de texte courant.
 const OVERLAP = 48;
@@ -90,6 +92,44 @@ function connect(wsUrl) {
     };
 }
 
+/** Pid des processus dont la ligne de commande contient `chemin`. */
+export async function processusDe(chemin) {
+    // Un chemin vide est dans toutes les lignes : close() attendrait puis
+    // arrêterait tous les processus du poste.
+    if (!chemin) throw new Error('processusDe : chemin vide');
+    if (process.platform !== 'win32') {
+        const { stdout } = await run('ps', ['-A', '-o', 'pid=', '-o', 'args=']);
+        return stdout.split('\n').filter(l => l.includes(chemin)).map(l => Number(l.trim().split(/\s+/)[0]));
+    }
+    // Le chemin passe par l'environnement : écrit sur la ligne de commande de
+    // PowerShell, il le ferait se trouver lui-même, et la console abîmerait
+    // un chemin accentué.
+    const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+        'Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:CAPTURE_CHEMIN) } | ForEach-Object { $_.ProcessId }'],
+        { env: { ...process.env, CAPTURE_CHEMIN: chemin }, windowsHide: true });
+    return stdout.split(/\s+/).filter(Boolean).map(Number);
+}
+
+// En vie ? process.kill(pid, 0) n'envoie rien : ESRCH si le processus est sorti.
+const vivant = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
+/* Attend la sortie de tous les processus qui nomment `chemin` sur leur ligne
+   de commande, en relisant la liste tant qu'elle n'est pas vide (un enfant a
+   pu naître entre-temps) ; arrête ceux qui vivent encore au bout d'`attente`. */
+async function attendreSortie(chemin, attente) {
+    const limite = Date.now() + attente;
+    for (let pids = await processusDe(chemin); pids.length; pids = await processusDe(chemin)) {
+        while (pids.some(vivant) && Date.now() < limite) await sleep(50);
+        if (Date.now() < limite) continue;
+        for (const pid of pids.filter(vivant)) {
+            try { process.kill(pid); } catch { /* sorti entre-temps */ }
+        }
+        const fin = Date.now() + 5000;
+        while (pids.some(vivant) && Date.now() < fin) await sleep(50);
+        return;
+    }
+}
+
 export async function launch() {
     const port = 9300 + Math.floor(Math.random() * 600);
     const profile = mkdtempSync(join(tmpdir(), 'capture-'));
@@ -115,14 +155,20 @@ export async function launch() {
     await page.send('Page.enable');
     return {
         page,
-        async close() {
+        // `attente` : ce qu'Edge a pour sortir avant d'être arrêté (tests).
+        async close({ attente = 10000 } = {}) {
             await browser.send('Browser.close').catch(() => {});
             // Browser.close répond tout de suite, mais Edge écrit encore dans
             // son profil jusqu'à sa sortie, 600 à 700 ms plus tard (mesuré le
             // 09/10) : la suppression attend cette sortie. Tué s'il traîne.
-            const timer = setTimeout(() => proc.kill(), 10000);
+            const timer = setTimeout(() => proc.kill(), attente);
             await exited;
             clearTimeout(timer);
+            // Ses enfants peuvent lui survivre : sous charge, le
+            // crashpad-handler, dont la base est dans le profil, vivait encore
+            // après la sortie de l'outil (revue de la tâche 2, lot 2). Tous
+            // nomment le profil sur leur ligne de commande : ils sont attendus.
+            await attendreSortie(profile, attente);
             rmSync(profile, { recursive: true, force: true });
         }
     };

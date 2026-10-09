@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
 import { rect16x10, tailleSortie, parseRect } from '../tools/vignette.mjs';
-import { launch } from '../tools/capture.mjs';
+import { launch, processusDe } from '../tools/capture.mjs';
 import { webpSize } from './helpers/webp.mjs';
 
 const EDGE = process.env.EDGE ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
@@ -31,12 +31,12 @@ async function dansUnDossier(fn) {
 
 /* L'outil lancé en ligne de commande, avec un dossier temporaire à lui
    (TEMP, TMP, TMPDIR) : le profil d'Edge qu'il y crée doit en être parti
-   quand il sort. `profils` liste ceux qui restent. */
+   quand il sort. `profils` liste ceux qui restent, `tmp` est ce dossier. */
 function vignette(dir, ...args) {
     const tmp = mkdtempSync(join(dir, 'tmp-'));
     const r = spawnSync(process.execPath, ['tools/vignette.mjs', ...args],
         { cwd: ROOT, encoding: 'utf8', timeout: 60000, env: { ...process.env, TEMP: tmp, TMP: tmp, TMPDIR: tmp } });
-    return { ...r, profils: readdirSync(tmp).filter(n => n.startsWith('capture-')) };
+    return { ...r, tmp, profils: readdirSync(tmp).filter(n => n.startsWith('capture-')) };
 }
 
 /* PNG RVB 8 bits écrit ici (zlib suffit), pour des sources dont on connaît
@@ -213,12 +213,101 @@ test('--rect et --largeur : la zone choisie, réduite à la largeur demandée', 
    suppression remplaçait l'erreur de l'outil (4 lancements sur 6, mesuré).
    Trois lancements à la suite : la course ne se perd pas à tous les coups.
    Le profil est cherché dans le dossier temporaire de chaque lancement : une
-   correction qui avalerait l'erreur de suppression le laisserait là. */
-test('rectangle refusé : l\'erreur de l\'outil arrive telle quelle, profil d\'Edge supprimé', { skip: SANS_EDGE }, () => dansUnDossier(dir => {
+   correction qui avalerait l'erreur de suppression le laisserait là.
+   Relevé ensuite (revue de la tâche 2) : un enfant d'Edge peut survivre au
+   processus principal et tenir le profil (voir plus bas). Aucun processus
+   dont la ligne de commande nomme ce dossier ne doit survivre à l'outil. */
+test('rectangle refusé : l\'erreur de l\'outil arrive telle quelle, profil d\'Edge supprimé', { skip: SANS_EDGE }, () => dansUnDossier(async dir => {
     for (let k = 1; k <= 3; k++) {
         const r = vignette(dir, 'assets/img/og-banner.png', join(dir, 'x.webp'), '--rect', '0,0,1200,630');
         assert.equal(r.status, 1, `lancement ${k} : ${r.stderr}`);
         assert.match(r.stderr, /rectangle 1200x630 pas en 16:10/, `lancement ${k}`);
         assert.deepEqual(r.profils, [], `lancement ${k} : profil d'Edge resté`);
+        assert.deepEqual(await processusDe(r.tmp), [], `lancement ${k} : processus d'Edge encore en vie après l'outil`);
+    }
+}));
+
+/* ─── close() et les processus d'Edge qui survivent au principal ───
+   Relevé le 09/10 (revue de la tâche 2) : close() n'attendait que la sortie
+   du processus principal d'Edge, puis supprimait le profil. Ses enfants
+   peuvent lui survivre : sous charge, le crashpad-handler du profil était
+   encore en vie après la sortie de l'outil (sonde : 1 lancement sur 16), et
+   sa base est dans le profil (--database=<profil>\Crashpad). La suppression
+   échouait alors en EBUSY (qui remplaçait l'erreur de l'outil) ou laissait
+   le profil. Ici le survivant est joué par un PowerShell dont la ligne de
+   commande nomme le profil, comme celle du crashpad-handler, et qui tient
+   un fichier du profil sans partage : le défaut se montre à chaque fois. */
+const SANS_WINDOWS = process.platform !== 'win32' && 'survivant joué par PowerShell : Windows seulement';
+
+/* launch() crée le profil dans le dossier temporaire du moment (os.tmpdir()
+   relit TEMP à chaque appel) : ici, `dir`. Rend Edge et le chemin du profil. */
+async function lancerDans(dir) {
+    const avant = { TEMP: process.env.TEMP, TMP: process.env.TMP, TMPDIR: process.env.TMPDIR };
+    Object.assign(process.env, { TEMP: dir, TMP: dir, TMPDIR: dir });
+    try {
+        const edge = await launch();
+        return { edge, profil: join(dir, readdirSync(dir).find(n => n.startsWith('capture-'))) };
+    } finally {
+        for (const [k, v] of Object.entries(avant)) {
+            if (v === undefined) delete process.env[k]; else process.env[k] = v;
+        }
+    }
+}
+
+/* Un survivant : PowerShell ouvre `fichier` sans partage et le garde `ms`
+   millisecondes. Rendu quand le fichier est ouvert. */
+function survivant(fichier, ms) {
+    const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+        `$f = [IO.File]::Open('${fichier.replaceAll("'", "''")}', 'OpenOrCreate', 'ReadWrite', 'None'); 'ouvert'; Start-Sleep -Milliseconds ${ms}; $f.Close()`],
+        { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let err = '';
+    p.stderr.on('data', d => { err += d; });
+    return new Promise((res, rej) => {
+        p.stdout.once('data', () => res(p));
+        p.once('error', rej);
+        p.once('exit', code => rej(new Error(`survivant sorti (${code}) avant d'ouvrir ${fichier} : ${err}`)));
+    });
+}
+
+// En vie ? process.kill(pid, 0) n'envoie rien : ESRCH si le processus est sorti.
+const vivant = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
+test('close() : un processus du profil qui survit à Edge est attendu, puis le profil supprimé', { skip: SANS_EDGE || SANS_WINDOWS }, () => dansUnDossier(async dir => {
+    const { edge, profil } = await lancerDans(dir);
+    const p = await survivant(join(profil, 'tenu.lock'), 3000);
+    try {
+        await edge.close();
+        assert.ok(!vivant(p.pid), 'close() a rendu la main, le survivant tourne encore');
+        assert.ok(!existsSync(profil), 'profil resté');
+    } finally {
+        p.kill();
+    }
+}));
+
+test('close() : un survivant qui ne sort pas est arrêté au bout de l\'attente', { skip: SANS_EDGE || SANS_WINDOWS, timeout: 30000 }, () => dansUnDossier(async dir => {
+    const { edge, profil } = await lancerDans(dir);
+    const p = await survivant(join(profil, 'tenu.lock'), 120000);
+    try {
+        const t = Date.now();
+        await edge.close({ attente: 1000 });
+        assert.ok(Date.now() - t < 20000, `close() a mis ${Date.now() - t} ms`);
+        assert.ok(!vivant(p.pid), 'survivant pas arrêté');
+        assert.ok(!existsSync(profil), 'profil resté');
+    } finally {
+        p.kill();
+    }
+}));
+
+test('processusDe : les processus dont la ligne de commande contient le chemin, pas un de plus', { skip: SANS_WINDOWS }, () => dansUnDossier(async dir => {
+    const fichier = join(dir, 'tenu.lock');
+    const p = await survivant(fichier, 60000);
+    try {
+        assert.deepEqual(await processusDe(fichier), [p.pid]);
+        assert.deepEqual(await processusDe(join(dir, 'personne')), []);
+        // Un chemin vide est contenu dans toutes les lignes de commande :
+        // close() attendrait puis arrêterait tous les processus du poste.
+        await assert.rejects(processusDe(''), /chemin vide/);
+    } finally {
+        p.kill();
     }
 }));
