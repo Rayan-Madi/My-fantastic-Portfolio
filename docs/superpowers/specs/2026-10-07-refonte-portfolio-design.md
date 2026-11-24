@@ -56,7 +56,8 @@ Dans toute la spec, le **premier écran** désigne ces conteneurs : `.hero`
 | 09/10 | Tout Night n'entre pas à l'accueil : il a seulement sa fiche sur la page Projets (5ᵉ). Battle of Roles reste à l'accueil. L'accroche cite donc le jeu de cartes au lieu de l'application temps réel (5.1). Les pastilles Django et Docker restent prévues (la fiche Tout Night les prouve), l'étape 6 de Dédale aussi. |
 | 09/10 | Page Projets : sous le titre, « Projets conçus et menés seul, avec un développement assisté par IA (Claude Code). » Les fiches ne disent plus « écrit à la main » ni « seul sur le code ». |
 | 09/10 | Textes des cinq fiches validés (4.3, repris mot pour mot dans le plan du lot 2). FEMED : la carte D3 des membres est de Rayan (pastille D3.js), et c'est elle qui sert de vignette (aucun visage). AITHAN : « 279 tests » confirmé par Rayan. Sniper : plus de « projet le plus ambitieux ». |
-| 09/10 | Médias : Rayan fait lui-même la capture en jeu de Sniper (1920×1080) ; AITHAN prend en attendant son clip la vignette de repli sur la sphère, sans aucun texte (enregistrement du 07/10 à 1:07) ; Tout Night est capturé dans sa version publiée (dernier commit), pas dans la refonte locale non commitée. |
+| 09/10 | Médias : Rayan fait lui-même la capture en jeu de Sniper (1920×1080) ; AITHAN prend en attendant son clip la vignette de repli sur la sphère, sans aucun texte (enregistrement du 07/10 à 1:07) ; Tout Night est capturé dans sa version publiée (dernier commit), pas dans la refonte locale non commitée. Remplacé le 24/11, voir plus bas. |
+| 24/11 | Médias : la démo AITHAN est montée à partir de l'enregistrement du 27/08 fourni par Rayan (4.4) ; Sniper prend ses images (boucle muette et vignette) dans le tournage de la bande-annonce (session Motion-Design), au lieu d'une capture de Rayan. La fiche Sniper est confirmée exacte par la session du jeu (24/11). Les sur-titres trop petits et trop pâles des fiches seront corrigés au lot 3, avec tous les autres textes (5.4), plutôt que deux fois. |
 
 Ordre de livraison : **lot 1** (bugs et hygiène) → **lot 2** (projets) →
 **lot 3** (premier écran et lisibilité) → **lot 4** (Dédale et motion design).
@@ -315,23 +316,32 @@ par Rayan avant publication.
   « Voir la démo » de Dédale et de la ligne de comptage. Ajouter une vidéo plus tard
   revient à ajouter ce bouton et ses fichiers, puis à mettre à jour la ligne de
   comptage.
-- **AITHAN** : l'enregistrement du 07/10 (4 min, plein écran) n'est pas
-  publiable : le panneau du presse-papiers, le chemin local du CV, la webcam et
-  la barre des tâches sont visibles, et sans le son la démo ne montre rien.
-  Rayan réenregistre un clip de 30 à 40 s : fenêtre AITHAN seule en 1280×720
-  (capture de fenêtre), sans webcam, presse-papiers neutre, document éventuel
-  rangé dans un dossier neutre, une question et une réponse qui utilise un
-  outil. La capture de la vignette est tirée de ce clip et recadrée en 16:10.
+- **AITHAN** (décision du 24/11) : la démo est montée à partir de
+  l'enregistrement OBS du 27/08 fourni par Rayan. Fenêtre seule, recadrée en
+  1280×720 sans webcam, panneaux, journal ni barre des tâches ; deux échanges
+  (le plat préféré par l'outil `recall_memory`, la description du CV par
+  `read_document`) ; les commentaires que Rayan faisait par-dessus sont coupés,
+  la réflexion est accélérée ×2 et le dit à l'écran, des sous-titres propres
+  remplacent ceux de l'application. 27 s, son gardé, 1,9 Mo. La vignette et
+  l'affiche sont tirées du même enregistrement (outil `recall_memory` visible,
+  aucun curseur, aucun texte privé).
+- **Sniper** (décision du 24/11) : la démo est une boucle muette de 21,8 s
+  montée à partir des plans bruts filmés dans le moteur par la session
+  Motion-Design pour la bande-annonce (main 6caa4c8 du jeu) : quatre missions,
+  l'enquête, puis le tir, sans texte ni son. Titre de la lightbox : « plans
+  filmés dans le moteur du jeu » (caméra de bande-annonce, interface cachée).
+  La vignette est une image propre du même tournage (mission 4, de jour),
+  1280×800. Règles de Rayan respectées : aucun corps de la femme ni de la fille,
+  pas de calque « CIBLE NEUTRALISÉE ».
 - **Tout Night** : pas de vidéo. La capture est faite localement : le dépôt est
   sur le poste (`C:\Users\shark\Tout-Night-`), avec ses dépendances installées
   (environnement Python, `node_modules`) et une base SQLite remplie par
   `populate_data.py`, donc sans téléchargement (à confirmer au lancement).
-- **À fournir par Rayan** : le clip d'AITHAN, et plus tard la vidéo de Sniper
-  refaite. Le lot sort sans attendre les vidéos : Sniper garde sa vidéo
-  actuelle, AITHAN n'a pas de démo jusqu'à l'arrivée de son clip. La vignette
-  d'AITHAN, elle, dépend du clip : s'il tarde, elle est tirée de
-  l'enregistrement du 07/10, recadrée sur la sphère (ni panneau, ni journal,
-  ni webcam).
+- **Médias reçus le 24/11** : il n'y a plus rien à attendre pour le lot 2.
+  Trois fiches ont une démo (Sniper, AITHAN, Battle of Roles) ; la vignette
+  d'AITHAN sur l'accueil porte donc le badge « Démo ». La boucle Sniper sera
+  refaite quand le jeu aura ses nouvelles cinématiques (la session
+  Motion-Design préviendra).
 
 ## 5. Lot 3 — Premier écran et lisibilité
 

@@ -1056,18 +1056,148 @@ git commit -m "Tests : badge Démo et ligne de comptage tirés des fiches, vidé
 
 ---
 
-### Task 6 : vignette Sniper (capture de Rayan)
+### Task 6 : médias reçus le 24/11, démos AITHAN et Sniper, vignettes Sniper et AITHAN
 
-Attend le fichier de Rayan : une capture en jeu en 1920×1080. Si elle n'est pas là quand les tâches 1 à 5 sont finies, demander son chemin (une seule question) et continuer la tâche 7 en attendant.
+Contexte (spec 4.4, décisions du 24/11 en section 2) : les médias sont déjà montés et vérifiés par le contrôleur, dans `.superpowers/sdd/lot2/medias/` (dossier ignoré par git). Cette tâche les met en place, les branche dans les pages et ajoute les tests. Ne refaire aucun montage.
+
+| Fichier préparé | Ce que c'est |
+|---|---|
+| `aithan-demo.mp4` | Démo AITHAN, 27,0 s, 1280×720, H.264 + AAC mono (son gardé), 1 910 118 octets |
+| `aithan-poster.webp` | Affiche de la démo AITHAN, 1280×720 |
+| `aithan.webp` | Nouvelle vignette AITHAN, 1152×720 (16:10), tirée du même enregistrement |
+| `sniper-demo.mp4` | Démo Sniper muette, 21,8 s, 1280×720, H.264 sans piste audio, 1 613 538 octets |
+| `sniper-poster.webp` | Affiche de la démo Sniper, 1280×720 |
+| `sniper.webp` | Vignette Sniper, 1280×800 (16:10) |
+| `aithan-demo.sh`, `sniper-demo.sh` | Scripts de montage (provenance, NE PAS committer : chemins locaux) |
 
 **Files :**
-- Create : `assets/img/sniper.webp`
-- Modify : `index.html` et `mesprojets.html` (`sniper.jpg` → `sniper.webp`), `proto/accueil.html` (même remplacement), `tests/projects-media.test.mjs`
+- Create : `assets/video/aithan.mp4`, `assets/img/aithan-poster.webp`, `assets/img/sniper.webp`, `tests/projects-videos.test.mjs`
+- Modify (fichiers remplacés) : `assets/video/sniper.mp4`, `assets/img/sniper-poster.webp`, `assets/img/aithan.webp`
+- Modify : `tests/helpers/mp4.mjs` (deux exports), `index.html` (vignette Sniper, badge DÉMO sur AITHAN), `mesprojets.html` (image et titre de la démo Sniper, bouton de démo AITHAN, ligne de comptage), `proto/accueil.html` (`sniper.jpg` → `sniper.webp`), `tests/projects-media.test.mjs` (Sniper dans `VIGNETTES`), `tests/projects-page.test.mjs` (`COMPTAGE`, et tout ce qui fige l'ancienne image ou l'absence de démo AITHAN)
 - Delete : `assets/img/sniper.jpg`
 
-- [ ] **Step 1 : test**
+- [ ] **Step 1 : helpers MP4, test d'abord**
 
-Dans `tests/projects-media.test.mjs`, ajouter `sniper: 'assets/img/sniper.webp',` en tête de `VIGNETTES` et ce test :
+Ajouter à `tests/helpers/mp4.mjs` (même style, mêmes `boxes()` et `CONTAINERS` ; `mdia` doit rejoindre `CONTAINERS` pour descendre jusqu'à `hdlr`, ce qui ne change rien pour `mp4Size`, qui ne lit que `tkhd`) :
+
+```js
+// Types de pistes (« vide », « soun »…), lus dans la boîte hdlr de chaque piste.
+export function mp4Pistes(buf) {
+    const types = [];
+    const walk = (start, end) => {
+        for (const box of boxes(buf, start, end)) {
+            if (box.type === 'hdlr') types.push(buf.toString('latin1', box.start + 8, box.start + 12));
+            else if (CONTAINERS.has(box.type)) walk(box.start, box.end);
+        }
+    };
+    walk(0, buf.length);
+    return types;
+}
+
+// Durée en secondes, lue dans la boîte mvhd (versions 0 et 1).
+export function mp4Duree(buf) {
+    for (const box of boxes(buf, 0, buf.length)) {
+        if (box.type !== 'moov') continue;
+        for (const b of boxes(buf, box.start, box.end)) {
+            if (b.type !== 'mvhd') continue;
+            const v1 = buf[b.start] === 1;
+            const echelle = buf.readUInt32BE(b.start + (v1 ? 20 : 12));
+            const duree = v1 ? Number(buf.readBigUInt64BE(b.start + 24)) : buf.readUInt32BE(b.start + 16);
+            return duree / echelle;
+        }
+    }
+    throw new Error('aucune boîte mvhd dans ce MP4');
+}
+```
+
+`tests/projects-videos.test.mjs` :
+
+```js
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { ROOT, loadPage, all, hasClass } from './helpers/html.mjs';
+import { mp4Size, mp4Pistes, mp4Duree } from './helpers/mp4.mjs';
+
+// Spec 4.4 : démos en 720p, 20 à 40 s, sans son ; exception AITHAN (assistant
+// vocal), dont la démo garde le son. Battle of Roles garde sa vidéo d'avant
+// (14 s, 999×890), hors de ces règles par décision du lot 2.
+const NOUVELLES = { 'assets/video/sniper.mp4': { son: false }, 'assets/video/aithan.mp4': { son: true } };
+const lire = chemin => readFileSync(new URL(chemin, ROOT));
+
+test('témoin : pistes et durée lues dans un vrai MP4 du dépôt', () => {
+    const battle = lire('assets/video/battle-of-roles.mp4');
+    assert.deepEqual(mp4Pistes(battle), ['vide']);
+    assert.ok(mp4Duree(battle) > 13 && mp4Duree(battle) < 15);
+});
+
+for (const [chemin, { son }] of Object.entries(NOUVELLES)) {
+    test(`${chemin} : 1280x720, 20 à 40 s, ${son ? 'avec' : 'sans'} son`, () => {
+        const buf = lire(chemin);
+        assert.deepEqual(mp4Size(buf), { width: 1280, height: 720 });
+        const d = mp4Duree(buf);
+        assert.ok(d >= 20 && d <= 40, `${d} s`);
+        assert.deepEqual(mp4Pistes(buf).sort(), son ? ['soun', 'vide'] : ['vide']);
+    });
+}
+
+test('fiches Sniper et AITHAN : bouton de démo branché sur ces vidéos et leurs affiches', () => {
+    const boutons = Object.fromEntries(all(loadPage('mesprojets.html'), n => hasClass(n, 'play-demo'))
+        .map(b => [b.attrs['data-video'], b.attrs]));
+    assert.equal(boutons['assets/video/sniper.mp4']?.['data-poster'], 'assets/img/sniper-poster.webp');
+    assert.equal(boutons['assets/video/aithan.mp4']?.['data-poster'], 'assets/img/aithan-poster.webp');
+    assert.equal(boutons['assets/video/sniper.mp4']['data-title'], 'Sniper, plans filmés dans le moteur du jeu');
+    assert.equal(boutons['assets/video/aithan.mp4']['data-title'], 'AITHAN, deux questions et ses réponses (avec le son)');
+});
+```
+
+Run : `node --test tests/projects-videos.test.mjs` → FAIL (exports absents, puis fichiers et boutons absents). Le témoin doit passer dès que les helpers existent.
+
+- [ ] **Step 2 : mettre les fichiers en place**
+
+```bash
+S=.superpowers/sdd/lot2/medias
+cp "$S/aithan-demo.mp4" assets/video/aithan.mp4
+cp "$S/sniper-demo.mp4" assets/video/sniper.mp4
+cp "$S/aithan-poster.webp" assets/img/aithan-poster.webp
+cp "$S/sniper-poster.webp" assets/img/sniper-poster.webp
+cp "$S/aithan.webp" assets/img/aithan.webp
+cp "$S/sniper.webp" assets/img/sniper.webp
+git rm assets/img/sniper.jpg
+```
+
+- [ ] **Step 3 : pages**
+
+- `index.html`, vignette Sniper : `src="assets/img/sniper.jpg"` devient `src="assets/img/sniper.webp"` (le `alt` ne change pas).
+- `index.html`, vignette AITHAN : ajouter le badge, au même endroit et sous la même forme que celui de Sniper (premier enfant de `.project-cover`) :
+
+```html
+                            <span class="badge">
+                                <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-play"></use></svg>
+                                DÉMO
+                            </span>
+```
+
+- `mesprojets.html`, fiche Sniper : image `assets/img/sniper.webp` ; sur le bouton de démo, `data-title="Sniper, plans filmés dans le moteur du jeu"`.
+- `mesprojets.html`, fiche AITHAN : dans `.project-media`, avant l'image, le bouton :
+
+```html
+                    <button type="button" class="play-demo"
+                            data-video="assets/video/aithan.mp4"
+                            data-poster="assets/img/aithan-poster.webp"
+                            data-title="AITHAN, deux questions et ses réponses (avec le son)"
+                            aria-label="Voir la démo vidéo d'AITHAN">
+                        <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-play"></use></svg>
+                        DÉMO VIDÉO
+                    </button>
+```
+
+- `mesprojets.html`, ligne de comptage : `5 PROJETS · 3 DÉMOS VIDÉO · 1 EN PRODUCTION`.
+- `proto/accueil.html` : `../assets/img/sniper.jpg` devient `../assets/img/sniper.webp`.
+
+- [ ] **Step 4 : tests existants**
+
+- `tests/projects-media.test.mjs` : ajouter `sniper: 'assets/img/sniper.webp',` en tête de `VIGNETTES`, et ce test :
 
 ```js
 test('vignette Sniper : capture d\'au moins 1280 px de large', () => {
@@ -1075,23 +1205,26 @@ test('vignette Sniper : capture d\'au moins 1280 px de large', () => {
 });
 ```
 
-Run → FAIL (fichier absent).
+- `tests/projects-page.test.mjs` : `COMPTAGE` devient `'5 PROJETS · 3 DÉMOS VIDÉO · 1 EN PRODUCTION'` ; adapter tout ce qui fige l'ancienne image de Sniper (`sniper.jpg`) ou l'absence de démo sur AITHAN, sans affaiblir ce que ces tests vérifient (même nombre d'assertions, mêmes témoins).
+- Si `tests/projects-coherence.test.mjs` existe (tâche 5), il doit passer sans modification : le badge DÉMO d'AITHAN suit le nouveau `data-video`.
 
-- [ ] **Step 2 : encoder et brancher**
+- [ ] **Step 5 : vert, casser exprès**
+
+Run : `node --test "tests/**/*.test.mjs"` → PASS sur tout, sortie sans avertissement.
+Casser exprès, puis rétablir : remettre l'ancienne `sniper.mp4` (`git show HEAD:assets/video/sniper.mp4 > assets/video/sniper.mp4`) : le test 1280x720 / 20-40 s tombe ; retirer le badge DÉMO d'AITHAN dans `index.html` : le test de cohérence (s'il existe) tombe ; remettre `2 DÉMOS` dans la ligne de comptage : le test de la page tombe.
+
+- [ ] **Step 6 : vérification dans le navigateur (faite par le vérificateur)**
+
+Accueil : vignettes Sniper (homme en costume et soldat, de jour) et AITHAN (sphère, outil `recall_memory`) affichées, badge DÉMO sur les deux. Projets : la démo Sniper s'ouvre, muette, 21,8 s ; la démo AITHAN s'ouvre avec son affiche et a une piste audio (`video.duration` ≈ 27 s) ; la ligne indique 3 démos ; aucune erreur console.
+
+- [ ] **Step 7 : commit**
 
 ```bash
-node tools/vignette.mjs "<chemin de la capture de Rayan>" assets/img/sniper.webp
-git rm assets/img/sniper.jpg
+git add assets/video/aithan.mp4 assets/video/sniper.mp4 assets/img/aithan-poster.webp assets/img/sniper-poster.webp assets/img/aithan.webp assets/img/sniper.webp index.html mesprojets.html proto/accueil.html tests/helpers/mp4.mjs tests/projects-videos.test.mjs tests/projects-media.test.mjs tests/projects-page.test.mjs
+git commit -m "Démos AITHAN et Sniper, vignettes Sniper et AITHAN tirées des nouveaux médias"
 ```
 
-Remplacer `assets/img/sniper.jpg` par `assets/img/sniper.webp` dans `index.html`, `mesprojets.html`, et `../assets/img/sniper.jpg` par `../assets/img/sniper.webp` dans `proto/accueil.html`. Ouvrir l'image : 1280×800, rien de privé (pas de numéro de téléphone fictif du jeu, pas de HUD de debug).
-
-- [ ] **Step 3 : vert et commit**
-
-```bash
-git add assets/img/sniper.webp index.html mesprojets.html proto/accueil.html tests/projects-media.test.mjs
-git commit -m "Vignette Sniper : capture en jeu 1280x800 au lieu de 640x360"
-```
+(Le `git rm` du step 2 est déjà indexé.)
 
 ---
 
