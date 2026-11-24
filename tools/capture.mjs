@@ -70,7 +70,7 @@ const TOP_BAND = `(() => {
 function connect(wsUrl) {
     const ws = new WebSocket(wsUrl);
     const pending = new Map(), waits = [];
-    let id = 0;
+    let id = 0, fermee = null;
     ws.onmessage = ev => {
         const m = JSON.parse(ev.data);
         if (m.id) {
@@ -81,14 +81,31 @@ function connect(wsUrl) {
             waits.filter(w => w.method === m.method).forEach(w => w.res(m.params));
         }
     };
+    // Edge mort : plus rien ne répondra. Sans ce rejet, un appel ou une
+    // attente d'événement en cours attendrait sans fin, et les suivants aussi
+    // (send sur une connexion fermée ne lève rien). Revue de la tâche 1, 24/11.
+    ws.onclose = () => {
+        fermee = new Error('Edge ne répond plus : connexion DevTools fermée');
+        for (const p of pending.values()) p.rej(fermee);
+        pending.clear();
+        for (const w of waits.splice(0)) w.rej(fermee);
+    };
     return {
         ready: new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; }),
         send: (method, params = {}) => new Promise((res, rej) => {
+            if (fermee) return rej(fermee);
             const i = ++id;
             pending.set(i, { res, rej });
             ws.send(JSON.stringify({ id: i, method, params }));
         }),
-        once: method => new Promise(res => waits.push({ method, res }))
+        once: method => {
+            const attente = new Promise((res, rej) => fermee ? rej(fermee) : waits.push({ method, res, rej }));
+            // Rejet marqué comme traité : un appelant qui n'attend plus
+            // l'événement (sa commande a échoué avant) ne fait pas tomber le
+            // processus ; celui qui l'attend reçoit quand même l'erreur.
+            attente.catch(() => {});
+            return attente;
+        }
     };
 }
 
@@ -133,11 +150,22 @@ async function attendreSortie(chemin, attente) {
 export async function launch() {
     const port = 9300 + Math.floor(Math.random() * 600);
     const profile = mkdtempSync(join(tmpdir(), 'capture-'));
+    // Edge écrit aussi dans TEMP, hors de son profil, à chaque lancement :
+    // extensions intégrées en .tmp de 162 Ko, scoped_dir*, Importer_0_4,
+    // cv_debug.log (relevé le 24/11, revue de la tâche 1). Son TEMP est donc
+    // un dossier du profil, supprimé avec lui. Les deux --disable-* coupent
+    // la mise à jour des composants (la revue a relevé des tâches BITS
+    // « Edge Component Updater » aux heures de ses lancements) et une partie
+    // du réseau de fond : sans eux, des connexions HTTP en clair à chaque
+    // lancement, aucune avec (sonde du 24/11, 2 lancements sur 2 chaque fois).
+    const temp = join(profile, 'tmp');
+    mkdirSync(temp);
     const proc = spawn(EDGE, [
         '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
         '--no-first-run', '--hide-scrollbars', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+        '--disable-component-update', '--disable-background-networking',
         'about:blank'
-    ], { stdio: 'ignore' });
+    ], { stdio: 'ignore', env: { ...process.env, TEMP: temp, TMP: temp } });
     const exited = new Promise(res => proc.once('exit', res));
     const json = async path => {
         for (let i = 0; i < 100; i++) {
@@ -157,11 +185,13 @@ export async function launch() {
         page,
         // `attente` : ce qu'Edge a pour sortir avant d'être arrêté (tests).
         async close({ attente = 10000 } = {}) {
-            await browser.send('Browser.close').catch(() => {});
-            // Browser.close répond tout de suite, mais Edge écrit encore dans
-            // son profil jusqu'à sa sortie, 600 à 700 ms plus tard (mesuré le
-            // 09/10) : la suppression attend cette sortie. Tué s'il traîne.
+            // Edge écrit encore dans son profil jusqu'à sa sortie, 600 à
+            // 700 ms après la réponse à Browser.close (mesuré le 09/10) : la
+            // suppression attend cette sortie, pas la réponse. Tué s'il
+            // traîne. Le garde-fou est armé d'abord : un Edge mort ou figé ne
+            // répond jamais à Browser.close (revue de la tâche 1, 24/11).
             const timer = setTimeout(() => proc.kill(), attente);
+            browser.send('Browser.close').catch(() => {});
             await exited;
             clearTimeout(timer);
             // Ses enfants peuvent lui survivre : sous charge, le
@@ -169,7 +199,12 @@ export async function launch() {
             // après la sortie de l'outil (revue de la tâche 2, lot 2). Tous
             // nomment le profil sur leur ligne de commande : ils sont attendus.
             await attendreSortie(profile, attente);
-            rmSync(profile, { recursive: true, force: true });
+            // Edge tué, un fichier du profil peut rester verrouillé un
+            // instant alors qu'aucun de ses processus ne vit plus (relevé le
+            // 24/11 : EBUSY 1 fois sur 36 sous charge, supprimable 500 ms
+            // après ; fin de processus ou analyse antivirus). Plus rien
+            // n'écrit dans le profil : réessayer suffit (5,5 s au plus).
+            rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
         }
     };
 }
