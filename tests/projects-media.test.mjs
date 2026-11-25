@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs';
 import { ROOT } from './helpers/html.mjs';
 import { webpSize } from './helpers/webp.mjs';
 
-// Vignettes (spec 4.4) : WebP, 16:10, 150 Ko au plus. La tâche 6 ajoute Sniper.
+// Vignettes (spec 4.4) : WebP, 16:10, 150 Ko au plus.
 export const VIGNETTES = {
+    sniper: 'assets/img/sniper.webp',
     aithan: 'assets/img/aithan.webp',
     femed: 'assets/img/femed.webp',
     battle: 'assets/img/battle-of-roles.webp',
@@ -38,3 +39,7 @@ for (const [id, chemin] of Object.entries(VIGNETTES)) {
         assert.deepEqual(problemesVignette(readFileSync(new URL(chemin, ROOT))), []);
     });
 }
+
+test('vignette Sniper : capture d\'au moins 1280 px de large', () => {
+    assert.ok(webpSize(readFileSync(new URL(VIGNETTES.sniper, ROOT))).width >= 1280);
+});

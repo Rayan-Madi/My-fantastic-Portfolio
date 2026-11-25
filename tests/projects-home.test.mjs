@@ -75,7 +75,7 @@ test('vignettes : même titre, même image et même texte de remplacement que la
 
 const DEFAUTS_VIGNETTES = [
     ['ancien texte de remplacement de FEMED', s => s.replace('alt="FEMED, carte des associations membres"', 'alt="FEMED, site d\'une ONG internationale"')],
-    ['vignette AITHAN avec l\'image de Sniper', s => s.replace('src="assets/img/aithan.webp"', 'src="assets/img/sniper.jpg"')],
+    ['vignette AITHAN avec l\'image de Sniper', s => s.replace('src="assets/img/aithan.webp"', 'src="assets/img/sniper.webp"')],
     ['tiret cadratin dans un texte de remplacement', s => s.replace('alt="Battle of Roles, jeu', 'alt="Battle of Roles — jeu')],
     ['tiret cadratin dans la ligne des technologies', s => s.replace('<p>PYTHON · OLLAMA</p>', '<p>PYTHON — OLLAMA</p>')]
 ];

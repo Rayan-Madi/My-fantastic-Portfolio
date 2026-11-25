@@ -105,15 +105,13 @@ const META = {
     'og:description': "Jeu 3D Three.js, assistant vocal IA local, site d'ONG en production, jeu de cartes multijoueur, plateforme d'événements."
 };
 const EN_TETE = ['h1', 'p.page-intro', 'p.count'];
-const COMPTAGE = '5 PROJETS · 2 DÉMOS VIDÉO · 1 EN PRODUCTION';
+const COMPTAGE = '5 PROJETS · 3 DÉMOS VIDÉO · 1 EN PRODUCTION';
 
-// La vignette de Sniper change à la tâche 6 (sniper.jpg devient une capture
-// en WebP) : seul son texte de remplacement est fixé ici.
 const FICHE = {
     sniper: {
         reveal: false, surTitre: 'JEU 3D · CAMPAGNE ET MULTIJOUEUR 1V1', titre: 'Sniper',
-        image: { alt: 'Sniper, jeu de tir 3D en Three.js' },
-        demo: { video: 'assets/video/sniper.mp4', titre: 'Sniper, gameplay', label: 'Voir la démo vidéo de Sniper' },
+        image: { src: 'assets/img/sniper.webp', alt: 'Sniper, jeu de tir 3D en Three.js' },
+        demo: { video: 'assets/video/sniper.mp4', titre: 'Sniper, plans filmés dans le moteur du jeu', label: 'Voir la démo vidéo de Sniper' },
         enLigne: false,
         pastilles: ['Three.js', 'WebGL', 'JavaScript', 'Web Audio API', 'Node.js', 'WebSocket', 'Vite'],
         liens: ['https://github.com/Rayan-Madi/Sniper-Game']
@@ -121,7 +119,8 @@ const FICHE = {
     aithan: {
         reveal: true, surTitre: 'ASSISTANT VOCAL · FORK DE MARK-XLIX', titre: 'AITHAN',
         image: { src: 'assets/img/aithan.webp', alt: "AITHAN, interface de l'assistant vocal" },
-        demo: null, enLigne: false,
+        demo: { video: 'assets/video/aithan.mp4', titre: 'AITHAN, deux questions et ses réponses (avec le son)', label: "Voir la démo vidéo d'AITHAN" },
+        enLigne: false,
         pastilles: ['Python', 'Ollama', 'faster-whisper', 'PyQt6', 'RAG', 'pytest'],
         liens: ['https://github.com/Rayan-Madi/AITHAN']
     },
@@ -188,7 +187,6 @@ export function contenuFiche(fiche) {
 export function ecartsFiche(fiche, id) {
     if (!fiche) return [`${id} : fiche absente`];
     const attendu = FICHE[id], vu = contenuFiche(fiche);
-    if (!('src' in attendu.image)) delete vu.image.src;
     return Object.keys(attendu).filter(k => !isDeepStrictEqual(vu[k], attendu[k])).map(k => `${id} : ${k} = ${JSON.stringify(vu[k])}`);
 }
 
@@ -223,12 +221,16 @@ const DEFAUTS_PAGE = [
     ['« projet le plus ambitieux » revenu (décision du 09/10)',
         remplace('JEU 3D · CAMPAGNE ET MULTIJOUEUR 1V1', 'JEU 3D · PROJET LE PLUS AMBITIEUX'), 'sniper : surTitre'],
     ['pastille Polylang revenue (décision du 07/10)', remplace('<span>GTranslate</span>', '<span>Polylang</span>'), 'femed : pastilles'],
-    ['vignette d\'AITHAN remplacée', remplace('src="assets/img/aithan.webp"', 'src="assets/img/sniper.jpg"'), 'aithan : image'],
+    ['vignette d\'AITHAN remplacée', remplace('src="assets/img/aithan.webp"', 'src="assets/img/sniper.webp"'), 'aithan : image'],
+    ['ancienne vignette de Sniper (sniper.jpg)', remplace('src="assets/img/sniper.webp"', 'src="assets/img/sniper.jpg"'), 'sniper : image'],
+    ['ancien titre de la démo de Sniper', remplace('data-title="Sniper, plans filmés dans le moteur du jeu"', 'data-title="Sniper, gameplay"'), 'sniper : demo'],
     ['reveal retiré de Tout Night', remplace('class="project-section reveal" id="toutnight"', 'class="project-section" id="toutnight"'), 'toutnight : reveal'],
     ['titre d\'AITHAN remplacé', remplace('<h2>AITHAN</h2>', '<h2>JARVIS</h2>'), 'aithan : titre'],
     ['lien d\'AITHAN vers le dépôt d\'origine', remplace('https://github.com/Rayan-Madi/AITHAN"', 'https://github.com/FatihMakes/Mark-XLIX"'), 'aithan : liens'],
     ['démo de Battle of Roles retirée',
         remplace(/<button type="button" class="play-demo"\s+data-video="assets\/video\/battle-of-roles\.mp4"[\s\S]*?<\/button>/, ''), 'battle : demo'],
+    ['démo d\'AITHAN retirée',
+        remplace(/<button type="button" class="play-demo"\s+data-video="assets\/video\/aithan\.mp4"[\s\S]*?<\/button>/, ''), 'aithan : demo'],
     ['badge EN LIGNE retiré de FEMED', remplace(/<span class="badge-live">[\s\S]*?<\/span>/, ''), 'femed : enLigne']
 ];
 
