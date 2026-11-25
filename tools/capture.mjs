@@ -23,7 +23,7 @@
 //   node tools/capture.mjs <url> <fichier.png> <largeur>
 //   node tools/capture.mjs --serie <url-de-base> <dossier>
 import { execFile, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -91,7 +91,12 @@ function connect(wsUrl) {
         for (const w of waits.splice(0)) w.rej(fermee);
     };
     return {
-        ready: new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; }),
+        ready: new Promise((res, rej) => {
+            ws.onopen = res;
+            // Une Error, pas l'ErrorEvent du WebSocket : l'outil qui la reçoit
+            // n'afficherait que « [object ErrorEvent] » (revue de la tâche 1, 25/11).
+            ws.onerror = ev => rej(new Error(`connexion DevTools impossible (${wsUrl})${ev?.message ? ` : ${ev.message}` : ''}`));
+        }),
         send: (method, params = {}) => new Promise((res, rej) => {
             if (fermee) return rej(fermee);
             const i = ++id;
@@ -155,65 +160,104 @@ export async function attendreSortie(chemin, attente, { lister = processusDe } =
 }
 
 export async function launch() {
-    const port = 9300 + Math.floor(Math.random() * 600);
     const profile = mkdtempSync(join(tmpdir(), 'capture-'));
-    // Edge écrit aussi dans TEMP, hors de son profil, à chaque lancement :
-    // extensions intégrées en .tmp de 162 Ko, scoped_dir*, Importer_0_4,
-    // cv_debug.log (relevé le 24/11, revue de la tâche 1). Son TEMP est donc
-    // un dossier du profil, supprimé avec lui. Les deux --disable-* coupent
-    // la mise à jour des composants (la revue a relevé des tâches BITS
-    // « Edge Component Updater » aux heures de ses lancements) et une partie
-    // du réseau de fond : sans eux, des connexions HTTP en clair à chaque
-    // lancement, aucune avec (sonde du 24/11, 2 lancements sur 2 chaque fois).
-    const temp = join(profile, 'tmp');
-    mkdirSync(temp);
-    const proc = spawn(EDGE, [
-        '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
-        '--no-first-run', '--hide-scrollbars', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
-        '--disable-component-update', '--disable-background-networking',
-        'about:blank'
-    ], { stdio: 'ignore', env: { ...process.env, TEMP: temp, TMP: temp } });
-    const exited = new Promise(res => proc.once('exit', res));
-    const json = async path => {
-        for (let i = 0; i < 100; i++) {
-            try {
-                const r = await fetch(`http://127.0.0.1:${port}${path}`);
-                if (r.ok) return r.json();
-            } catch { /* Edge démarre encore */ }
-            await sleep(100);
-        }
-        throw new Error('Edge ne répond pas');
+    // Attend la sortie de tout ce qui nomme le profil, puis le supprime.
+    const effacer = async attente => {
+        // Ses enfants peuvent survivre à Edge : sous charge, le
+        // crashpad-handler, dont la base est dans le profil, vivait encore
+        // après la sortie de l'outil (revue de la tâche 2, lot 2). Tous
+        // nomment le profil sur leur ligne de commande : ils sont attendus.
+        await attendreSortie(profile, attente);
+        // Edge tué, un fichier du profil peut rester verrouillé un
+        // instant alors qu'aucun de ses processus ne vit plus (relevé le
+        // 24/11 : EBUSY 1 fois sur 36 sous charge, supprimable 500 ms
+        // après ; fin de processus ou analyse antivirus). Plus rien
+        // n'écrit dans le profil : réessayer suffit (5,5 s au plus).
+        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     };
-    const browser = connect((await json('/json/version')).webSocketDebuggerUrl);
-    const page = connect((await json('/json/list')).find(t => t.type === 'page').webSocketDebuggerUrl);
-    await Promise.all([browser.ready, page.ready]);
-    await page.send('Page.enable');
-    return {
-        page,
-        // `attente` : ce qu'Edge a pour sortir avant d'être arrêté (tests).
-        async close({ attente = 10000 } = {}) {
-            // Edge écrit encore dans son profil jusqu'à sa sortie, 600 à
-            // 700 ms après la réponse à Browser.close (mesuré le 09/10) : la
-            // suppression attend cette sortie, pas la réponse. Tué s'il
-            // traîne. Le garde-fou est armé d'abord : un Edge mort ou figé ne
-            // répond jamais à Browser.close (revue de la tâche 1, 24/11).
-            const timer = setTimeout(() => proc.kill(), attente);
-            browser.send('Browser.close').catch(() => {});
-            await exited;
-            clearTimeout(timer);
-            // Ses enfants peuvent lui survivre : sous charge, le
-            // crashpad-handler, dont la base est dans le profil, vivait encore
-            // après la sortie de l'outil (revue de la tâche 2, lot 2). Tous
-            // nomment le profil sur leur ligne de commande : ils sont attendus.
-            await attendreSortie(profile, attente);
-            // Edge tué, un fichier du profil peut rester verrouillé un
-            // instant alors qu'aucun de ses processus ne vit plus (relevé le
-            // 24/11 : EBUSY 1 fois sur 36 sous charge, supprimable 500 ms
-            // après ; fin de processus ou analyse antivirus). Plus rien
-            // n'écrit dans le profil : réessayer suffit (5,5 s au plus).
-            rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-        }
-    };
+    // Raison de l'arrêt d'Edge (sortie, ou lancement impossible comme un
+    // EDGE introuvable) : chaque attente du lancement la relit et échoue
+    // tout de suite au lieu d'interroger un Edge qui n'est plus là.
+    let arret = null;
+    let proc = null;
+    try {
+        // Edge écrit aussi dans TEMP, hors de son profil, à chaque lancement :
+        // extensions intégrées en .tmp de 162 Ko, scoped_dir*, Importer_0_4,
+        // cv_debug.log (relevé le 24/11, revue de la tâche 1). Son TEMP est donc
+        // un dossier du profil, supprimé avec lui. Les deux --disable-* coupent
+        // la mise à jour des composants (la revue a relevé des tâches BITS
+        // « Edge Component Updater » aux heures de ses lancements) et une partie
+        // du réseau de fond : sans eux, des connexions HTTP en clair à chaque
+        // lancement, aucune avec (sonde du 24/11, 2 lancements sur 2 chaque fois).
+        const temp = join(profile, 'tmp');
+        mkdirSync(temp);
+        // Port 0 : Edge prend un port libre et l'écrit, avec le chemin de son
+        // point DevTools, dans <profil>/DevToolsActivePort. Avant, launch()
+        // tirait un port entre 9300 et 9899 sans vérifier à qui il était :
+        // tenu par l'Edge d'une autre session (il y en avait un sur 9813),
+        // l'outil travaillait dans ce navigateur et close() le fermait (revue
+        // de la tâche 1, 25/11). Lu dans ce profil, le port est à cet Edge.
+        proc = spawn(EDGE, [
+            '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+            '--no-first-run', '--hide-scrollbars', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+            '--disable-component-update', '--disable-background-networking',
+            'about:blank'
+        ], { stdio: 'ignore', env: { ...process.env, TEMP: temp, TMP: temp } });
+        proc.on('error', e => { arret ??= e; });
+        proc.once('exit', (code, signal) => { arret ??= new Error(`Edge s'est arrêté avant d'ouvrir DevTools (code ${code ?? signal})`); });
+        const exited = new Promise(res => proc.once('exit', res));
+        // Relit `lire()` jusqu'à une valeur, 20 s au plus.
+        const attendre = async (quoi, lire) => {
+            const limite = Date.now() + 20000;
+            for (;;) {
+                if (arret) throw arret;
+                try {
+                    const v = await lire();
+                    if (v) return v;
+                } catch { /* Edge démarre encore */ }
+                if (Date.now() > limite) throw new Error(`Edge ne répond pas : ${quoi} absent après 20 s`);
+                await sleep(50);
+            }
+        };
+        // Le port sur la première ligne, le chemin du navigateur sur la
+        // seconde. Les deux sont exigés entiers : un fichier lu en cours
+        // d'écriture est relu.
+        const actif = await attendre('DevToolsActivePort', () => {
+            const [port, chemin = ''] = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n').map(s => s.trim());
+            return /^\d+$/.test(port) && /^\/devtools\/browser\/[\da-f-]{36}$/.test(chemin) && { hote: `127.0.0.1:${port}`, chemin };
+        });
+        const cible = await attendre('la page', async () => {
+            const r = await fetch(`http://${actif.hote}/json/list`, { signal: AbortSignal.timeout(5000) });
+            return (await r.json()).find(t => t.type === 'page' && t.webSocketDebuggerUrl?.startsWith(`ws://${actif.hote}/`));
+        });
+        const browser = connect(`ws://${actif.hote}${actif.chemin}`);
+        const page = connect(cible.webSocketDebuggerUrl);
+        await Promise.all([browser.ready, page.ready]);
+        await page.send('Page.enable');
+        return {
+            page,
+            // `attente` : ce qu'Edge a pour sortir avant d'être arrêté (tests).
+            async close({ attente = 10000 } = {}) {
+                // Edge écrit encore dans son profil jusqu'à sa sortie, 600 à
+                // 700 ms après la réponse à Browser.close (mesuré le 09/10) : la
+                // suppression attend cette sortie, pas la réponse. Tué s'il
+                // traîne. Le garde-fou est armé d'abord : un Edge mort ou figé ne
+                // répond jamais à Browser.close (revue de la tâche 1, 24/11).
+                const timer = setTimeout(() => proc.kill(), attente);
+                browser.send('Browser.close').catch(() => {});
+                await exited;
+                clearTimeout(timer);
+                await effacer(attente);
+            }
+        };
+    } catch (e) {
+        // Lancement raté à n'importe quelle étape : Edge arrêté, profil
+        // supprimé, puis l'erreur (avant, Edge restait en vie et le profil
+        // sur le disque, revue de la tâche 1, 25/11).
+        proc?.kill();
+        await effacer(10000);
+        throw e;
+    }
 }
 
 // `wait` remplace les pauses (tests). Rend la liste des fichiers écrits.

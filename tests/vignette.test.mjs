@@ -78,9 +78,8 @@ const zones = () => png(1600, 800, (x, y) =>
         : x >= 480 && x < 1120 && y >= 240 && y < 640 ? [0, 255, 0]
             : [0, 0, 255]);
 
-/* Edge lancé par le test le temps de `fn(edge)`, jamais pendant que l'outil
-   tourne : deux Edge pourraient tirer le même port au hasard. Il a son
-   propre dossier temporaire, où rien ne doit rester après close(). */
+/* Edge lancé par le test le temps de `fn(edge)`. Il a son propre dossier
+   temporaire, où rien ne doit rester après close(). */
 function avecEdge(fn) {
     return dansUnDossier(async dir => {
         const { edge } = await lancerDans(dir);
@@ -300,6 +299,10 @@ test('format refusé : l\'erreur, rien n\'est écrit, Edge n\'est pas lancé', (
     const absent = { EDGE: join(dir, 'absent', 'msedge.exe') };
     const temoin = vignetteAvec(absent, dir, 'assets/img/og-banner.png', join(dir, 'temoin.webp'));
     assert.match(temoin.stderr, /spawn .*absent.*ENOENT/, `témoin : l'outil n'a pas lancé l'EDGE absent (${temoin.stderr})`);
+    // Relevé le 25/11 (revue de la tâche 1) : sans écouteur d'erreur sur le
+    // processus, l'ENOENT faisait tomber l'outil, profil laissé sur le disque.
+    assert.equal(temoin.status, 1, `témoin : ${temoin.stderr}`);
+    assert.deepEqual(temoin.restes, [], 'témoin : resté dans le dossier temporaire après un Edge introuvable');
     writeFileSync(join(dir, 'x.gif'), GIF);
     const cible = join(dir, 'x.webp');
     const r = vignetteAvec(absent, dir, join(dir, 'x.gif'), cible);
@@ -307,6 +310,79 @@ test('format refusé : l\'erreur, rien n\'est écrit, Edge n\'est pas lancé', (
     assert.match(r.stderr, /format non pris en charge : \.gif/);
     assert.ok(!existsSync(cible), 'cible écrite');
     assert.deepEqual(r.restes, [], 'resté dans le dossier temporaire');
+}));
+
+/* ─── launch() et son point DevTools ───
+   Relevé le 25/11 (revue de la tâche 1) : launch() tirait un port au hasard
+   entre 9300 et 9899 et lisait /json/version sur ce port sans vérifier qu'il
+   était à l'Edge lancé. Un autre écouteur pouvait le tenir : pendant la
+   revue, l'Edge sans interface d'une autre session écoutait sur 9813.
+   launch() se serait branché sur ce navigateur, l'outil y aurait travaillé
+   et close() l'aurait fermé. Un écouteur d'autre chose faisait échouer
+   launch(), et rien ne rattrapait cet échec : Edge restait en vie, son
+   profil sur le disque. Maintenant Edge choisit un port libre
+   (--remote-debugging-port=0) et l'écrit dans <profil>/DevToolsActivePort,
+   que launch() lit : le point est à cet Edge par construction.
+   Vérifié sur Edge lui-même : edge://version, ouvert dans la page pilotée,
+   montre la ligne de commande et le profil du navigateur qui la porte. */
+test('launch() : Edge choisit son port DevTools, et la page pilotée est dans l\'Edge de ce profil', { skip: SANS_EDGE }, () => dansUnDossier(async dir => {
+    const { edge, profil } = await lancerDans(dir);
+    try {
+        const charge = edge.page.once('Page.loadEventFired');
+        await edge.page.send('Page.navigate', { url: 'edge://version' });
+        assert.ok(await aTemps(charge, 10000), 'edge://version pas chargé en 10 s');
+        const texte = await evaluer(edge, 'document.body.innerText');
+        assert.ok(texte.includes(profil), `la page pilotée n'est pas dans l'Edge du profil ${basename(profil)}`);
+        assert.match(texte, /--remote-debugging-port=0(\s|$)/, 'port DevTools choisi par launch(), pas par Edge');
+    } finally {
+        await edge.close();
+    }
+    assert.deepEqual(readdirSync(dir), [], 'resté dans le dossier temporaire');
+}));
+
+/* Un Edge qui s'arrête avant d'ouvrir DevTools, joué par Node lui-même : il
+   refuse les options d'Edge et sort tout de suite, sans jamais ouvrir de
+   point DevTools. Avant (revue du 25/11), launch() interrogeait son port
+   pendant 10 s au moins, puis échouait sans rien nettoyer : le profil
+   restait. L'échec doit arriver tout de suite, avec sa raison, et ne rien
+   laisser derrière lui. Pas besoin d'Edge pour ce test. */
+test('Edge arrêté au lancement : l\'erreur tout de suite, ni profil ni processus restants', () => dansUnDossier(async dir => {
+    const cible = join(dir, 'x.webp');
+    const t = Date.now();
+    const r = vignetteAvec({ EDGE: process.execPath }, dir, 'assets/img/og-banner.png', cible);
+    const duree = Date.now() - t;
+    assert.equal(r.status, 1, `${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /Edge s'est arrêté avant d'ouvrir DevTools \(code \d+\)/);
+    assert.ok(duree < 8000, `${duree} ms avant l'erreur`);
+    assert.ok(!existsSync(cible), 'cible écrite');
+    assert.deepEqual(r.restes, [], 'resté dans le dossier temporaire');
+    assert.deepEqual(await processusDe(r.tmp), [], 'processus encore en vie après l\'outil');
+}));
+
+/* Lancement raté alors qu'Edge tourne. La revue du 25/11 citait une page
+   absente de /json/list et une connexion DevTools refusée : avant, Edge
+   restait en vie et le profil sur le disque. Joué ici en remplaçant le
+   fetch de launch() le temps du lancement : l'adresse de la page qu'il rend
+   mène à une page qui n'existe pas, et la connexion échoue avec Edge en vie.
+   launch() doit rendre une erreur lisible, arrêter Edge lui-même (sans
+   attendre les 10 s de son garde-fou) et supprimer le profil. */
+test('launch() raté avec Edge en vie : l\'erreur, Edge arrêté, profil supprimé', { skip: SANS_EDGE }, () => dansUnDossier(async dir => {
+    const vraiFetch = globalThis.fetch;
+    globalThis.fetch = async (...args) => {
+        const cibles = await (await vraiFetch(...args)).json();
+        const fausse = c => c.type === 'page' ? { ...c, webSocketDebuggerUrl: c.webSocketDebuggerUrl.replace(/[^/]+$/, 'inexistante') } : c;
+        return { ok: true, json: async () => Array.isArray(cibles) ? cibles.map(fausse) : cibles };
+    };
+    try {
+        const t = Date.now();
+        await assert.rejects(lancerDans(dir), /connexion DevTools impossible/);
+        assert.ok(Date.now() - t < 8000, `${Date.now() - t} ms avant l'erreur`);
+        assert.deepEqual(await processusDe(dir), [], 'Edge encore en vie après l\'échec de launch()');
+        assert.deepEqual(readdirSync(dir), [], 'resté dans le dossier temporaire');
+    } finally {
+        globalThis.fetch = vraiFetch;
+        await tuer(dir);
+    }
 }));
 
 /* Relevé le 09/10 : un rectangle refusé ferme Edge juste après son démarrage.
