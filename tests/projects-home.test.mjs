@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
-import { loadPage, parseHTML, all, byClass, byTag, byId, hasClass, descendants, text, norm, readText, idsIn } from './helpers/html.mjs';
+import { loadPage, parseHTML, all, byClass, byTag, byId, descendants, text, norm, readText, idsIn } from './helpers/html.mjs';
+import { matches } from './helpers/cascade.mjs';
 import { SCENE, pageModule, runPageModule, runScene } from './helpers/scene.mjs';
 
 export const ACCUEIL = ['sniper', 'aithan', 'femed', 'battle'];
@@ -11,22 +12,13 @@ const moduleAccueil = () => pageModule('index.html');
 
 /* ─── Doublure de document ─────────────────────────────────
    querySelectorAll applique vraiment son sélecteur à l'arbre de
-   index.html : une faute dans le sélecteur du survol ne rend plus aucune
-   vignette. Sélecteurs gérés : balise, .classe, [attribut] et
-   [attribut="valeur"], enchaînés sans espace. Tout autre sélecteur fait
+   index.html avec matches (helpers/cascade.mjs, le moteur de sélecteurs
+   partagé des tests) : une faute dans le sélecteur du survol ne rend plus
+   aucune vignette, et une syntaxe que ce moteur ne connaît pas fait
    échouer le test plutôt que de rendre une réponse inventée. */
-function filtre(sel) {
-    if (typeof sel !== 'string') throw new Error(`sélecteur non géré par la doublure : ${sel}`);
-    const balise = /^[a-z][\w-]*/i.exec(sel)?.[0].toLowerCase();
-    const conditions = balise ? [n => n.tag === balise] : [];
-    const partie = /\.([\w-]+)|\[([\w-]+)(?:="([^"]*)")?\]/y;
-    partie.lastIndex = balise ? balise.length : 0;
-    for (let m; partie.lastIndex < sel.length && (m = partie.exec(sel));) {
-        const [, classe, attr, valeur] = m;
-        conditions.push(classe ? n => hasClass(n, classe) : valeur === undefined ? n => attr in n.attrs : n => n.attrs[attr] === valeur);
-    }
-    if (partie.lastIndex !== sel.length || !conditions.length) throw new Error(`sélecteur non géré par la doublure : ${sel}`);
-    return n => conditions.every(c => c(n));
+function selecteur(sel) {
+    if (typeof sel !== 'string') throw new TypeError(`sélecteur non géré par la doublure : ${sel}`);
+    return n => matches(n, sel);
 }
 
 // Élément doublé : dataset tiré des data-*, écouteurs notés, declencher(ev) les appelle.
@@ -41,7 +33,7 @@ function elementFactice(n) {
 function documentFactice(doc) {
     const doublures = new Map();
     const doubler = n => { if (!doublures.has(n)) doublures.set(n, elementFactice(n)); return doublures.get(n); };
-    return { doubler, document: { getElementById: id => ({ id }), querySelectorAll: sel => all(doc, filtre(sel)).map(doubler) } };
+    return { doubler, document: { getElementById: id => ({ id }), querySelectorAll: sel => all(doc, selecteur(sel)).map(doubler) } };
 }
 
 // Options que le module de l'accueil passe à initScene (runPageModule,
@@ -149,6 +141,25 @@ for (const [nom, defaut] of DEFAUTS_SURVOL) {
         assert.notDeepEqual(survol(casse), ATTENDU);
     });
 }
+
+/* La doublure lit le sélecteur du module avec matches, le moteur de
+   sélecteurs partagé des tests (helpers/cascade.mjs) : une écriture
+   équivalente du sélecteur garde le survol juste, une syntaxe que ce
+   moteur ne connaît pas fait échouer le test au lieu de ne rien rendre. */
+const SELECTEUR = "'.project-card[data-project]'";
+const avecSelecteur = sel => {
+    const src = moduleAccueil(), autre = src.replace(SELECTEUR, `'${sel}'`);
+    assert.notEqual(autre, src, 'le sélecteur du module doit changer');
+    return autre;
+};
+
+test('survol : sélecteur équivalent (combinateur enfant, balise), même résultat', () => {
+    assert.deepEqual(survol(avecSelecteur('.project-grid > a.project-card[data-project]')), ATTENDU);
+});
+
+test('survol : sélecteur hors du moteur partagé (:has), échec bruyant', () => {
+    assert.throws(() => survol(avecSelecteur('.project-card:has(img)')), /non géré/);
+});
 
 /* ─── Scène de l'accueil exécutée ──────────────────────────
    scene.js tourne par runScene (helpers/scene.mjs, harnais partagé avec
