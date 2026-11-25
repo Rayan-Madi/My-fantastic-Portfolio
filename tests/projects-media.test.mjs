@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ROOT } from './helpers/html.mjs';
 import { webpSize } from './helpers/webp.mjs';
+import { mp4Size } from './helpers/mp4.mjs';
 
 // Vignettes (spec 4.4) : WebP, 16:10, 150 Ko au plus.
 export const VIGNETTES = {
@@ -42,4 +43,27 @@ for (const [id, chemin] of Object.entries(VIGNETTES)) {
 
 test('vignette Sniper : capture d\'au moins 1280 px de large', () => {
     assert.ok(webpSize(readFileSync(new URL(VIGNETTES.sniper, ROOT))).width >= 1280);
+});
+
+/* Vignette d'AITHAN (médias du 24/11) : tirée de l'enregistrement de sa
+   démo, une image de la vidéo recadrée en 16:10 sur toute sa hauteur
+   (1152x720 pour 1280x720). L'ancienne (1088x680) venait d'ailleurs. */
+export function ecartVignetteTiree(vignette, video) {
+    const t = webpSize(vignette), v = mp4Size(video);
+    const largeur = Math.round(v.height * 1.6);
+    if (largeur > v.width) return `vidéo ${v.width}x${v.height} trop étroite pour du 16:10 en pleine hauteur`;
+    return t.width === largeur && t.height === v.height ? null : `${t.width}x${t.height}, attendu ${largeur}x${v.height} (pleine hauteur de la vidéo)`;
+}
+
+const VIDEO_AITHAN = 'assets/video/aithan.mp4';
+
+test('témoin : ancienne vignette d\'AITHAN (1088x680) signalée', () => {
+    const ancienne = Buffer.alloc(30);
+    ancienne.write('RIFF', 0); ancienne.write('WEBP', 8); ancienne.write('VP8X', 12);
+    ancienne.writeUIntLE(1087, 24, 3); ancienne.writeUIntLE(679, 27, 3);
+    assert.match(ecartVignetteTiree(ancienne, readFileSync(new URL(VIDEO_AITHAN, ROOT))), /1088x680, attendu 1152x720/);
+});
+
+test('vignette AITHAN : tirée de la démo, 16:10 sur toute la hauteur de la vidéo', () => {
+    assert.equal(ecartVignetteTiree(readFileSync(new URL(VIGNETTES.aithan, ROOT)), readFileSync(new URL(VIDEO_AITHAN, ROOT))), null);
 });

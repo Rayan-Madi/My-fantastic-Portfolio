@@ -4,7 +4,7 @@ import { parseHTML, byClass, byTag, byId, text, norm, localRefs, brokenRefs, ids
 import { parseCSS, rulesFor } from './helpers/css.mjs';
 import { matches, specificity, cascaded } from './helpers/cascade.mjs';
 import { parseMarkdown, inline, decodeEntities, sectionBlocks, commands } from './helpers/markdown.mjs';
-import { mp4Size } from './helpers/mp4.mjs';
+import { mp4Size, mp4Duree, mp4Pistes } from './helpers/mp4.mjs';
 import { THREE_SPEC, runScene, runPageModule } from './helpers/scene.mjs';
 
 test('HTML : imbrication, éléments vides et contenu de script', () => {
@@ -286,6 +286,41 @@ test('MP4 : taille lue dans le tkhd de la piste vidéo, piste audio (0×0) ignor
     assert.deepEqual(mp4Size(file), { width: 1000, height: 891.5 });
     assert.throws(() => mp4Size(box('moov', box('trak', tkhd(0, 0)))), /aucune piste vidéo/);
     assert.throws(() => mp4Size(file.subarray(0, file.length - 10)), /tronquée/);
+});
+
+/* mvhd : version 0, dates, échelle et durée sur 32 bits ; version 1, dates
+   et durée sur 64 bits (échelle en 20, durée en 24). Dates non nulles :
+   une échelle ou une durée lue au mauvais endroit tombe sur elles. */
+const mvhd = (version, echelle, duree) => {
+    const b = Buffer.alloc(version ? 112 : 100);
+    b[0] = version;
+    if (version) {
+        b.writeBigUInt64BE(0x0102030405060708n, 4); b.writeBigUInt64BE(0x1112131415161718n, 12);
+        b.writeUInt32BE(echelle, 20); b.writeBigUInt64BE(BigInt(duree), 24);
+    } else {
+        b.writeUInt32BE(0x01020304, 4); b.writeUInt32BE(0x11121314, 8);
+        b.writeUInt32BE(echelle, 12); b.writeUInt32BE(duree, 16);
+    }
+    return box('mvhd', b);
+};
+// hdlr : version et drapeaux, pre_defined, puis le type de piste.
+const hdlr = type => { const b = Buffer.alloc(24); b.write(type, 8, 'latin1'); return box('hdlr', b); };
+
+test('MP4 : durée lue dans le mvhd, version 0 et version 1 (64 bits)', () => {
+    const ftyp = box('ftyp', Buffer.from('isom'));
+    assert.equal(mp4Duree(Buffer.concat([ftyp, box('moov', mvhd(0, 1000, 27000), box('trak', tkhd(1280, 720)))])), 27);
+    // Version 1 : durée au-delà de 2^32 (horloge en nanosecondes), lue sur ses 64 bits.
+    assert.equal(mp4Duree(Buffer.concat([ftyp, box('moov', mvhd(1, 1e9, 21.2e9))])), 21.2);
+    assert.throws(() => mp4Duree(box('moov', box('trak', tkhd(1280, 720)))), /aucune boîte mvhd/);
+});
+
+test('MP4 : un type de piste par hdlr, dans trak puis mdia', () => {
+    const piste = (w, h, type) => box('trak', tkhd(w, h), box('mdia', box('mdhd', Buffer.alloc(24)), hdlr(type)));
+    const file = Buffer.concat([box('ftyp', Buffer.from('isom')),
+        box('moov', mvhd(0, 600, 600), piste(1280, 720, 'vide'), piste(0, 0, 'soun'))]);
+    assert.deepEqual(mp4Pistes(file), ['vide', 'soun']);
+    assert.deepEqual(mp4Size(file), { width: 1280, height: 720 });
+    assert.deepEqual(mp4Pistes(box('moov', mvhd(0, 600, 600), box('trak', tkhd(1280, 720)))), []);
 });
 
 /* ─── Scène exécutée (helpers/scene.mjs) ───────────────────

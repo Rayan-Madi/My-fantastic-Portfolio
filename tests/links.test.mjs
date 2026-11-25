@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
-import { PAGES, ROOT, parseHTML, loadPage, brokenRefs, byTag, text, readText, fileExists, idsInFile } from './helpers/html.mjs';
+import { parseMarkdown, inline } from './helpers/markdown.mjs';
+import { PAGES, ROOT, EXTERNAL, parseHTML, loadPage, brokenRefs, localRefs, byTag, text, readText, fileExists, idsInFile } from './helpers/html.mjs';
 
 const pages = [...PAGES, ...(fileExists('404.html') ? ['404.html'] : [])];
 
@@ -42,4 +43,77 @@ test('assets/js : chaque import relatif existe', () => {
             assert.ok(fileExists(target.href.slice(ROOT.href.length)), `${file} → ${path}`);
         }
     }
+});
+
+/* ─── Médias : aucun fichier laissé sans usage ─────────────
+   Un média remplacé (sniper.jpg à la tâche 6) doit quitter le dépôt :
+   resté là, il est encore publié et rien ne dit qu'il ne sert plus.
+   Usages lus là où ils sont pris : liens des pages, publiées et
+   prototypes (relatifs à leur dossier), balises meta vers le site
+   (og:image), chemins écrits dans les scripts (relatifs à la page),
+   url() des feuilles de style (relatifs à la feuille) et images du
+   README. */
+const SITE = 'https://madirayanportfolio.netlify.app/';
+const MEDIAS = ['assets/img/', 'assets/video/'];
+const dossier = rel => readdirSync(new URL(rel, ROOT)).map(f => rel + f);
+const pagesDuDepot = () => [...pages, ...dossier('proto/').filter(f => f.endsWith('.html'))];
+
+// Chemins depuis la racine que le dépôt utilise ; `lire` laisse les témoins changer un fichier.
+export function usages(lire = readText) {
+    const vus = new Set();
+    const noter = (valeur, depuis) => {
+        if (valeur.startsWith(SITE)) valeur = `/${valeur.slice(SITE.length)}`;
+        else if (EXTERNAL.test(valeur)) return;
+        const u = valeur.startsWith('/') ? new URL(valeur.slice(1), ROOT) : new URL(valeur, new URL(depuis, ROOT));
+        vus.add(u.href.split(/[?#]/)[0].slice(ROOT.href.length));
+    };
+    for (const page of pagesDuDepot()) {
+        const doc = parseHTML(lire(page));
+        for (const { value } of localRefs(doc)) noter(value, page);
+        for (const m of byTag(doc, 'meta')) if (m.attrs.content?.startsWith(SITE)) noter(m.attrs.content, page);
+    }
+    for (const js of dossier('assets/js/').filter(f => f.endsWith('.js'))) {
+        for (const [chemin] of lire(js).matchAll(/assets\/(?:img|video)\/[\w.-]+/g)) noter(chemin, 'index.html');
+    }
+    for (const css of dossier('assets/css/').filter(f => f.endsWith('.css'))) {
+        for (const [, chemin] of lire(css).matchAll(/url\(\s*["']?([^"')]+)/g)) noter(chemin.trim(), css);
+    }
+    for (const bloc of parseMarkdown(lire('README.md')).filter(b => b.type === 'text')) {
+        for (const { src } of inline(bloc.text).images) noter(src, 'README.md');
+    }
+    return vus;
+}
+
+export function mediasSansUsage(lire = readText, fichiers = MEDIAS.flatMap(dossier)) {
+    const vus = usages(lire);
+    return fichiers.filter(f => !vus.has(f));
+}
+
+test('assets/img et assets/video : chaque média sert à une page, un script, une feuille de style ou au README', () => {
+    assert.deepEqual(mediasSansUsage(), []);
+});
+
+// Témoins : `lire` rend le fichier changé par `edits[fichier]`, les autres tels quels.
+const avec = edits => rel => (edits[rel] ?? (s => s))(readText(rel));
+const ogRetiree = s => s.replace(/<meta property="og:image"[^>]*>/, '');
+const sansOg = Object.fromEntries(['index.html', 'mesprojets.html', 'contact.html'].map(p => [p, ogRetiree]));
+const sansApercu = { 'README.md': s => s.replace('![Aperçu du portfolio](assets/img/og-banner.png)', '') };
+
+test('témoin : ancienne vignette de Sniper (sniper.jpg) laissée dans le dossier, elle est signalée', () => {
+    assert.deepEqual(mediasSansUsage(readText, [...MEDIAS.flatMap(dossier), 'assets/img/sniper.jpg']), ['assets/img/sniper.jpg']);
+});
+
+test('témoin : pages revenues à sniper.jpg, sniper.webp est signalé sans usage', () => {
+    const versJpg = s => s.replaceAll('sniper.webp', 'sniper.jpg');
+    assert.deepEqual(mediasSansUsage(avec({ 'index.html': versJpg, 'mesprojets.html': versJpg, 'proto/accueil.html': versJpg })),
+        ['assets/img/sniper.webp']);
+});
+
+test('témoin : og:image retirée des pages et aperçu retiré du README, og-banner.png est signalé', () => {
+    assert.deepEqual(mediasSansUsage(avec({ ...sansOg, ...sansApercu })), ['assets/img/og-banner.png']);
+});
+
+test('contre-témoin : og-banner.png gardé par og:image seule, ou par le README seul', () => {
+    assert.deepEqual(mediasSansUsage(avec(sansApercu)), []);
+    assert.deepEqual(mediasSansUsage(avec(sansOg)), []);
 });

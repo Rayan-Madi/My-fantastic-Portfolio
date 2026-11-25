@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { ROOT, loadPage, parseHTML, byId, byClass, byTag, descendants, text, readText } from './helpers/html.mjs';
 import { loadCSS, parseCSS, pageRules, rulesFor } from './helpers/css.mjs';
 import { cascaded, matches as selects } from './helpers/cascade.mjs';
-import { mp4Size } from './helpers/mp4.mjs';
+import { mp4Size, mp4Pistes } from './helpers/mp4.mjs';
 
 const PAGE = 'mesprojets.html';
 const LIGHTBOX_JS = 'assets/js/video-lightbox.js';
@@ -165,6 +165,9 @@ class FakeDialog extends FakeElement {
 class FakeVideo extends FakeElement {
     paused = true;
     loads = [];   // src présent à chaque load()
+    // Comme dans le navigateur : muted part de l'attribut du balisage, le volume de 1.
+    muted = this.hasAttribute('muted');
+    volume = 1;
     get src() { return this.getAttribute('src') ?? ''; }
     set src(value) { this.setAttribute('src', value); }
     get poster() { return this.getAttribute('poster') ?? ''; }
@@ -310,6 +313,8 @@ async function lightboxProblems(replace = {}) {
         const player = document.getElementById('video-lightbox-player');
         const title = document.getElementById('video-lightbox-title');
         const buttons = document.querySelectorAll('.play-demo');
+        const sonores = new Set(buttons.map(b => b.dataset.video)
+            .filter(v => mp4Pistes(readFileSync(new URL(v, ROOT))).includes('soun')));
         if (!(dialog instanceof FakeDialog) || !(player instanceof FakeVideo) || !title || !buttons.length) {
             return ['dialog, lecteur, titre ou boutons .play-demo introuvables'];
         }
@@ -333,6 +338,11 @@ async function lightboxProblems(replace = {}) {
                     `affiche = ${player.getAttribute('poster')}`);
                 check(title.textContent === btn.dataset.title, `titre = ${title.textContent}`);
                 check(!player.paused, 'lecture non lancée');
+                // AITHAN (assistant vocal) garde sa piste audio : le lecteur ne la coupe pas.
+                if (sonores.has(btn.dataset.video)) {
+                    check(!player.muted && !player.hasAttribute('muted') && player.volume > 0,
+                        `son coupé (muted ${player.muted}, attribut muted ${player.hasAttribute('muted')}, volume ${player.volume})`);
+                }
                 check(document.body.style.overflow === 'hidden', 'page défilable sous la lightbox');
                 check(!page.visited.length, `la page part vers ${page.visited.at(-1)} au lieu d'ouvrir la lightbox`);
                 for (const attr of ['role', 'aria-modal', 'aria-hidden']) check(!dialog.hasAttribute(attr), `${attr} posé sur le dialog`);
@@ -414,6 +424,14 @@ const LIGHTBOX_WITNESSES = [
         () => broken(LIGHTBOX_JS, 'player.load();', ''), ['tampon pas libéré']],
     ['lecture non lancée',
         () => broken(LIGHTBOX_JS, 'player.play().catch(', 'Promise.resolve().catch('), ['lecture non lancée']],
+    // Son d'AITHAN : coupé par le balisage ou par le script, il est signalé.
+    ['lecteur muet dans le balisage',
+        () => broken(PAGE, '<video id="video-lightbox-player" controls', '<video id="video-lightbox-player" muted controls'),
+        ['AITHAN, deux questions et ses réponses (avec le son), Échap : son coupé (muted true']],
+    ['lecteur rendu muet à l\'ouverture',
+        () => broken(LIGHTBOX_JS, 'player.src = src;', 'player.src = src; player.muted = true;'), ['(avec le son), × : son coupé (muted true']],
+    ['volume mis à zéro à l\'ouverture',
+        () => broken(LIGHTBOX_JS, 'player.src = src;', 'player.src = src; player.volume = 0;'), ['(avec le son), fond : son coupé', 'volume 0)']],
     ['écoute keydown Échap remise (ancien code)',
         () => broken(LIGHTBOX_JS, beforeEnd("    document.addEventListener('keydown', function (e) { if (e.code === 'Escape' && lightbox.classList.contains('open')) lightbox.close(); });")),
         ['écoute keydown']],
