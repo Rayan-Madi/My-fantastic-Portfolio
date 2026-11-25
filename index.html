@@ -113,7 +113,7 @@
                     </a>
                 </div>
                 <div class="project-grid">
-                    <a class="project-card reveal" href="mesprojets.html#sniper">
+                    <a class="project-card reveal" href="mesprojets.html#sniper" data-project="sniper">
                         <div class="project-cover">
                             <span class="badge">
                                 <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-play"></use></svg>
@@ -126,20 +126,29 @@
                             </div>
                         </div>
                     </a>
-                    <a class="project-card reveal" href="mesprojets.html#femed">
+                    <a class="project-card reveal" href="mesprojets.html#aithan" data-project="aithan">
+                        <div class="project-cover">
+                            <img src="assets/img/aithan.webp" alt="AITHAN, interface de l'assistant vocal" loading="lazy">
+                            <div class="project-title">
+                                <h3>AITHAN</h3>
+                                <p>PYTHON · OLLAMA</p>
+                            </div>
+                        </div>
+                    </a>
+                    <a class="project-card reveal" href="mesprojets.html#femed" data-project="femed">
                         <div class="project-cover">
                             <span class="badge live">
                                 <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-live"></use></svg>
                                 EN LIGNE
                             </span>
-                            <img src="assets/img/femed.webp" alt="FEMED, site d'une ONG internationale" loading="lazy">
+                            <img src="assets/img/femed.webp" alt="FEMED, carte des associations membres" loading="lazy">
                             <div class="project-title">
                                 <h3>FEMED</h3>
                                 <p>PHP · WORDPRESS</p>
                             </div>
                         </div>
                     </a>
-                    <a class="project-card reveal" href="mesprojets.html#battle">
+                    <a class="project-card reveal" href="mesprojets.html#battle" data-project="battle">
                         <div class="project-cover">
                             <span class="badge">
                                 <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-play"></use></svg>
@@ -222,16 +231,18 @@
             drag: true,
             hud: { left: document.getElementById('hud-l'), right: document.getElementById('hud-r') },
             nodes: [
-                { name: 'SNIPER',          stack: 'Three.js, WebGL, multijoueur', url: 'mesprojets.html#sniper',  color: '#35d6e8', x: -235, z: -25, h: 48, m: 46 },
-                { name: 'FEMED',           stack: 'PHP, WordPress, en ligne',     url: 'mesprojets.html#femed',   color: '#f43f6e', x:  -80, z:  85, h: 30, m: 40 },
-                { name: 'BATTLE OF ROLES', stack: 'Python, Flask, MySQL',         url: 'mesprojets.html#battle',  color: '#f43f6e', x:   95, z: -50, h: 38, m: 34 }
+                { id: 'sniper', name: 'SNIPER',          stack: 'Three.js, WebGL, multijoueur', url: 'mesprojets.html#sniper', color: '#35d6e8', x: -235, z: -25, h: 48, m: 46 },
+                { id: 'aithan', name: 'AITHAN',          stack: 'Python, Ollama, IA locale',    url: 'mesprojets.html#aithan', color: '#9a58eb', x:  150, z:  95, h: 40, m: 40 },
+                { id: 'femed',  name: 'FEMED',           stack: 'PHP, WordPress, en ligne',     url: 'mesprojets.html#femed',  color: '#f5436f', x:  -80, z:  85, h: 30, m: 40 },
+                { id: 'battle', name: 'BATTLE OF ROLES', stack: 'Python, Flask, MySQL',         url: 'mesprojets.html#battle', color: '#35d6e8', x:   95, z: -50, h: 38, m: 34 }
             ]
         });
 
         // Survoler une vignette allume son nœud : la scène réagit au contenu réel
+        // Le lien passe par l'identifiant (data-project = id du nœud), jamais par l'ordre.
         if (galaxy) {
-            document.querySelectorAll('.project-card').forEach((card, i) => {
-                const node = galaxy.objs[i];
+            document.querySelectorAll('.project-card[data-project]').forEach(card => {
+                const node = galaxy.objs.find(it => it.d.id === card.dataset.project);
                 if (!node) return;
                 ['mouseenter', 'focus'].forEach(ev => card.addEventListener(ev, () => node.hot = true));
                 ['mouseleave', 'blur'].forEach(ev => card.addEventListener(ev, () => node.hot = false));

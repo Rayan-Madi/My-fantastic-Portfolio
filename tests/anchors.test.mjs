@@ -229,7 +229,7 @@ const transformOf = (id, w) => `mesprojets.html#${id}, ${w} px : <article#${id}>
 const MOVING = (id, w) => `${transformOf(id, w)} en transition au défilement (apparue avant :target)`;
 const EARLY = (id, w) => `${transformOf(id, w)} en transition au défilement (:target avant l'apparition)`;
 const RISES = (id, w) => `${transformOf(id, w)} translateY(9px) puis none`;
-const expected = (...kinds) => ['femed', 'battle'].flatMap(id => ANCHOR_WIDTHS.flatMap(w => kinds.map(k => k(id, w))));
+const expected = (...kinds) => ['aithan', 'femed', 'battle'].flatMap(id => ANCHOR_WIDTHS.flatMap(w => kinds.map(k => k(id, w))));
 const CSS_WITNESSES = [
     ['base.css d\'avant la correction (aucune règle :target)', src => src.replace(TARGET_RULE, ''),
         expected(MOVING, RISES)],

@@ -19,7 +19,7 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
  * @param {object} o
  * @param {HTMLCanvasElement} o.canvas
  * @param {HTMLElement}       o.host      élément qui donne ses dimensions au rendu
- * @param {Array}             o.nodes     projets : { name, url, color, x, z, h, m }
+ * @param {Array}             o.nodes     projets : { id, name, stack, url, color, x, z, h, m, hidden }
  * @param {boolean}           o.labels    étiquettes HTML cliquables sur les nœuds
  * @param {HTMLElement}       o.labelBox  conteneur des étiquettes
  * @param {boolean}           o.dive      la caméra plonge à mesure qu'on scrolle
@@ -163,7 +163,7 @@ export function initScene(o) {
             a.className = 'node-link';
             a.href = d.url;
             a.textContent = d.name;
-            a.setAttribute('aria-label', `${d.name} — ${d.stack}`);
+            a.setAttribute('aria-label', `${d.name}, ${d.stack}`);
             if (/^https?:/.test(d.url)) { a.target = '_blank'; a.rel = 'noopener'; }
             ['mouseenter', 'focus'].forEach(ev => a.addEventListener(ev, () => item.hot = true));
             ['mouseleave', 'blur'].forEach(ev => a.addEventListener(ev, () => item.hot = false));
