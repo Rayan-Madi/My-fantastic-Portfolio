@@ -5,40 +5,29 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { runInNewContext, Script } from 'node:vm';
+import { Script } from 'node:vm';
 import { register } from 'node:module';
 import { attachDrag } from '../assets/js/drag.js';
-import { PAGES, ROOT, loadPage, parseHTML, byTag, byId, descendants, text, readText, fileExists } from './helpers/html.mjs';
+import { PAGES, ROOT, parseHTML, byTag, byId, descendants, text, readText, fileExists } from './helpers/html.mjs';
 import { loadCSS, rulesFor, pageRules } from './helpers/css.mjs';
 import { cascaded } from './helpers/cascade.mjs';
-
-const moduleScript = page => byTag(loadPage(page), 'script').filter(s => s.attrs.type === 'module').map(text).join('\n');
+import { SCENE, THREE_SPEC, asScript, fakeThree, listened, pageModule, runPageModule, runScene } from './helpers/scene.mjs';
 
 test('accueil : glisser activé', () => {
-    assert.match(moduleScript('index.html'), /drag:\s*true/);
+    assert.match(pageModule('index.html'), /drag:\s*true/);
 });
 
 test('Projets et Contact : scène décorative, sans glisser', () => {
-    for (const page of ['mesprojets.html', 'contact.html']) assert.doesNotMatch(moduleScript(page), /drag:/, page);
+    for (const page of ['mesprojets.html', 'contact.html']) assert.doesNotMatch(pageModule(page), /drag:/, page);
 });
 
 /* ─── Glisser : l'option que la scène reçoit vraiment ─────
    Les deux tests ci-dessus cherchent « drag: » dans le texte du module :
    `// drag: true,` passait sur l'accueil. Ici le module de chaque page
-   est exécuté, initScene et document remplacés par des doublures, et
-   l'on lit l'option drag que la scène reçoit. Seule la ligne d'import de
-   la scène est retirée ; tout autre import fait échouer le test. */
-const SCENE_IMPORT = "import { initScene } from './assets/js/scene.js';";
-function sceneCalls(src) {
-    const body = src.replace(SCENE_IMPORT, '');
-    if (body === src) throw new Error('import de initScene introuvable dans le module');
-    const calls = [];
-    runInNewContext(`'use strict';\n${body}`, {
-        initScene: o => { calls.push(o); return null; },
-        document: { getElementById: id => ({ id }), querySelectorAll: () => [] }
-    });
-    return calls;
-}
+   est exécuté par runPageModule (helpers/scene.mjs), initScene et
+   document remplacés par des doublures, et l'on lit l'option drag que la
+   scène reçoit. Seule la ligne d'import de la scène est retirée ; tout
+   autre import fait échouer le test. */
 
 /* Spec 3.6 : à l'accueil, pointerdown est écouté sur #scene-band, la
    bande qui reçoit touch-action: pan-y pinch-zoom (tests de la cascade,
@@ -48,8 +37,8 @@ function sceneCalls(src) {
    de souris sur le texte d'accueil tournerait la caméra. La doublure de
    getElementById rend { id } : l'hôte se lit par son identifiant. */
 const BAND_ID = 'scene-band';
-function dragProblems(page, src = moduleScript(page)) {
-    const calls = sceneCalls(src);
+function dragProblems(page, src = pageModule(page)) {
+    const calls = runPageModule(src);
     if (calls.length !== 1) return [`${page} : ${calls.length} appel(s) à initScene, 1 attendu`];
     const { drag, host } = calls[0], home = page === 'index.html', out = [];
     if (!(home ? drag === true : !drag)) out.push(`${page} : drag = ${drag}, attendu ${home ? 'true' : 'absent ou faux'}`);
@@ -78,7 +67,7 @@ const DRAG_DEFECTS = [
 ];
 for (const [name, page, defect] of DRAG_DEFECTS) {
     test(`témoin : ${name} est signalé`, () => {
-        const src = moduleScript(page), broken = defect(src);
+        const src = pageModule(page), broken = defect(src);
         assert.notEqual(broken, src, `le défaut doit modifier le module de ${page}`);
         const found = dragProblems(page, broken);
         assert.ok(found.length > 0 && found.every(p => p.startsWith(`${page} : `)), `signalé : ${JSON.stringify(found)}`);
@@ -105,116 +94,16 @@ test('bande de galaxie : défilement vertical et zoom laissés au navigateur', (
    Les gardes de rotation, de branchement et de mouvement réduit lisaient
    des lignes de scene.js : une autre écriture du même défaut passait (une
    caméra placée sans l'angle, drag remis à zéro après chaque image). La
-   scène tourne donc pour de vrai, dans un contexte vm : THREE remplacé par
-   une doublure qui garde la position de la caméra et des sphères, le
-   navigateur par de petites doublures (matchMedia, document, window,
-   requestAnimationFrame, IntersectionObserver), drag.js tel quel. Les
-   images avancent à la main, 16 ms chacune, et l'on lit ce que la page
-   montrerait : la caméra, la hauteur du nœud, les écouteurs posés sur
-   l'hôte, le canevas, window et document. Seuls les imports et l'export
-   sont réécrits ; un import mis en commentaire le reste, et le nom manque
-   à l'exécution comme dans le navigateur. Math.random rend 0 : la phase
-   de respiration du nœud est fixe. */
-const SCENE = readText('assets/js/scene.js');
-const IMPORTS = /import\s+(?:\*\s+as\s+(\w+)|(\{[^}]*\}))\s+from\s+'([^']+)';/g;
-const asScript = src => `'use strict';\nMath.random = () => 0;\n${src
-    .replace(IMPORTS, (_, ns, names, spec) => `const ${ns ?? names} = __import('${spec}');`)
-    .replace('export function initScene(', 'function initScene(')}\n;initScene`;
-
-// Doublure à tout faire : propriété, appel ou new rendent une doublure,
-// et une doublure lue comme nombre (opacité réécrite par +=) vaut 0.
-function anything() {
-    const props = new Map();
-    return new Proxy(function () {}, {
-        get(_, key) {
-            if (key === Symbol.toPrimitive) return () => 0;
-            if (key === 'then') return undefined;
-            if (!props.has(key)) props.set(key, anything());
-            return props.get(key);
-        },
-        set(_, key, value) { props.set(key, value); return true; },
-        apply: () => anything(),
-        construct: () => anything()
-    });
-}
-
-// THREE : seuls les objets dont on lit la position sont de vraies classes.
-class Vec3 {
-    constructor(x = 0, y = 0, z = 0) { this.set(x, y, z); }
-    set(x, y, z) { Object.assign(this, { x, y, z }); return this; }
-    copy(v) { return this.set(v.x, v.y, v.z); }
-    project() { return this; }
-}
-function fakeThree() {
-    const made = { cameras: [], meshes: [] };
-    class Object3D {
-        constructor(material) { this.material = material ?? anything(); this.position = new Vec3(); this.scale = anything(); }
-        lookAt() {}
-        updateProjectionMatrix() {}
-        computeLineDistances() {}
-    }
-    const own = {
-        Vector3: Vec3,
-        PerspectiveCamera: class extends Object3D { constructor() { super(); made.cameras.push(this); } },
-        Mesh: class extends Object3D { constructor(geometry, material) { super(material); made.meshes.push(this); } },
-        Sprite: class extends Object3D { constructor(material) { super(material); } },
-        LineSegments: class extends Object3D { constructor(geometry, material) { super(material); } }
-    };
-    return { made, THREE: new Proxy(own, { get: (t, key) => t[key] ?? anything() }) };
-}
+   scène tourne donc pour de vrai, par runScene (helpers/scene.mjs, harnais
+   partagé avec projects-home.test.mjs) : THREE doublé, navigateur doublé,
+   drag.js tel quel, images avancées à la main, 16 ms chacune. On lit ce
+   que la page montrerait : la caméra, la hauteur du nœud, les écouteurs
+   posés sur l'hôte, le canevas, window et document. */
 
 // Bouton gauche ou doigt, valeurs du navigateur (voir drag.test.mjs).
 const BUTTONS = { pointerdown: [0, 1], pointermove: [-1, 1], pointerup: [0, 0], pointercancel: [-1, 0] };
 const pointer = (where, type, clientX) => where.dispatchEvent(Object.assign(new Event(type),
     { clientX, isPrimary: true, button: BUTTONS[type][0], buttons: BUTTONS[type][1] }));
-
-// EventTarget qui note le type de chaque écouteur posé.
-function listened(log) {
-    const target = new EventTarget(), add = target.addEventListener.bind(target);
-    target.addEventListener = (type, ...rest) => { log.push(type); add(type, ...rest); };
-    return target;
-}
-
-// Three.js minifié (tâche 13) : la doublure répond à ce seul chemin. Tout
-// autre import, l'ancien three.module.js compris, fait planter la scène.
-const THREE_SPEC = '../vendor/three.module.min.js';
-
-// Pose de repos fixée (camY, radius) et un nœud, tels qu'une page les passe.
-const POSE = { camY: 100, radius: 300 };
-const NODE = { name: 'ESSAI', stack: 'test', url: 'mesprojets.html', color: '#35d6e8', x: 60, z: -40, h: 30, m: 20 };
-
-function runScene(options, { src = SCENE, reduce = false, hostTop = 0, three = fakeThree } = {}) {
-    const { made, THREE } = three();
-    const listeners = { host: [], canvas: [], window: [], document: [] };
-    let top = hostTop;   // haut de l'hôte dans la fenêtre, déplacé par scrollTo
-    const host = Object.assign(listened(listeners.host), { getBoundingClientRect: () => ({ top, width: 1000, height: 600 }) });
-    const canvas = Object.assign(listened(listeners.canvas), { style: {}, getBoundingClientRect: () => ({ width: 1000, height: 600 }) });
-    const win = listened(listeners.window);
-    const document = Object.assign(listened(listeners.document), { hidden: false, createElement: () => anything() });
-    // Une requête inconnue fait échouer : pas de réponse inventée.
-    const media = { '(prefers-reduced-motion: reduce)': reduce, '(prefers-reduced-motion: no-preference)': !reduce, '(max-width: 820px)': false };
-    const modules = { [THREE_SPEC]: THREE, './drag.js': { attachDrag } };
-    let now = 0, queued = [];
-    const imports = [];
-    const initScene = runInNewContext(asScript(src), {
-        __import: spec => { if (!(spec in modules)) throw new Error(`import inattendu : ${spec}`); imports.push(spec); return modules[spec]; },
-        matchMedia: q => { if (!(q in media)) throw new Error(`matchMedia : requête inattendue ${q}`); return { matches: media[q] }; },
-        document, window: win,
-        addEventListener: (...args) => win.addEventListener(...args),
-        requestAnimationFrame: cb => queued.push(cb),
-        IntersectionObserver: class { observe() {} },
-        performance: { now: () => now },
-        devicePixelRatio: 1
-    }, { filename: 'assets/js/scene.js' });
-    initScene({ canvas, host, nodes: [NODE], ...POSE, ...options });
-    return {
-        host, win, listeners, imports,
-        step() { now += 16; const due = queued; queued = []; due.forEach(cb => cb(now)); },
-        scrollTo(hostTopNow) { top = hostTopNow; },
-        camera: () => ({ ...made.cameras[0].position }),
-        heights: () => made.meshes.map(m => m.position.y)
-    };
-}
 
 const round = x => Math.round(x * 1e9) / 1e9 + 0;
 const angleOf = p => Math.atan2(p.x, p.z);
@@ -706,15 +595,17 @@ export async function resolve(specifier, context, next) {
 }`;
 register(`data:text/javascript,${encodeURIComponent(ALONE_HOOKS)}`);
 
-// La vraie bibliothèque, sauf WebGLRenderer ; caméras et sphères notées comme par fakeThree.
+// La vraie bibliothèque, sauf WebGLRenderer ; caméras, sphères et halos
+// notés comme par fakeThree (helpers/scene.mjs).
 const realThree = lib => () => {
     if (typeof lib.WebGLRenderer !== 'function') throw new Error('WebGLRenderer absent de la bibliothèque');
-    const made = { cameras: [], meshes: [] };
+    const made = { cameras: [], meshes: [], sprites: [] };
     const THREE = {
         ...lib,
         WebGLRenderer: class { info = { render: { triangles: 0, calls: 0 } }; setClearAlpha() {} setPixelRatio() {} setSize() {} render() {} },
         PerspectiveCamera: class extends lib.PerspectiveCamera { constructor(...a) { super(...a); made.cameras.push(this); } },
-        Mesh: class extends lib.Mesh { constructor(...a) { super(...a); made.meshes.push(this); } }
+        Mesh: class extends lib.Mesh { constructor(...a) { super(...a); made.meshes.push(this); } },
+        Sprite: class extends lib.Sprite { constructor(...a) { super(...a); made.sprites.push(this); } }
     };
     return { made, THREE };
 };

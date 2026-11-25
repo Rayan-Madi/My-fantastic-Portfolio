@@ -1,14 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
-import { runInNewContext } from 'node:vm';
 import { loadPage, parseHTML, all, byClass, byTag, byId, hasClass, descendants, text, norm, readText, idsIn } from './helpers/html.mjs';
+import { SCENE, pageModule, runPageModule, runScene } from './helpers/scene.mjs';
 
 export const ACCUEIL = ['sniper', 'aithan', 'femed', 'battle'];
 const COULEURS = { sniper: '#35d6e8', aithan: '#9a58eb', femed: '#f5436f', battle: '#35d6e8' };
-const SCENE_IMPORT = /import \{ initScene \} from '\.\/assets\/js\/scene\.js';/;
 
-const moduleAccueil = () => byTag(loadPage('index.html'), 'script').filter(s => s.attrs.type === 'module').map(text).join('\n');
+const moduleAccueil = () => pageModule('index.html');
 
 /* ─── Doublure de document ─────────────────────────────────
    querySelectorAll applique vraiment son sélecteur à l'arbre de
@@ -39,23 +38,15 @@ function elementFactice(n) {
 }
 
 // Un même élément de la page rend toujours la même doublure.
-function documentFactice(doc = loadPage('index.html')) {
+function documentFactice(doc) {
     const doublures = new Map();
     const doubler = n => { if (!doublures.has(n)) doublures.set(n, elementFactice(n)); return doublures.get(n); };
     return { doubler, document: { getElementById: id => ({ id }), querySelectorAll: sel => all(doc, filtre(sel)).map(doubler) } };
 }
 
-// Exécute le module de l'accueil avec une scène factice (objs) et un document doublé.
-function executerAccueil(objs, document = documentFactice().document, src = moduleAccueil()) {
-    const corps = src.replace(SCENE_IMPORT, '');
-    if (corps === src) throw new Error('import de initScene introuvable');
-    const appels = [];
-    runInNewContext(`'use strict';\n${corps}`, {
-        initScene: o => { appels.push(o); return objs ? { objs } : null; },
-        document
-    });
-    return appels;
-}
+// Options que le module de l'accueil passe à initScene (runPageModule,
+// helpers/scene.mjs : sans WebGL, initScene rend null).
+const optionsAccueil = (src = moduleAccueil()) => runPageModule(src)[0];
 
 test('vignettes : quatre projets dans l\'ordre, data-project et lien vers la fiche', () => {
     const cartes = byClass(loadPage('index.html'), 'project-card');
@@ -105,7 +96,7 @@ for (const [nom, defaut] of DEFAUTS_VIGNETTES) {
 }
 
 test('nœuds de galaxie : mêmes identifiants, liens vers les fiches, couleur par catégorie', () => {
-    const [appel] = executerAccueil(null);
+    const appel = optionsAccueil();
     // Array.from : le tableau du module vient du contexte vm (autre Array.prototype),
     // deepEqual le refuserait même à contenu égal.
     assert.deepEqual(Array.from(appel.nodes, n => n.id), ACCUEIL);
@@ -129,11 +120,11 @@ const ETAPES = [[1, 'mouseenter'], [1, 'mouseleave'], [3, 'focus'], [3, 'blur']]
 const allume = id => Object.fromEntries(ACCUEIL.map(k => [k, k === id]));
 const ATTENDU = [allume('aithan'), allume(null), allume('battle'), allume(null)];
 
-function survol(src) {
+function survol(src = moduleAccueil()) {
     const doc = loadPage('index.html');
     const objs = [...ACCUEIL].reverse().map(id => ({ d: { id }, hot: false }));
     const { document, doubler } = documentFactice(doc);
-    executerAccueil(objs, document, src);
+    runPageModule(src, { galaxy: { objs }, document });
     const cartes = byClass(doc, 'project-card').map(doubler);
     return ETAPES.map(([i, ev]) => {
         cartes[i].declencher(ev);
@@ -160,73 +151,18 @@ for (const [nom, defaut] of DEFAUTS_SURVOL) {
 }
 
 /* ─── Scène de l'accueil exécutée ──────────────────────────
-   scene.js tourne dans un contexte vm avec les options que le module de
-   l'accueil lui passe vraiment. THREE est une doublure qui garde la
-   position et la taille des sphères et des halos ; createElement('a')
-   rend un lien qui note ses attributs ; la boucle d'animation ne démarre
-   pas. On lit ce que la page montrerait : les liens des étiquettes et la
-   place des halos. Imports réécrits comme dans scene.test.mjs : un import
-   inconnu fait échouer. */
-const SCENE_JS = readText('assets/js/scene.js');
-const IMPORTS = /import\s+(?:\*\s+as\s+(\w+)|(\{[^}]*\}))\s+from\s+'([^']+)';/g;
-const enScript = src => `'use strict';\n${src
-    .replace(IMPORTS, (_, ns, noms, spec) => `const ${ns ?? noms} = __import('${spec}');`)
-    .replace('export function initScene(', 'function initScene(')}\n;initScene`;
-
-// Doublure à tout faire : propriété, appel ou new rendent une doublure.
-function doublure() {
-    const props = new Map();
-    return new Proxy(function () {}, {
-        get(_, key) {
-            if (key === Symbol.toPrimitive) return () => 0;
-            if (key === 'then') return undefined;
-            if (!props.has(key)) props.set(key, doublure());
-            return props.get(key);
-        },
-        set(_, key, value) { props.set(key, value); return true; },
-        apply: () => doublure(),
-        construct: () => doublure()
-    });
-}
-
-function executerScene(options, src = SCENE_JS) {
-    const liens = [], halos = [];
-    class Vec3 {
-        constructor(x = 0, y = 0, z = 0) { this.set(x, y, z); }
-        set(x, y, z) { Object.assign(this, { x, y, z }); return this; }
-        copy(v) { return this.set(v.x, v.y, v.z); }
-    }
-    class Objet3D {
-        constructor() { this.position = new Vec3(); this.taille = 1; this.scale = { setScalar: s => { this.taille = s; } }; this.material = doublure(); }
-        computeLineDistances() {}
-    }
-    const propres = { Vector3: Vec3, Mesh: Objet3D, LineSegments: Objet3D, Sprite: class extends Objet3D { constructor() { super(); halos.push(this); } } };
-    const THREE = new Proxy(propres, { get: (t, k) => t[k] ?? doublure() });
-    const lien = () => {
-        const attrs = {};
-        return { style: {}, setAttribute: (k, v) => { attrs[k] = String(v); }, getAttribute: k => attrs[k] ?? null, addEventListener() {} };
-    };
-    const modules = { '../vendor/three.module.min.js': THREE, './drag.js': { attachDrag() {} } };
-    const MEDIA = ['(prefers-reduced-motion: reduce)', '(max-width: 820px)'];
-    const initScene = runInNewContext(enScript(src), {
-        __import: spec => { if (!(spec in modules)) throw new Error(`import inattendu : ${spec}`); return modules[spec]; },
-        matchMedia: q => { if (!MEDIA.includes(q)) throw new Error(`matchMedia : requête inattendue ${q}`); return { matches: false }; },
-        document: { hidden: false, addEventListener() {}, createElement: tag => tag === 'a' ? lien() : doublure() },
-        window: {}, addEventListener() {}, requestAnimationFrame() {},
-        IntersectionObserver: class { observe() {} },
-        performance: { now: () => 0 }, devicePixelRatio: 1
-    }, { filename: 'assets/js/scene.js' });
-    const surface = { style: {}, addEventListener() {}, getBoundingClientRect: () => ({ top: 0, width: 1000, height: 600 }) };
-    initScene({ ...options, canvas: surface, host: surface, labelBox: { appendChild: a => liens.push(a) } });
-    return { liens, halos };
-}
+   scene.js tourne par runScene (helpers/scene.mjs, harnais partagé avec
+   scene.test.mjs) avec les options que le module de l'accueil lui passe
+   vraiment ; canevas, hôte et boîte des étiquettes sont ceux du harnais,
+   la boucle d'animation n'avance pas. On lit ce que la page montrerait :
+   les liens des étiquettes et la place des halos. */
 
 /* Étiquettes : un lien par nœud, vers la fiche, dont le nom accessible
    est « nom, technologies ». Lu sur les liens que scene.js crée, donc un
    tiret cadratin remis par concaténation ou par — se voit aussi. */
-function etiquettes(src = SCENE_JS) {
-    const [appel] = executerAccueil(null);
-    const vues = executerScene(appel, src).liens
+function etiquettes(src = SCENE) {
+    const appel = optionsAccueil();
+    const vues = runScene(appel, { src }).labels
         .map(a => ({ texte: a.textContent, href: a.href, label: a.getAttribute('aria-label') ?? a.ariaLabel }));
     const attendues = Array.from(appel.nodes, n => ({ texte: n.name, href: n.url, label: `${n.name}, ${n.stack}` }));
     return { vues, attendues };
@@ -246,8 +182,8 @@ const DEFAUTS_ETIQUETTE = [
 ];
 for (const [nom, remplacement] of DEFAUTS_ETIQUETTE) {
     test(`témoin des étiquettes : ${nom} est signalé`, () => {
-        const casse = SCENE_JS.replace(ARIA, remplacement);
-        assert.notEqual(casse, SCENE_JS, 'le défaut doit modifier scene.js');
+        const casse = SCENE.replace(ARIA, remplacement);
+        assert.notEqual(casse, SCENE, 'le défaut doit modifier scene.js');
         const { vues, attendues } = etiquettes(casse);
         assert.notDeepEqual(vues, attendues);
     });
@@ -255,14 +191,15 @@ for (const [nom, remplacement] of DEFAUTS_ETIQUETTE) {
 
 /* Halos : deux halos qui se chevauchent se fondent en une seule tache et
    l'on ne voit plus qu'un nœud. Rayon d'un halo : la moitié de la taille
-   du sprite que scene.js pose ; distance mesurée au sol (x, z). */
+   du sprite que scene.js pose (scale.setScalar) ; distance mesurée au sol
+   (x, z). */
 function chevauchements(src = moduleAccueil()) {
-    const [appel] = executerAccueil(null, undefined, src);
-    const { halos } = executerScene(appel);
+    const appel = optionsAccueil(src);
+    const halos = runScene(appel).halos();
     if (halos.length !== appel.nodes.length) return [`${halos.length} halos pour ${appel.nodes.length} nœuds`];
     const out = [];
     halos.forEach((a, i) => halos.forEach((b, j) => {
-        if (j > i && Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z) < (a.taille + b.taille) / 2)
+        if (j > i && Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z) < (a.scale.x + b.scale.x) / 2)
             out.push(`${appel.nodes[i].id} et ${appel.nodes[j].id}`);
     }));
     return out;

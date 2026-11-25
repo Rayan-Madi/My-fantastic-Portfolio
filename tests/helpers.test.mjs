@@ -5,6 +5,7 @@ import { parseCSS, rulesFor } from './helpers/css.mjs';
 import { matches, specificity, cascaded } from './helpers/cascade.mjs';
 import { parseMarkdown, inline, decodeEntities, sectionBlocks, commands } from './helpers/markdown.mjs';
 import { mp4Size } from './helpers/mp4.mjs';
+import { THREE_SPEC, runScene, runPageModule } from './helpers/scene.mjs';
 
 test('HTML : imbrication, éléments vides et contenu de script', () => {
     const doc = parseHTML(`<div class="a"><img src="x.png"><p class="b">un <em>deux</em></p>
@@ -285,4 +286,68 @@ test('MP4 : taille lue dans le tkhd de la piste vidéo, piste audio (0×0) ignor
     assert.deepEqual(mp4Size(file), { width: 1000, height: 891.5 });
     assert.throws(() => mp4Size(box('moov', box('trak', tkhd(0, 0)))), /aucune piste vidéo/);
     assert.throws(() => mp4Size(file.subarray(0, file.length - 10)), /tronquée/);
+});
+
+/* ─── Scène exécutée (helpers/scene.mjs) ───────────────────
+   Le seul harnais de scene.js et des modules de page : sources
+   minuscules, écrites pour l'occasion. */
+const SCENE_LINE = "import { initScene } from './assets/js/scene.js';";
+const miniScene = body => `import * as THREE from '${THREE_SPEC}';\nimport { attachDrag } from './drag.js';\n`
+    + `export function initScene(o) {\n${body}\n}`;
+
+test('scène exécutée : imports réécrits dans l\'ordre, export retiré, import inconnu refusé', () => {
+    const run = runScene({}, { src: miniScene('return `${typeof THREE.Vector3} ${typeof attachDrag}`;') });
+    assert.equal(run.galaxy, 'function function');
+    assert.deepEqual(run.imports, [THREE_SPEC, './drag.js']);
+    assert.throws(() => runScene({}, { src: "import { x } from './autre.js';\nexport function initScene() {}" }),
+        /import inattendu : \.\/autre\.js/);
+});
+
+test('scène exécutée : une seule liste de requêtes matchMedia, réponses suivant reduce, toute autre refusée', () => {
+    const asks = ['(prefers-reduced-motion: reduce)', '(prefers-reduced-motion: no-preference)', '(max-width: 820px)'];
+    const src = miniScene(`return ${JSON.stringify(asks)}.map(q => matchMedia(q).matches).join();`);
+    assert.equal(runScene({}, { src }).galaxy, 'false,true,false');
+    assert.equal(runScene({}, { src, reduce: true }).galaxy, 'true,false,false');
+    assert.throws(() => runScene({}, { src: miniScene("matchMedia('(min-width: 821px)');") }),
+        /matchMedia : requête inattendue \(min-width: 821px\)/);
+});
+
+test('scène exécutée : canevas, hôte et boîte des étiquettes du harnais, à la place de ceux de la page', () => {
+    const src = miniScene(`o.host.addEventListener('pointerdown', () => {});
+        o.canvas.addEventListener('click', () => {});
+        const a = document.createElement('a');
+        a.href = o.url;
+        a.setAttribute('aria-label', 'nom, technologies');
+        o.labelBox.appendChild(a);`);
+    const run = runScene({ url: 'p.html#x', host: { id: 'scene-band' }, canvas: { id: 'scene' }, labelBox: { id: 'labels' } }, { src });
+    assert.deepEqual([run.listeners.host, run.listeners.canvas], [['pointerdown'], ['click']]);
+    assert.deepEqual(run.labels.map(a => [a.href, a.getAttribute('aria-label'), a.getAttribute('title')]), [['p.html#x', 'nom, technologies', null]]);
+});
+
+test('scène exécutée : THREE doublé garde caméra, sphères et halos, le reste répond sans planter', () => {
+    const src = miniScene(`const m = new THREE.Mesh(null, null);
+        m.position.set(1, 2, 3);
+        m.scale.setScalar(4);
+        const s = new THREE.Sprite(null);
+        s.position.copy(m.position);
+        s.scale.setScalar(5);
+        new THREE.PerspectiveCamera(48, 1, 1, 2000).position.set(7, 8, 9);
+        return +new THREE.Color('#fff').clone().lerp(null, .5).r;`);
+    const run = runScene({}, { src });
+    assert.equal(run.galaxy, 0);
+    assert.deepEqual(run.camera(), { x: 7, y: 8, z: 9 });
+    assert.deepEqual(run.heights(), [2]);
+    assert.deepEqual(run.halos().map(h => [{ ...h.position }, { ...h.scale }]), [[{ x: 1, y: 2, z: 3 }, { x: 5, y: 5, z: 5 }]]);
+});
+
+test('module de page exécuté : import de la scène retiré, options reçues, scène et document injectés', () => {
+    const page = `${SCENE_LINE}\nconst g = initScene({ host: document.getElementById('scene-band'), drag: true });\n`
+        + "if (g) document.querySelectorAll('.c').forEach(c => { c.vu = g.objs.length; });";
+    const [appel, ...reste] = runPageModule(page);
+    assert.deepEqual([appel.host.id, appel.drag, reste.length], ['scene-band', true, 0]);
+    const cartes = [{}];
+    runPageModule(page, { galaxy: { objs: [1, 2] }, document: { getElementById: id => ({ id }), querySelectorAll: () => cartes } });
+    assert.equal(cartes[0].vu, 2);
+    assert.throws(() => runPageModule('initScene({});'), /import de initScene introuvable/);
+    assert.throws(() => runPageModule(`${SCENE_LINE}\nimport { x } from './y.js';`), /Cannot use import statement/);
 });
