@@ -512,17 +512,58 @@ async function tuer(chemin) {
    outils de Windows) : ils vivent, mais ne répondent plus à rien. Un enfant
    d'Edge de courte durée peut sortir entre la liste et la suspension
    (relevé le 24/11 sous charge) : il est noté « parti ». Le test vérifie
-   ensuite qu'Edge ne répond vraiment plus. */
-function figer(pids) {
+   ensuite qu'Edge ne répond vraiment plus. Rend l'état de chaque pid. `entre`
+   est du PowerShell joué entre Get-Process ($x, pour le pid $p) et la
+   suspension : le test de figer y fait sortir le processus. Sorti après
+   Get-Process (voir le test qui suit), il est noté « parti » lui aussi : son
+   handle ne se lit plus, ou NtSuspendProcess rend
+   STATUS_PROCESS_IS_TERMINATING. Le try ne se montre pas ici : PowerShell
+   5.1 rend déjà $null quand la lecture du handle échoue. */
+const TERMINAISON = 0xC000010A | 0;   // STATUS_PROCESS_IS_TERMINATING, en entier signé comme PowerShell l'écrit
+function figer(pids, { entre = '' } = {}) {
     const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
         `Add-Type -Namespace Sonde -Name Ntdll -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h);'; ` +
-        `foreach ($p in $env:FIGER_PIDS.Split(',')) { $x = Get-Process -Id $p -ErrorAction SilentlyContinue; if ($x) { [Sonde.Ntdll]::NtSuspendProcess($x.Handle) } else { 'parti' } }`],
+        `foreach ($p in $env:FIGER_PIDS.Split(',')) { $x = Get-Process -Id $p -ErrorAction SilentlyContinue; ${entre} ` +
+        `$h = $null; if ($x) { try { $h = $x.Handle } catch {} }; ` +
+        `if ($null -eq $h) { 'parti' } else { $s = [Sonde.Ntdll]::NtSuspendProcess($h); if ($s -eq ${TERMINAISON}) { 'parti' } else { $s } } }`],
         { encoding: 'utf8', windowsHide: true, env: { ...process.env, FIGER_PIDS: pids.join(',') } });
     assert.equal(r.status, 0, r.stderr);
     const etats = r.stdout.split(/\s+/).filter(Boolean);
     assert.equal(etats.length, pids.length, `suspension : ${r.stdout}${r.stderr}`);
     assert.ok(etats.every(e => e === '0' || e === 'parti'), `suspension : ${r.stdout}`);
+    return etats;
 }
+
+/* Relevé le 25/11 (revue de la tâche 1) : un enfant d'Edge peut aussi sortir
+   après Get-Process. Entre Get-Process et la lecture du handle, $x.Handle
+   vaut $null : NtSuspendProcess échouait en « Impossible de convertir la
+   valeur Null en type System.IntPtr » et rien n'était écrit pour ce pid
+   (3 pid sur 16, suite lancée sous charge). Entre le handle et la
+   suspension, NtSuspendProcess rend STATUS_PROCESS_IS_TERMINATING
+   (-1073741558). Les deux sorties sont jouées pour de vrai sur un Node qui
+   attend, avec le cas déjà traité (sorti avant Get-Process). Son pid ne
+   peut pas être repris pendant figer : Node, bloqué dans spawnSync, garde
+   un handle sur lui (tué juste avant figer, sans rendre la main à la
+   boucle, il le garde aussi). Le vivant est le témoin : suspendu (0), pas
+   noté « parti ». */
+test('figer : un processus sorti avant ou après Get-Process est noté « parti », un vivant est suspendu', { skip: SANS_WINDOWS }, async () => {
+    const sortir = 'Stop-Process -Id $p -Force; Wait-Process -Id $p -ErrorAction SilentlyContinue;';
+    const cas = [
+        { nom: 'vivant', attendu: '0' },
+        { nom: 'sorti avant Get-Process', tue: true, attendu: 'parti' },
+        { nom: 'sorti avant la lecture du handle', entre: sortir, attendu: 'parti' },
+        { nom: 'sorti entre le handle et la suspension', entre: `$null = $x.Handle; ${sortir}`, attendu: 'parti' },
+    ];
+    for (const { nom, tue = false, entre = '', attendu } of cas) {
+        const p = await sansRapport();
+        try {
+            if (tue) p.kill();
+            assert.deepEqual(figer([p.pid], { entre }), [attendu], nom);
+        } finally {
+            p.kill();
+        }
+    }
+});
 
 const FERMEE = /connexion DevTools fermée/;
 
