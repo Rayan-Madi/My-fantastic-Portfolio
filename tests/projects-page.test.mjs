@@ -321,12 +321,20 @@ export function problemesLisibilite(doc, rules = pageRules(doc)) {
 }
 
 // Brief, étape 5 : libellé à gauche de son entrée sur ordinateur, au-dessus
-// sur téléphone ; entrées sans retrait ; phrase sur l'IA en colonne courte.
+// sur téléphone, dans le style de la règle .project-facts dt ; entrées sans
+// retrait ; phrase sur l'IA en colonne courte.
 // élément, propriété, sur ordinateur, sur téléphone
 const MISE_EN_PAGE = [
     ['.project-facts', 'display', 'grid', 'grid'],
     ['.project-facts', 'grid-template-columns', 'max-content minmax(0, 1fr)', '1fr'],
     ['.project-facts', 'gap', '8px 16px', '2px'],
+    ['dt', 'font-family', 'var(--mono)', 'var(--mono)'],
+    ['dt', 'font-weight', '600', '600'],
+    ['dt', 'font-size', '11px', '11px'],
+    ['dt', 'line-height', '1.9', '1.9'],
+    ['dt', 'letter-spacing', '.1em', '.1em'],
+    ['dt', 'text-transform', 'uppercase', 'uppercase'],
+    ['dt', 'color', 'var(--muted)', 'var(--muted)'],
     ['dd', 'margin-left', '0', '0'],
     ['dd', 'margin-bottom', '0', '10px'],
     ['.page-intro', 'max-width', '60ch', '60ch'],
@@ -334,10 +342,23 @@ const MISE_EN_PAGE = [
     ['.page-intro', 'margin-bottom', '10px', '10px']
 ];
 
+// Propriétés héritées : un libellé sans règle prend la police, la taille et
+// la couleur du body, comme dans le navigateur.
+const HERITEES = new Set(['font-family', 'font-weight', 'font-size', 'line-height', 'letter-spacing', 'text-transform', 'color']);
+
+// Valeur comparable : var() résolues, couleur ramenée à rgb().
+function forme(rules, el, v, width) {
+    if (v === undefined) return undefined;
+    const r = resoudre(rules, el, v, width), c = rgb(r);
+    return c ? `rgb(${c.join(', ')})` : r;
+}
+
 export function problemesMiseEnPage(doc, rules = pageRules(doc)) {
+    const facts = byClass(doc, 'project-facts');
     const elements = {
-        '.project-facts': byClass(doc, 'project-facts'),
-        dd: byClass(doc, 'project-facts').flatMap(dl => byTag(dl, 'dd')),
+        '.project-facts': facts,
+        dt: facts.flatMap(dl => byTag(dl, 'dt')),
+        dd: facts.flatMap(dl => byTag(dl, 'dd')),
         '.page-intro': byClass(doc, 'page-intro')
     };
     const out = new Set();
@@ -346,8 +367,9 @@ export function problemesMiseEnPage(doc, rules = pageRules(doc)) {
         for (const width of LARGEURS) {
             const attendu = ORDINATEUR.includes(width) ? ordinateur : telephone;
             for (const el of elements[quoi]) {
-                const v = cascaded(rules, el, prop, { width });
-                if (v !== attendu) out.add(`${width} px, ${quoi} : ${prop} = ${v}, attendu ${attendu}`);
+                const d = HERITEES.has(prop) ? herite(rules, el, prop, width) : { el, v: cascaded(rules, el, prop, { width }) };
+                const v = d?.v;
+                if (forme(rules, d?.el, v, width) !== forme(rules, el, attendu, width)) out.add(`${width} px, ${quoi} : ${prop} = ${v}, attendu ${attendu}`);
             }
         }
     }
@@ -403,7 +425,16 @@ const DEFAUTS_CSS = [
     ['entrées en retrait (margin: 0 retiré)', remplace(/(\.project-facts dd \{\s*)margin: 0;/, '$1'), place,
         ['1440 px, dd : margin-left = undefined, attendu 0'], []],
     ['règle de la phrase sur l\'IA retirée', remplace(/\.page-head \.page-intro \{[^}]*\}/, ''), place,
-        ['1440 px, .page-intro : max-width = undefined, attendu 60ch'], []]
+        ['1440 px, .page-intro : max-width = undefined, attendu 60ch'], []],
+    ['règle des libellés retirée (police, taille et couleur du body)', remplace(/\.project-facts dt \{[^}]*\}/, ''), place,
+        ['1440 px, dt : font-family = var(--sans), attendu var(--mono)', '375 px, dt : font-size = 15px, attendu 11px',
+            '1440 px, dt : text-transform = undefined, attendu uppercase', '1440 px, dt : color = var(--text), attendu var(--muted)'], []],
+    ['libellés sans capitales', remplace(/(\.project-facts dt \{[^}]*?)\s*text-transform: uppercase;/, '$1'), place,
+        ['375 px, dt : text-transform = undefined, attendu uppercase', '1440 px, dt : text-transform = undefined, attendu uppercase'], []],
+    ['libellés dans la couleur du texte (contrastée, mais pas celle du brief)', remplace(/(\.project-facts dt \{[^}]*?)color: var\(--muted\);/, '$1color: var(--text);'), place,
+        ['1440 px, dt : color = var(--text), attendu var(--muted)'], []],
+    ['libellés dans la police du texte', remplace(/(\.project-facts dt \{[^}]*?)var\(--mono\)/, '$1var(--sans)'), place,
+        ['1440 px, dt : font-family = var(--sans), attendu var(--mono)'], []]
 ];
 
 for (const [nom, edit, controle, attendus, absents] of DEFAUTS_CSS) {
@@ -415,7 +446,17 @@ for (const [nom, edit, controle, attendus, absents] of DEFAUTS_CSS) {
 }
 
 // Contre-témoins : la même apparence écrite autrement, rien de signalé.
+const valeurDe = nom => { const doc = page(); return resoudre(pageRules(doc), byTag(doc, 'html')[0], `var(${nom})`, 1440); };
 const SANS_EFFET = [
+    ['libellés en propriétés longues, police en clair, couleur en rgb()', remplace(/\.project-facts dt \{[^}]*\}/, () => `.project-facts dt {
+    font-family: ${valeurDe('--mono')};
+    font-weight: 600;
+    font-size: 11px;
+    line-height: 1.9;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: rgb(${rgb(valeurDe('--muted')).join(', ')});
+}`)],
     ['taille du libellé redonnée en font-size après le raccourci',
         remplace('font: 600 11px/1.9 var(--mono);', 'font: 600 10px/1.9 var(--mono);\n    font-size: 11px;')],
     ['couleurs des entrées et de la phrase en rgb()', src => src.replaceAll('color: #a8b2c0;', 'color: rgb(168, 178, 192);')],

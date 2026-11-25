@@ -147,6 +147,26 @@ test('cascade : spécificité, ordre, !important, style en ligne, @media et racc
     assert.throws(() => cascaded(rules, ul, 'display', {}), /largeur/);
 });
 
+test('cascade : raccourci font (graisse, taille, hauteur de ligne, famille ; le reste revient à normal)', () => {
+    const doc = parseHTML(`<p class="a"></p><p class="b"></p><p class="c"></p><p class="d"></p><p class="e"></p>`);
+    const [a, b, c, d, e] = byTag(doc, 'p');
+    const rules = parseCSS(`
+        .a { font: 600 11px/1.9 var(--mono); }
+        .b { font: italic bold 12px / 1.5 'Space Grotesk', system-ui, sans-serif; }
+        .c { font: 13px ui-monospace,Menlo,monospace; }
+        .d { font-weight: 300; line-height: 2; font: 500 9px/1 var(--display); font-family: serif; }
+        .e { font: inherit; }`);
+    const get = (el, prop) => ['font-weight', 'font-size', 'line-height', 'font-family'].map(p => cascaded(rules, el, p, { width: 400 }));
+    assert.deepEqual(get(a), ['600', '11px', '1.9', 'var(--mono)'], 'la graisse 600 n\'est pas une taille');
+    assert.deepEqual(get(b), ['bold', '12px', '1.5', "'Space Grotesk', system-ui, sans-serif"], 'barre oblique entourée d\'espaces, famille à virgules');
+    assert.deepEqual(get(c), ['normal', '13px', 'normal', 'ui-monospace,Menlo,monospace'], 'graisse et hauteur de ligne absentes : normal');
+    assert.deepEqual(get(d), ['500', '9px', '1', 'serif'], 'le raccourci remplace les propriétés longues d\'avant, pas celles d\'après');
+    assert.deepEqual(get(e), ['inherit', 'inherit', 'inherit', 'inherit']);
+    for (const v of ['caption', '600 11px', '600 11px / 1.9']) {
+        assert.throws(() => cascaded(parseCSS(`p { font: ${v}; }`), a, 'font-family', { width: 400 }), /non géré/, `font: ${v} (mot-clé système ou famille absente)`);
+    }
+});
+
 test('cascade : raccourci overflow (une valeur pour les deux axes, ou x puis y)', () => {
     const doc = parseHTML(`<ul class="nav-links"><li><a>x</a></li></ul>`);
     const [ul] = byClass(doc, 'nav-links'), [li] = byTag(doc, 'li'), [a] = byTag(doc, 'a');

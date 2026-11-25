@@ -201,9 +201,32 @@ const TIME = /^[+-]?(?:\d*\.)?\d+m?s$/i;
 const EASING = /^(?:ease(?:-in|-out|-in-out)?|linear|step-start|step-end|normal|allow-discrete|(?:cubic-bezier|steps|linear|var)\(.*\))$/i;
 const eachTransition = (v, pick) => splitList(v).map(item => pick(tokens(item))).join(', ');
 
+// font : [style || variante || graisse || étirement]? taille [/ hauteur de
+// ligne]? famille. Ce que le raccourci ne nomme pas revient à normal ; un
+// mot-clé système (caption, menu…) n'est pas géré.
+const WEIGHT = /^(bold|bolder|lighter|[1-9]\d{0,2}|1000)$/i;
+function fontParts(v) {
+    const t = tokens(v), i = t.findIndex(x => SIZE.test(x));
+    if (i < 0) throw new Error(`raccourci font non géré : ${v}`);
+    const size = SIZE.exec(t[i])[1], rest = t.slice(i + 1);
+    let lh = t[i].slice(size.length);   // '', '/1.9' ou '/'
+    if (!lh && rest[0]?.startsWith('/')) lh = rest.shift();
+    if (lh === '/') lh += rest.shift() ?? '';
+    if (lh === '/' || !rest.length) throw new Error(`raccourci font non géré : ${v}`);
+    return {
+        weight: t.slice(0, i).find(x => WEIGHT.test(x)) ?? 'normal',
+        size,
+        lineHeight: lh ? lh.slice(1) : 'normal',
+        family: rest.join(' ')
+    };
+}
+
 // propriété longue -> { raccourci: valeur longue extraite de la valeur du raccourci }
 const SHORTHANDS = {
-    'font-size': { font: v => tokens(v).map(t => SIZE.exec(t)?.[1]).find(Boolean) ?? v },
+    'font-size': { font: v => fontParts(v).size },
+    'font-weight': { font: v => fontParts(v).weight },
+    'line-height': { font: v => fontParts(v).lineHeight },
+    'font-family': { font: v => fontParts(v).family },
     'flex-wrap': { 'flex-flow': v => tokens(v).find(t => /^(no)?wrap(-reverse)?$/i.test(t)) ?? 'nowrap' },
     'justify-self': { 'place-self': v => tokens(v)[1] ?? tokens(v)[0] },
     'align-self': { 'place-self': v => tokens(v)[0] },
