@@ -127,23 +127,30 @@ export async function processusDe(chemin) {
     return stdout.split(/\s+/).filter(Boolean).map(Number);
 }
 
-// En vie ? process.kill(pid, 0) n'envoie rien : ESRCH si le processus est sorti.
-const vivant = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-
 /* Attend la sortie de tous les processus qui nomment `chemin` sur leur ligne
-   de commande, en relisant la liste tant qu'elle n'est pas vide (un enfant a
-   pu naître entre-temps) ; arrête ceux qui vivent encore au bout d'`attente`. */
-async function attendreSortie(chemin, attente) {
+   de commande, d'après une liste relue à chaque tour (un enfant a pu naître
+   entre-temps) ; au bout d'`attente`, arrête ceux de la dernière liste.
+   Jamais sur une liste ancienne : Windows redonne vite le pid d'un processus
+   sorti, et process.kill(pid, 0) dit seulement qu'un processus porte ce pid.
+   Un enfant d'Edge sorti dont le pid passait à un processus sans rapport
+   faisait attendre close() jusqu'au bout, puis ce processus était arrêté à
+   sa place (revue de la tâche 1, 25/11). Reste l'intervalle entre la lecture
+   de la liste et l'arrêt (moins d'une seconde, contre `attente` avant).
+   `lister` remplace processusDe (tests). */
+export async function attendreSortie(chemin, attente, { lister = processusDe } = {}) {
     const limite = Date.now() + attente;
-    for (let pids = await processusDe(chemin); pids.length; pids = await processusDe(chemin)) {
-        while (pids.some(vivant) && Date.now() < limite) await sleep(50);
-        if (Date.now() < limite) continue;
-        for (const pid of pids.filter(vivant)) {
-            try { process.kill(pid); } catch { /* sorti entre-temps */ }
-        }
-        const fin = Date.now() + 5000;
-        while (pids.some(vivant) && Date.now() < fin) await sleep(50);
-        return;
+    let pids = await lister(chemin);
+    while (pids.length && Date.now() < limite) {
+        await sleep(50);
+        pids = await lister(chemin);
+    }
+    for (const pid of pids) {
+        try { process.kill(pid); } catch { /* sorti entre-temps */ }
+    }
+    const fin = Date.now() + 5000;
+    while (pids.length && Date.now() < fin) {
+        await sleep(50);
+        pids = await lister(chemin);
     }
 }
 

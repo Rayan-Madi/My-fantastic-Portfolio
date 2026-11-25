@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
 import { rect16x10, tailleSortie, parseRect } from '../tools/vignette.mjs';
-import { launch, processusDe } from '../tools/capture.mjs';
+import { attendreSortie, launch, processusDe } from '../tools/capture.mjs';
 import { webpSize } from './helpers/webp.mjs';
 
 const EDGE = process.env.EDGE ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
@@ -34,13 +34,14 @@ async function dansUnDossier(fn) {
    d'Edge, ni ce qu'Edge écrit dans TEMP hors du profil (relevé le 24/11,
    revue de la tâche 1 : des extensions .tmp de 162 Ko, des scoped_dir*,
    Importer_0_4, cv_debug.log, à chaque lancement). `restes` liste ce qui
-   reste, `tmp` est ce dossier. */
-function vignette(dir, ...args) {
+   reste, `tmp` est ce dossier. `env` s'ajoute à l'environnement de l'outil. */
+function vignetteAvec(env, dir, ...args) {
     const tmp = mkdtempSync(join(dir, 'tmp-'));
     const r = spawnSync(process.execPath, ['tools/vignette.mjs', ...args],
-        { cwd: ROOT, encoding: 'utf8', timeout: 60000, env: { ...process.env, TEMP: tmp, TMP: tmp, TMPDIR: tmp } });
+        { cwd: ROOT, encoding: 'utf8', timeout: 60000, env: { ...process.env, TEMP: tmp, TMP: tmp, TMPDIR: tmp, ...env } });
     return { ...r, tmp, restes: readdirSync(tmp) };
 }
+const vignette = (dir, ...args) => vignetteAvec({}, dir, ...args);
 
 /* Générateur pseudo-aléatoire à graine fixe, dans [0, 1). */
 const hasard = graine => () => (graine = (Math.imul(graine, 1103515245) + 12345) >>> 0) / 2 ** 32;
@@ -289,10 +290,19 @@ test('formats de source : JPEG (.jpg, .JPEG) et WebP réécrit sur place', { ski
 // GIF de 1x1 pixel, qu'Edge saurait décoder : refusé pour son format seul.
 const GIF = Buffer.from('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==', 'base64');
 
+/* Edge n'est pas lancé : l'outil tourne avec un EDGE qui n'existe pas, et
+   tout launch() y échoue en spawn ENOENT, sans le message attendu. Relevé le
+   25/11 (revue de la tâche 1) : avec le vrai Edge, `restes` vide ne prouvait
+   rien, close() supprime le profil et son TEMP ; le refus déplacé après
+   launch() passait en vert. Le témoin montre que l'outil lit bien cet EDGE :
+   une source acceptée y tombe en ENOENT. */
 test('format refusé : l\'erreur, rien n\'est écrit, Edge n\'est pas lancé', () => dansUnDossier(dir => {
+    const absent = { EDGE: join(dir, 'absent', 'msedge.exe') };
+    const temoin = vignetteAvec(absent, dir, 'assets/img/og-banner.png', join(dir, 'temoin.webp'));
+    assert.match(temoin.stderr, /spawn .*absent.*ENOENT/, `témoin : l'outil n'a pas lancé l'EDGE absent (${temoin.stderr})`);
     writeFileSync(join(dir, 'x.gif'), GIF);
     const cible = join(dir, 'x.webp');
-    const r = vignette(dir, join(dir, 'x.gif'), cible);
+    const r = vignetteAvec(absent, dir, join(dir, 'x.gif'), cible);
     assert.equal(r.status, 1, `${r.stdout}${r.stderr}`);
     assert.match(r.stderr, /format non pris en charge : \.gif/);
     assert.ok(!existsSync(cible), 'cible écrite');
@@ -396,6 +406,62 @@ test('close() : un survivant qui ne sort pas est arrêté au bout de l\'attente'
         p.kill();
     }
 }));
+
+/* ─── attendreSortie et les pid repris ───
+   Relevé le 25/11 (revue de la tâche 1) : attendreSortie listait les pid une
+   fois, attendait sur cette liste, puis arrêtait ceux qui vivaient encore.
+   Windows redonne vite le pid d'un processus sorti, et process.kill(pid, 0)
+   dit seulement qu'un processus porte ce pid. Un enfant d'Edge sorti pendant
+   l'attente, dont le pid passait à un processus sans rapport (une autre
+   session, le serveur de développement), faisait attendre close() jusqu'au
+   bout, puis ce processus était arrêté à sa place. Windows ne redonne pas un
+   pid sur commande : la reprise est jouée par la liste (`lister`), qui
+   nomme d'abord un vrai processus sans rapport, puis plus. */
+
+/* Un processus sans rapport avec Edge : un Node qui attend. */
+function sansRapport() {
+    const p = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore', windowsHide: true });
+    return new Promise((res, rej) => {
+        p.once('spawn', () => res(p));
+        p.once('error', rej);
+    });
+}
+
+test('attendreSortie : un pid repris par un processus sans rapport n\'est ni attendu ni arrêté', async () => {
+    const p = await sansRapport();
+    try {
+        let appels = 0;
+        const lister = async () => appels++ ? [] : [p.pid];
+        const t = Date.now();
+        await attendreSortie('profil', 3000, { lister });
+        assert.ok(Date.now() - t < 1500, `${Date.now() - t} ms d'attente sur un pid qui ne nomme plus le profil`);
+        assert.ok(vivant(p.pid), 'processus sans rapport arrêté');
+    } finally {
+        p.kill();
+    }
+});
+
+test('attendreSortie : au bout de l\'attente, seuls les processus encore listés sont arrêtés', async () => {
+    // `enfant` joue un enfant d'Edge qui ne sort pas, listé tant qu'il vit ;
+    // `autre`, le pid d'un enfant sorti, repris par un processus sans rapport.
+    const enfant = await sansRapport(), autre = await sansRapport();
+    try {
+        let premiere = true;
+        const lister = async () => {
+            if (premiere) {
+                premiere = false;
+                return [enfant.pid, autre.pid];
+            }
+            return vivant(enfant.pid) ? [enfant.pid] : [];
+        };
+        await attendreSortie('profil', 1000, { lister });
+        assert.ok(!vivant(enfant.pid), 'processus du profil pas arrêté');
+        assert.ok(vivant(autre.pid), 'processus sans rapport arrêté');
+    } finally {
+        enfant.kill();
+        autre.kill();
+    }
+});
 
 /* Relevé le 24/11 (revue de la tâche 1) : Edge écrit dans TEMP hors de son
    profil. Les .tmp et scoped_dir* y naissent dès le lancement ;
