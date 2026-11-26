@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ROOT } from './helpers/html.mjs';
-import { webpSize } from './helpers/webp.mjs';
+import { webpSize, webpChunks, fauxWebp } from './helpers/webp.mjs';
 import { mp4Size } from './helpers/mp4.mjs';
 
 // Vignettes (spec 4.4) : WebP, 16:10, 150 Ko au plus.
@@ -17,22 +17,38 @@ export const VIGNETTES = {
 export function problemesVignette(buf) {
     const p = [];
     let t;
-    try { t = webpSize(buf); } catch (e) { return [e.message]; }
+    // webpChunks : fichier entier (taille RIFF, aucun bloc coupé), pas seulement l'en-tête.
+    try { t = webpSize(buf); webpChunks(buf); } catch (e) { return [e.message]; }
     if (Math.abs(t.width / t.height - 1.6) > 0.01) p.push(`${t.width}x${t.height} n'est pas en 16:10`);
     if (buf.length > 150 * 1024) p.push(`${buf.length} octets (> 150 Ko)`);
     if (t.width < 640) p.push(`${t.width} px de large, trop petit`);
     return p;
 }
 
-test('témoin : une image 2:1 ou trop lourde est refusée', () => {
-    const faux = Buffer.alloc(30);
-    faux.write('RIFF', 0); faux.write('WEBP', 8); faux.write('VP8X', 12);
-    faux.writeUIntLE(1899, 24, 3); faux.writeUIntLE(940, 27, 3);
-    assert.match(problemesVignette(faux).join(), /16:10/);
-    const lourd = Buffer.alloc(160 * 1024);
-    lourd.write('RIFF', 0); lourd.write('WEBP', 8); lourd.write('VP8X', 12);
-    lourd.writeUIntLE(1279, 24, 3); lourd.writeUIntLE(799, 27, 3);
-    assert.match(problemesVignette(lourd).join(), /150 Ko/);
+/* Témoins : chaque règle, prise au plus près de sa limite. Un 16:9 et un
+   presque 16:10 (une tolérance relâchée les laisserait passer), un octet de
+   trop, une largeur sous 640 px, un PNG sous un nom en .webp, et une vraie
+   vignette coupée après son en-tête (écriture ratée), qu'aucune taille lue
+   dans l'en-tête ne trahit. */
+const lire = chemin => readFileSync(new URL(chemin, ROOT));
+const TEMOINS_VIGNETTE = [
+    ['2:1 (1900x941)', () => fauxWebp(1900, 941), /16:10/],
+    ['16:9 (1280x720)', () => fauxWebp(1280, 720), /16:10/],
+    ['presque 16:10 (1280x812)', () => fauxWebp(1280, 812), /16:10/],
+    ['150 Ko et un octet', () => fauxWebp(1280, 800, 150 * 1024 + 1), /\(> 150 Ko\)/],
+    ['16:10 de 320 px de large', () => fauxWebp(320, 200), /trop petit/],
+    ['PNG sous un nom en .webp', () => lire('assets/img/og-banner.png'), /pas un WebP/],
+    ['vraie vignette coupée après son en-tête', () => lire(VIGNETTES.aithan).subarray(0, 64), /taille RIFF/]
+];
+for (const [nom, image, attendu] of TEMOINS_VIGNETTE) {
+    test(`témoin des vignettes : ${nom}, refusée`, () => {
+        assert.match(problemesVignette(image()).join(' ; '), attendu);
+    });
+}
+
+test('contre-témoin : 1280x800 de 150 Ko pile, acceptée', () => {
+    assert.deepEqual(problemesVignette(fauxWebp(1280, 800)), []);
+    assert.deepEqual(problemesVignette(fauxWebp(1280, 800, 150 * 1024)), []);
 });
 
 for (const [id, chemin] of Object.entries(VIGNETTES)) {
@@ -45,9 +61,15 @@ test('vignette Sniper : capture d\'au moins 1280 px de large', () => {
     assert.ok(webpSize(readFileSync(new URL(VIGNETTES.sniper, ROOT))).width >= 1280);
 });
 
-/* Vignette d'AITHAN (médias du 24/11) : tirée de l'enregistrement de sa
-   démo, une image de la vidéo recadrée en 16:10 sur toute sa hauteur
-   (1152x720 pour 1280x720). L'ancienne (1088x680) venait d'ailleurs. */
+// Médias du 24/11 : la vignette d'AITHAN fait 1152x720.
+test('vignette AITHAN : 1152x720', () => {
+    assert.deepEqual(webpSize(readFileSync(new URL(VIGNETTES.aithan, ROOT))), { width: 1152, height: 720 });
+});
+
+/* Vignette d'AITHAN (médias du 24/11) : une image de sa démo recadrée en
+   16:10 sur toute la hauteur de la vidéo (1152x720 pour 1280x720).
+   L'ancienne (1088x680) venait d'ailleurs. Seule la taille est vérifiée
+   ici : que l'image vienne bien de la démo, on l'a vu à l'œil (tâche 6). */
 export function ecartVignetteTiree(vignette, video) {
     const t = webpSize(vignette), v = mp4Size(video);
     const largeur = Math.round(v.height * 1.6);
@@ -58,12 +80,9 @@ export function ecartVignetteTiree(vignette, video) {
 const VIDEO_AITHAN = 'assets/video/aithan.mp4';
 
 test('témoin : ancienne vignette d\'AITHAN (1088x680) signalée', () => {
-    const ancienne = Buffer.alloc(30);
-    ancienne.write('RIFF', 0); ancienne.write('WEBP', 8); ancienne.write('VP8X', 12);
-    ancienne.writeUIntLE(1087, 24, 3); ancienne.writeUIntLE(679, 27, 3);
-    assert.match(ecartVignetteTiree(ancienne, readFileSync(new URL(VIDEO_AITHAN, ROOT))), /1088x680, attendu 1152x720/);
+    assert.match(ecartVignetteTiree(fauxWebp(1088, 680), readFileSync(new URL(VIDEO_AITHAN, ROOT))), /1088x680, attendu 1152x720/);
 });
 
-test('vignette AITHAN : tirée de la démo, 16:10 sur toute la hauteur de la vidéo', () => {
+test('vignette AITHAN : 16:10 sur toute la hauteur de sa démo', () => {
     assert.equal(ecartVignetteTiree(readFileSync(new URL(VIGNETTES.aithan, ROOT)), readFileSync(new URL(VIDEO_AITHAN, ROOT))), null);
 });

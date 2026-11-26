@@ -88,9 +88,30 @@ test('aucun tiret cadratin dans les fiches ni les balises meta', () => {
     assert.deepEqual(morceaux.filter(s => s.includes('—')), []);
 });
 
-test('plus aucune trace du site vitrine', () => {
-    assert.equal(fileExists('assets/img/site-vitrine.webp'), false);
-    for (const f of ['index.html', 'mesprojets.html', 'proto/accueil.html']) assert.doesNotMatch(readText(f), /vitrine/i, f);
+/* Ce qui a quitté le site n'y laisse rien : ni le fichier, ni une
+   mention dans les deux pages qui montraient les projets ou dans le
+   prototype de l'accueil. Le site vitrine (tâche 3), puis l'ancienne
+   vignette de Sniper, remplacée par sniper.webp (tâche 6). `existe` et
+   `lire` laissent les témoins jouer un dépôt modifié. */
+const TRACES = [
+    ['site vitrine', 'assets/img/site-vitrine.webp', /vitrine/i],
+    ['l\'ancienne vignette de Sniper (sniper.jpg)', 'assets/img/sniper.jpg', /sniper\.jpg/i]
+];
+const LIEUX = ['index.html', 'mesprojets.html', 'proto/accueil.html'];
+export function traces(fichier, motif, { existe = fileExists, lire = readText } = {}) {
+    return [...(existe(fichier) ? [`${fichier} existe encore`] : []), ...LIEUX.filter(f => motif.test(lire(f))).map(f => `${f} le cite`)];
+}
+
+for (const [nom, fichier, motif] of TRACES) {
+    test(`plus aucune trace : ${nom}`, () => {
+        assert.deepEqual(traces(fichier, motif), []);
+    });
+}
+
+test('témoin : sniper.jpg remis dans le dossier, ou cité par le prototype, signalé', () => {
+    assert.deepEqual(traces('assets/img/sniper.jpg', /sniper\.jpg/i, { existe: () => true }), ['assets/img/sniper.jpg existe encore']);
+    const lire = f => f === 'proto/accueil.html' ? readText(f).replace('sniper.webp', 'sniper.jpg') : readText(f);
+    assert.deepEqual(traces('assets/img/sniper.jpg', /sniper\.jpg/i, { lire }), ['proto/accueil.html le cite']);
 });
 
 /* ─── En-tête et reste des fiches ──────────────────────────

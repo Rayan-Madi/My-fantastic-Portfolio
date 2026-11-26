@@ -29,3 +29,17 @@ export function webpChunks(buf) {
     }
     return chunks;
 }
+
+/* WebP fabriqué pour les témoins, l'inverse de webpSize : en-tête RIFF
+   dont la taille déclarée est celle du fichier, bloc VP8X de la taille
+   voulue, puis un bloc de remplissage jusqu'à `octets`. Assez pour
+   webpSize et webpChunks, rien d'affichable. */
+export function fauxWebp(largeur, hauteur, octets = 30) {
+    if (octets !== 30 && octets < 38) throw new Error(`fauxWebp : 30 octets, ou 38 au moins (reçu ${octets})`);
+    const b = Buffer.alloc(octets);
+    b.write('RIFF', 0); b.writeUInt32LE(octets - 8, 4); b.write('WEBP', 8);
+    b.write('VP8X', 12); b.writeUInt32LE(10, 16);
+    b.writeUIntLE(largeur - 1, 24, 3); b.writeUIntLE(hauteur - 1, 27, 3);
+    if (octets > 30) { b.write('FILL', 30); b.writeUInt32LE(octets - 38, 34); }
+    return b;
+}

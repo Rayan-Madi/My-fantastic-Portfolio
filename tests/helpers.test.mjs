@@ -4,7 +4,8 @@ import { parseHTML, byClass, byTag, byId, text, norm, localRefs, brokenRefs, ids
 import { parseCSS, rulesFor } from './helpers/css.mjs';
 import { matches, specificity, cascaded } from './helpers/cascade.mjs';
 import { parseMarkdown, inline, decodeEntities, sectionBlocks, commands } from './helpers/markdown.mjs';
-import { mp4Size, mp4Duree, mp4Pistes } from './helpers/mp4.mjs';
+import { mp4Size, mp4Duree, mp4Pistes, mp4Codecs } from './helpers/mp4.mjs';
+import { webpSize, webpChunks, fauxWebp } from './helpers/webp.mjs';
 import { THREE_SPEC, runScene, runPageModule } from './helpers/scene.mjs';
 
 test('HTML : imbrication, éléments vides et contenu de script', () => {
@@ -321,6 +322,31 @@ test('MP4 : un type de piste par hdlr, dans trak puis mdia', () => {
     assert.deepEqual(mp4Pistes(file), ['vide', 'soun']);
     assert.deepEqual(mp4Size(file), { width: 1280, height: 720 });
     assert.deepEqual(mp4Pistes(box('moov', mvhd(0, 600, 600), box('trak', tkhd(1280, 720)))), []);
+});
+
+// stsd : version et drapeaux, nombre d'entrées, puis une boîte par entrée, nommée par son codec.
+const stsd = codec => { const n = Buffer.alloc(8); n.writeUInt32BE(1, 4); return box('stsd', n, box(codec, Buffer.alloc(8))); };
+
+test('MP4 : codec de chaque piste, lu dans le stsd (trak, mdia, minf, stbl)', () => {
+    const piste = (w, h, type, codec) => box('trak', tkhd(w, h), box('mdia', box('mdhd', Buffer.alloc(24)), hdlr(type),
+        box('minf', box('vmhd', Buffer.alloc(12)), box('stbl', stsd(codec), box('stts', Buffer.alloc(8))))));
+    const file = Buffer.concat([box('ftyp', Buffer.from('isom')),
+        box('moov', mvhd(0, 600, 600), piste(1280, 720, 'vide', 'hvc1'), piste(0, 0, 'soun', 'mp4a'))]);
+    assert.deepEqual(mp4Codecs(file), [{ type: 'vide', codec: 'hvc1' }, { type: 'soun', codec: 'mp4a' }]);
+    // Les autres lecteurs ne changent pas pour autant.
+    assert.deepEqual(mp4Pistes(file), ['vide', 'soun']);
+    assert.deepEqual(mp4Size(file), { width: 1280, height: 720 });
+});
+
+test('WebP : fauxWebp, en-tête VP8X de la taille voulue, fichier entier pour webpChunks', () => {
+    assert.deepEqual(webpSize(fauxWebp(1280, 800)), { width: 1280, height: 800 });
+    assert.deepEqual(webpChunks(fauxWebp(1280, 800)).map(c => c.id), ['VP8X']);
+    for (const octets of [150 * 1024, 150 * 1024 + 1]) {
+        const lourd = fauxWebp(1280, 800, octets);
+        assert.equal(lourd.length, octets);
+        assert.deepEqual(webpSize(lourd), { width: 1280, height: 800 });
+        assert.doesNotThrow(() => webpChunks(lourd), `${octets} octets`);
+    }
 });
 
 /* ─── Scène exécutée (helpers/scene.mjs) ───────────────────

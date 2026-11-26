@@ -1,6 +1,7 @@
-// Taille d'affichage d'une vidéo MP4, lue dans la boîte tkhd de sa piste
-// vidéo (largeur et hauteur en virgule fixe 16.16, en fin de boîte).
-// Aucune dépendance ; erreur si le fichier n'en a pas.
+// Lecteurs MP4 sans dépendance, par les boîtes du fichier : mp4Size (taille
+// d'affichage, tkhd de la piste vidéo ; erreur s'il n'y en a pas),
+// mp4Pistes (types des pistes, hdlr ; [] sans hdlr), mp4Duree (mvhd ;
+// erreur sans mvhd) et mp4Codecs (codec de chaque piste, stsd).
 const CONTAINERS = new Set(['moov', 'trak', 'mdia']);
 
 function* boxes(buf, start, end) {
@@ -59,4 +60,29 @@ export function mp4Duree(buf) {
         }
     }
     throw new Error('aucune boîte mvhd dans ce MP4');
+}
+
+// Codec de chaque piste, { type, codec } : type lu dans le hdlr, codec dans
+// la première entrée du stsd (trak > mdia > minf > stbl > stsd : version et
+// drapeaux, nombre d'entrées, puis l'entrée, une boîte nommée par son codec).
+const PISTE = new Set(['mdia', 'minf', 'stbl']);
+export function mp4Codecs(buf) {
+    const pistes = [];
+    const lire = (start, end, piste) => {
+        for (const box of boxes(buf, start, end)) {
+            if (box.type === 'hdlr') piste.type = buf.toString('latin1', box.start + 8, box.start + 12);
+            else if (box.type === 'stsd') piste.codec = buf.toString('latin1', box.start + 12, box.start + 16);
+            else if (PISTE.has(box.type)) lire(box.start, box.end, piste);
+        }
+    };
+    for (const moov of boxes(buf, 0, buf.length)) {
+        if (moov.type !== 'moov') continue;
+        for (const trak of boxes(buf, moov.start, moov.end)) {
+            if (trak.type !== 'trak') continue;
+            const piste = {};
+            lire(trak.start, trak.end, piste);
+            pistes.push(piste);
+        }
+    }
+    return pistes;
 }

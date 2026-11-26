@@ -84,7 +84,13 @@ export function usages(lire = readText) {
     return vus;
 }
 
-export function mediasSansUsage(lire = readText, fichiers = MEDIAS.flatMap(dossier)) {
+/* Médias des dossiers, par leur extension : Thumbs.db, .DS_Store ou
+   desktop.ini (que .gitignore écarte déjà) ne sont pas des médias, et un
+   sous-dossier non plus. */
+const MEDIA = /\.(webp|png|jpe?g|gif|svg|avif|ico|mp4|webm|ogv|mov)$/i;
+export const medias = (fichiers = MEDIAS.flatMap(dossier)) => fichiers.filter(f => MEDIA.test(f));
+
+export function mediasSansUsage(lire = readText, fichiers = medias()) {
     const vus = usages(lire);
     return fichiers.filter(f => !vus.has(f));
 }
@@ -96,11 +102,17 @@ test('assets/img et assets/video : chaque média sert à une page, un script, un
 // Témoins : `lire` rend le fichier changé par `edits[fichier]`, les autres tels quels.
 const avec = edits => rel => (edits[rel] ?? (s => s))(readText(rel));
 const ogRetiree = s => s.replace(/<meta property="og:image"[^>]*>/, '');
-const sansOg = Object.fromEntries(['index.html', 'mesprojets.html', 'contact.html'].map(p => [p, ogRetiree]));
+const sansOg = Object.fromEntries(pages.filter(p => readText(p).includes('og:image')).map(p => [p, ogRetiree]));
 const sansApercu = { 'README.md': s => s.replace('![Aperçu du portfolio](assets/img/og-banner.png)', '') };
 
-test('témoin : ancienne vignette de Sniper (sniper.jpg) laissée dans le dossier, elle est signalée', () => {
-    assert.deepEqual(mediasSansUsage(readText, [...MEDIAS.flatMap(dossier), 'assets/img/sniper.jpg']), ['assets/img/sniper.jpg']);
+// Nom inventé : le témoin ne dépend pas de ce que le dépôt cite aujourd'hui.
+test('témoin : ancienne vignette laissée dans le dossier, elle est signalée', () => {
+    assert.deepEqual(mediasSansUsage(readText, [...medias(), 'assets/img/ancienne-vignette.jpg']), ['assets/img/ancienne-vignette.jpg']);
+});
+
+test('témoin : fichiers système et sous-dossier dans assets/img, pas pris pour des médias', () => {
+    assert.deepEqual(medias(['assets/img/Thumbs.db', 'assets/img/.DS_Store', 'assets/img/desktop.ini', 'assets/img/brouillons', 'assets/img/a.webp', 'assets/video/b.MP4']),
+        ['assets/img/a.webp', 'assets/video/b.MP4']);
 });
 
 test('témoin : pages revenues à sniper.jpg, sniper.webp est signalé sans usage', () => {

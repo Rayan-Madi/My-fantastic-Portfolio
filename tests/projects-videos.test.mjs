@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ROOT, loadPage, all, hasClass } from './helpers/html.mjs';
-import { mp4Size, mp4Pistes, mp4Duree } from './helpers/mp4.mjs';
-import { webpSize } from './helpers/webp.mjs';
+import { mp4Size, mp4Pistes, mp4Duree, mp4Codecs } from './helpers/mp4.mjs';
+import { webpSize, fauxWebp } from './helpers/webp.mjs';
 
 // Spec 4.4 : démos en 720p, 20 à 40 s, sans son ; exception AITHAN (assistant
 // vocal), dont la démo garde le son. Battle of Roles garde sa vidéo d'avant
@@ -41,7 +41,8 @@ test('fiches Sniper et AITHAN : bouton de démo branché sur ces vidéos et leur
    autre proportion le ferait sauter au lancement de la lecture. Les
    nouvelles démos (spec 4.4, 720p) ont une affiche à la taille même de la
    vidéo, 1280x720. Battle of Roles garde son affiche d'avant (1000x890
-   pour 999x890). */
+   pour 999x890). Le contenu de chaque affiche (une image de sa propre
+   vidéo) n'est pas vérifié ici : il l'a été à l'œil (tâche 6). */
 export function ecartAffiche(affiche, video, { memeTaille = false } = {}) {
     const a = webpSize(affiche), v = mp4Size(video);
     const dit = `affiche ${a.width}x${a.height}, vidéo ${Math.round(v.width)}x${Math.round(v.height)}`;
@@ -49,14 +50,6 @@ export function ecartAffiche(affiche, video, { memeTaille = false } = {}) {
     if (memeTaille && (a.width !== v.width || a.height !== v.height)) return `${dit} : autre taille`;
     return null;
 }
-
-// En-tête WebP étendu (VP8X) de la taille voulue : assez pour webpSize.
-const fauxWebp = (w, h) => {
-    const b = Buffer.alloc(30);
-    b.write('RIFF', 0); b.write('WEBP', 8); b.write('VP8X', 12);
-    b.writeUIntLE(w - 1, 24, 3); b.writeUIntLE(h - 1, 27, 3);
-    return b;
-};
 
 test('témoin : ancienne affiche de Sniper (1280x546) ou vignette 16:10 en affiche d\'AITHAN, signalées', () => {
     assert.match(ecartAffiche(fauxWebp(1280, 546), lire('assets/video/sniper.mp4')), /autres proportions/);
@@ -73,4 +66,29 @@ test('chaque démo : affiche aux proportions de sa vidéo, à sa taille pour Sni
         if (e) ecarts.push(`${video} : ${e}`);
     }
     assert.deepEqual(ecarts, []);
+});
+
+/* Spec 4.4 : démos en mp4 H.264. Une vidéo réencodée en HEVC (hvc1) à la
+   même taille passerait tous les autres tests et ne se lirait pas dans
+   Firefox. Codec lu dans le stsd de chaque piste : avc1 pour l'image,
+   mp4a (AAC) pour le son d'AITHAN. */
+const CODECS = { vide: 'avc1', soun: 'mp4a' };
+export const ecartsCodecs = pistes => pistes
+    .filter(p => CODECS[p.type] !== p.codec)
+    .map(p => `piste ${p.type} en ${p.codec}, attendu ${CODECS[p.type] ?? 'aucune autre piste'}`);
+
+test('chaque démo : image en H.264 (avc1), son en AAC (mp4a)', () => {
+    const ecarts = [];
+    for (const b of all(loadPage('mesprojets.html'), n => hasClass(n, 'play-demo'))) {
+        const video = b.attrs['data-video'], pistes = mp4Codecs(lire(video));
+        if (!pistes.some(p => p.type === 'vide')) ecarts.push(`${video} : aucune piste vidéo`);
+        ecarts.push(...ecartsCodecs(pistes).map(e => `${video} : ${e}`));
+    }
+    assert.deepEqual(ecarts, []);
+});
+
+test('témoin : piste vidéo en HEVC (hvc1), son en Opus, signalés', () => {
+    assert.deepEqual(ecartsCodecs([{ type: 'vide', codec: 'hvc1' }, { type: 'soun', codec: 'Opus' }]),
+        ['piste vide en hvc1, attendu avc1', 'piste soun en Opus, attendu mp4a']);
+    assert.deepEqual(ecartsCodecs(mp4Codecs(lire('assets/video/aithan.mp4'))), []);
 });

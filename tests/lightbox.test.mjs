@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Script, createContext } from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { ROOT, loadPage, parseHTML, byId, byClass, byTag, descendants, text, readText } from './helpers/html.mjs';
+import { ROOT, loadPage, parseHTML, byId, byClass, byTag, descendants, text, readText, fileExists } from './helpers/html.mjs';
 import { loadCSS, parseCSS, pageRules, rulesFor } from './helpers/css.mjs';
 import { cascaded, matches as selects } from './helpers/cascade.mjs';
 import { mp4Size, mp4Pistes } from './helpers/mp4.mjs';
@@ -313,8 +313,9 @@ async function lightboxProblems(replace = {}) {
         const player = document.getElementById('video-lightbox-player');
         const title = document.getElementById('video-lightbox-title');
         const buttons = document.querySelectorAll('.play-demo');
+        // Fichier absent : signalé par links.test.mjs, pas ici.
         const sonores = new Set(buttons.map(b => b.dataset.video)
-            .filter(v => mp4Pistes(readFileSync(new URL(v, ROOT))).includes('soun')));
+            .filter(v => fileExists(v) && mp4Pistes(readFileSync(new URL(v, ROOT))).includes('soun')));
         if (!(dialog instanceof FakeDialog) || !(player instanceof FakeVideo) || !title || !buttons.length) {
             return ['dialog, lecteur, titre ou boutons .play-demo introuvables'];
         }
@@ -375,6 +376,16 @@ async function lightboxProblems(replace = {}) {
 
 test('Projets : lightbox ouverte au clavier en modal, fermée par Échap, × ou le fond, nettoyée à chaque fermeture', async () => {
     assert.deepEqual(await lightboxProblems(), []);
+});
+
+/* Relevé à la revue finale du lot 2 : une vidéo absente du disque (ENOENT
+   à la lecture de ses pistes) faisait planter tout le harnais, et ses
+   témoins avec, pour un défaut que links.test.mjs signale déjà. Le harnais
+   juge la lightbox ; le fichier absent n'est pas son affaire. */
+test('vidéo absente du disque : la lightbox reste jugée, sans plantage', async () => {
+    const src = readText(PAGE), casse = src.replace('data-video="assets/video/aithan.mp4"', 'data-video="assets/video/absente.mp4"');
+    assert.notEqual(casse, src, 'le défaut doit modifier la page');
+    assert.deepEqual(await lightboxProblems({ [PAGE]: casse }), []);
 });
 
 /* Témoins : la même vérification, rejouée sur une page ou un script
