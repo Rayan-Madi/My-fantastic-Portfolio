@@ -522,6 +522,58 @@ for (const [name, sheet, change] of TOUCH_SAME) {
     });
 }
 
+/* ─── Sans JavaScript : pas de cadre vide ──────────────────
+   La scène n'est dessinée que par scene.js. Relevé à la revue finale du
+   lot 2 (Edge, ?nojs) : à l'accueil, la bande restait un cadre bordé vide
+   de 240 px à 375 et 768 px, et un trou de 369 à 460 px à 1024 et
+   1440 px ; sur Projets, un cadre bordé de 150 px sous la ligne de
+   comptage. Sans la classe js sur <html>, la bande (ou un de ses
+   ancêtres) est en display: none ; avec, ni elle ni ses ancêtres ne le
+   sont. Cascade de la page, à chaque largeur où elle peut changer.
+   `replace` : texte d'une page ou d'une feuille liée (témoins). */
+const BANDES = [['index.html', 'scene-band'], ['mesprojets.html', 'scene']];
+export function bandesSansJs(replace = {}) {
+    const out = [];
+    for (const [page, id] of BANDES) {
+        for (const js of [false, true]) {
+            const doc = parseHTML(replace[page] ?? readText(page));
+            byTag(doc, 'html')[0].attrs.class = js ? 'js' : '';
+            const band = byId(doc, id);
+            if (!band) { out.push(`${page} : #${id} introuvable`); continue; }
+            const rules = pageRules(doc, replace), chaine = [];
+            for (let n = band; n && n.tag !== '#root'; n = n.parent) chaine.push(n);
+            for (const width of touchWidths(rules)) {
+                const cache = chaine.find(n => cascaded(rules, n, 'display', { width }) === 'none');
+                if (js && cache) out.push(`${page}, ${width}px, avec JS : #${id} masquée (display: none sur ${who(cache)})`);
+                if (!js && !cache) out.push(`${page}, ${width}px, sans JS : #${id} affichée, cadre vide`);
+            }
+        }
+    }
+    return out;
+}
+
+test('sans JavaScript, la bande de la scène n\'est pas affichée (accueil, Projets) ; avec, elle l\'est', () => {
+    assert.deepEqual(bandesSansJs(), []);
+});
+
+const PROJETS_CSS = 'assets/css/projets.css';
+const BANDES_DEFAUTS = [
+    ['bande de l\'accueil masquée aussi avec JS', { [ACCUEIL]: later('.scene-band { display: none; }') },
+        'index.html, 1280px, avec JS : #scene-band masquée (display: none sur <div#scene-band>)'],
+    ['canevas de Projets masqué avec JS par son ancêtre', { [PROJETS_CSS]: later('.js .page-head { display: none; }') },
+        'mesprojets.html, 360px, avec JS : #scene masquée (display: none sur <div#page-head>)'],
+    ['bande de l\'accueil remise sans JS au-dessus de 820 px', { [ACCUEIL]: later('@media (min-width: 821px) { html:not(.js) .scene-band { display: block; } }') },
+        'index.html, 1280px, sans JS : #scene-band affichée, cadre vide']
+];
+for (const [name, replace, expected] of BANDES_DEFAUTS) {
+    test(`témoin : ${name}, signalé`, () => {
+        const changes = Object.fromEntries(Object.entries(replace).map(([f, edit]) => [f, edit(readText(f))]));
+        for (const [f, css] of Object.entries(changes)) assert.notEqual(css, readText(f), `le défaut doit modifier ${f}`);
+        const found = bandesSansJs(changes);
+        assert.ok(found.includes(expected), `attendu « ${expected} », signalé : ${JSON.stringify(found)}`);
+    });
+}
+
 /* ─── Three.js minifié (tâche 13, spec 3.8) : l'ancien fichier ──
    three.module.js (1,3 Mo) est supprimé et plus aucun fichier du site
    ne le cite : import statique ou dynamique, guillemets simples ou

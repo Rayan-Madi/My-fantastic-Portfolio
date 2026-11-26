@@ -25,6 +25,8 @@
        glisser horizontal reste à la scène */
     touch-action: pan-y pinch-zoom;
 }
+/* Sans JavaScript, rien ne dessine la scène : pas de cadre vide. */
+html:not(.js) .scene-band { display: none; }
 
 #scene {
     position: absolute;

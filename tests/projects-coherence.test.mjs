@@ -127,8 +127,11 @@ export function ecartsSuperpositions(doc, { cadre, formes }) {
         for (const n of all(c, forme)) {
             const [, icone, mot] = forme(n), i = enfants.indexOf(n);
             if (i === -1 || (tete !== -1 && i > tete)) out.push(`${id} : ${mot} pas en tête du cadre, avant l'image`);
+            // Après l'icône, seulement le mot : du texte, ou des <span> de texte
+            // seul (« VIDÉO », masqué dans un cadre étroit, revue finale du lot 2).
             const [svg, ...reste] = elements(n), use = svg && elements(svg);
-            const iconeOk = svg?.tag === 'svg' && !reste.length && hasClass(svg, 'icon') && svg.attrs['aria-hidden'] === 'true'
+            const motSeul = reste.every(e => e.tag === 'span' && !elements(e).length);
+            const iconeOk = svg?.tag === 'svg' && motSeul && hasClass(svg, 'icon') && svg.attrs['aria-hidden'] === 'true'
                 && use.length === 1 && use[0].tag === 'use' && use[0].attrs.href === SPRITE + icone;
             if (!iconeOk) out.push(`${id} : ${mot} sans l'icône ${icone} décorative seule`);
             if (norm(text(n)) !== mot) out.push(`${id} : ${mot} écrit « ${norm(text(n))} »`);
@@ -166,6 +169,12 @@ const DEFAUTS_SUPERPOSITIONS = [
         'aithan : DÉMO VIDÉO sans type="button"'],
     ['icône du bouton de démo d\'AITHAN montrée aux lecteurs d\'écran', 'mesprojets.html',
         s => s.replace(/(data-video="assets\/video\/aithan\.mp4"[^>]*>\s*<svg class="icon") aria-hidden="true"/, '$1'),
+        'aithan : DÉMO VIDÉO sans l\'icône i-play'],
+    ['seconde icône dans le mot du bouton de démo d\'AITHAN', 'mesprojets.html',
+        s => s.replace(/(data-video="assets\/video\/aithan\.mp4"(?:(?!<\/button>)[\s\S])*<span class="play-demo-long">)VIDÉO/, '$1<svg class="icon" aria-hidden="true"></svg>VIDÉO'),
+        'aithan : DÉMO VIDÉO sans l\'icône i-play'],
+    ['image après le mot du bouton de démo d\'AITHAN', 'mesprojets.html',
+        s => s.replace(/(data-video="assets\/video\/aithan\.mp4"(?:(?!<\/button>)[\s\S])*VIDÉO<\/span>)/, '$1<img src="x.webp" alt="">'),
         'aithan : DÉMO VIDÉO sans l\'icône i-play']
 ];
 for (const [nom, page, defaut, attendu] of DEFAUTS_SUPERPOSITIONS) {

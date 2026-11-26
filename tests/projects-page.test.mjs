@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
-import { loadPage, byClass, byTag, byId, all, hasClass, text, norm, parseHTML, fileExists, readText } from './helpers/html.mjs';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { ROOT, loadPage, byClass, byTag, byId, all, hasClass, text, norm, parseHTML, fileExists, readText } from './helpers/html.mjs';
 import { loadCSS, pageRules } from './helpers/css.mjs';
 import { cascaded } from './helpers/cascade.mjs';
 
@@ -624,5 +626,157 @@ for (const [nom, page, feuille, attendus] of DEFAUTS_PASTILLES) {
         assert.notEqual(css, src, 'le défaut doit modifier la feuille');
         const doc = loadPage(page), signale = problemesPastilles(page, doc, pageRules(doc, { [feuille]: css }));
         for (const a of attendus) assert.ok(signale.some(p => p.startsWith(`${a} : contraste`)), `attendu « ${a} », signalé : ${JSON.stringify(signale)}`);
+    });
+}
+
+/* ─── VOIR PLUS SUR GITHUB : de l'air avant le pied de page ──
+   Revue finale du lot 2 (Edge, 26/11) : le cadre en pointillés touchait la
+   bordure du pied de page (0 px) à toutes les largeurs. Sous lui, le même
+   espace qu'entre le contenu d'une fiche et son filet : le padding bas des
+   fiches à cette largeur (34 px sur ordinateur, 26 px sur téléphone). */
+export function ecartsPlusSurGithub(doc = page(), rules = pageRules(doc)) {
+    const [plus] = byClass(doc, 'more-projects'), fiche = byClass(doc, 'project-section').at(-1);
+    if (!plus || !fiche) return ['cadre VOIR PLUS SUR GITHUB ou dernière fiche introuvable'];
+    const out = [];
+    for (const width of LARGEURS) {
+        const marge = cascaded(rules, plus, 'margin-bottom', { width }) ?? '0';
+        const rythme = cascaded(rules, fiche, 'padding-bottom', { width });
+        if (marge !== rythme) out.push(`${width} px : ${marge} sous le cadre, attendu ${rythme} (padding bas des fiches)`);
+    }
+    return out;
+}
+
+test('VOIR PLUS SUR GITHUB : sous le cadre, l\'espace des fiches avant le pied de page, à chaque largeur', () => {
+    assert.deepEqual(ecartsPlusSurGithub(), []);
+});
+
+const DEFAUTS_PLUS = [
+    ['cadre collé au pied de page (marge basse 0)', ajoute('.more-projects { margin-bottom: 0; }'), ['375 px : 0 sous le cadre, attendu 26px', '1440 px : 0 sous le cadre, attendu 34px']],
+    ['marge de l\'ordinateur gardée sur téléphone', ajoute('@media (max-width: 820px) { .more-projects { margin-bottom: 34px; } }'), ['375 px : 34px sous le cadre, attendu 26px']]
+];
+for (const [nom, edit, attendus] of DEFAUTS_PLUS) {
+    test(`témoin : VOIR PLUS SUR GITHUB, ${nom}, est signalé`, () => {
+        const signale = ecartsPlusSurGithub(...avecFeuille(edit));
+        for (const a of attendus) assert.ok(signale.some(p => p.startsWith(a)), `attendu « ${a} », signalé : ${JSON.stringify(signale)}`);
+    });
+}
+
+/* ─── Bouton de démo et texte écrit dans la vignette ───────
+   Revue finale du lot 2 (Edge, 26/11) : à 375 px, « DÉMO VIDÉO » recouvrait
+   la fin du mot « Roles » écrit dans la vignette de Battle of Roles (17 ×
+   16 px). Le bouton est posé en haut à droite de l'image, qui remplit son
+   cadre (16:10, comme les vignettes). Pour chaque largeur de cadre de 274
+   (écran de 320 px) à 760 px, sa boîte, tirée de la cascade (@container
+   compris), doit rester à 2 px au moins de chaque texte écrit dans
+   l'image. Libellé en chasse fixe de 0,6 em, la plus large des polices de
+   --mono (SF Mono, Menlo ; Consolas, sous Windows, fait 0,55 em), plus
+   l'espacement des lettres ; icône de 1 em ; gap entre les éléments flex.
+   Les boîtes de texte ont été relevées le 26/11 dans les images (pixels
+   dont le canal le plus fort dépasse 70 sur leur fond sombre, dans chaque
+   bloc de texte repéré à l'œil), en px de l'image d'origine : une vignette
+   changée doit être relevée de nouveau, d'où l'empreinte de chaque
+   fichier. Sniper n'a aucun texte dans son image. */
+const TEXTES_VIGNETTES = {
+    sniper: { image: 'assets/img/sniper.webp', sha256: 'cb3e77b4524f', taille: [1280, 800], textes: {} },
+    aithan: { image: 'assets/img/aithan.webp', sha256: '6883be33d334', taille: [1152, 720], textes: {
+        '◆ RÉFLEXION': [551, 31, 620, 42], recall_memory: [531, 277, 642, 298] } },
+    battle: { image: 'assets/img/battle-of-roles.webp', sha256: 'dc5ff5dd7999', taille: [1280, 800], textes: {
+        'TROIS RÔLES · UN TRÔNE': [510, 33, 764, 40], 'Battle of Roles': [364, 70, 918, 150],
+        'Chaque carte jouée…': [397, 166, 884, 183], "SE CONNECTER · S'INSCRIRE · JOUER EN INVITÉ": [339, 216, 907, 264],
+        'Contempler le panthéon…': [510, 289, 769, 302], "L'ARÈNE DES RÔLES": [516, 402, 759, 418],
+        'Survole-les…': [561, 433, 719, 445], 'MAGE': [317, 630, 468, 696], 'CHEVALIER': [542, 630, 739, 700], 'LOUP': [766, 630, 902, 700] } }
+};
+const CADRES = [274, 760], CHASSE = 0.6, MARGE_TEXTE = 2;
+const empreinte = rel => createHash('sha256').update(readFileSync(new URL(rel, ROOT))).digest('hex').slice(0, 12);
+const longueur = (v, em) => {
+    const m = /^(-?\d*\.?\d+)(px|em)?$/.exec(v ?? '');
+    if (!m || (m[2] === undefined && Number(m[1]) !== 0)) throw new Error(`longueur non gérée : ${v}`);
+    return Number(m[1]) * (m[2] === 'em' ? em : 1);
+};
+
+// Le bouton dans un cadre de largeur `container` : largeur, haut, retrait à
+// droite, hauteur et libellé visible.
+function bouton(rules, b, width, container) {
+    const env = { width, container }, get = (el, p) => cascaded(rules, el, p, env);
+    const fs = longueur(get(b, 'font-size'), 16);
+    const lh = get(b, 'line-height'), ligne = /^\d*\.?\d+$/.test(lh) ? Number(lh) * fs : longueur(lh, fs);
+    const ls = get(b, 'letter-spacing') === undefined ? 0 : longueur(get(b, 'letter-spacing'), fs);
+    const bord = Number(/(\d*\.?\d+)px/.exec(get(b, 'border') ?? '0px')[1]);
+    const pad = cote => longueur(get(b, `padding-${cote}`) ?? '0', fs);
+    // Éléments flex : enfants affichés, et chaque suite de texte entre eux.
+    const items = [];
+    let suite = '';
+    const fin = () => { if (norm(suite)) items.push({ texte: norm(suite) }); suite = ''; };
+    for (const n of b.children) {
+        if (n.tag === '#text') { suite += n.text; continue; }
+        fin();
+        if (get(n, 'display') === 'none') continue;
+        items.push(n.tag === 'svg' ? { icone: longueur(get(n, 'width'), fs) } : { texte: norm(text(n)) });
+    }
+    fin();
+    const largeur = 2 * bord + pad('left') + pad('right') + longueur(get(b, 'gap') ?? '0', fs) * (items.length - 1)
+        + items.reduce((t, it) => t + (it.icone ?? [...it.texte].length * (CHASSE * fs + ls)), 0);
+    return { largeur, haut: longueur(get(b, 'top'), fs), retrait: longueur(get(b, 'right'), fs),
+             hauteur: 2 * bord + pad('top') + pad('bottom') + ligne, libelle: items.filter(it => it.texte).map(it => it.texte).join(' ') };
+}
+
+// Seuils des @container de la feuille : entre deux seuils, la cascade ne
+// change pas ; le bouton n'est donc lu qu'une fois par plage (sinon, des
+// dizaines de milliers de lectures de la cascade).
+const seuilsConteneur = rules => [...new Set(rules.flatMap(r => r.at).filter(a => a.startsWith('@container'))
+    .flatMap(a => [...a.matchAll(/(\d+(?:\.\d+)?)px/g)].map(m => Number(m[1]))))];
+function boiteBouton(rules, b, width, container, memo) {
+    const cle = [width, ...memo.seuils.map(s => (container <= s ? 1 : 0) + (container >= s ? 2 : 0))].join();
+    if (!memo.lus.has(cle)) memo.lus.set(cle, bouton(rules, b, width, container));
+    const { largeur, haut, retrait, hauteur, libelle } = memo.lus.get(cle);
+    return { boite: [container - retrait - largeur, haut, container - retrait, haut + hauteur], libelle };
+}
+
+export function boutonsSurTexte(doc = page(), rules = pageRules(doc), cadres = CADRES) {
+    const out = [];
+    for (const fiche of byClass(doc, 'project-section')) {
+        const [b] = byClass(fiche, 'play-demo');
+        if (!b) continue;
+        const id = fiche.attrs.id, v = TEXTES_VIGNETTES[id];
+        const img = byTag(byClass(fiche, 'project-media')[0] ?? fiche, 'img')[0];
+        if (!v) { out.push(`${id} : textes de la vignette jamais relevés`); continue; }
+        if (img?.attrs.src !== v.image) { out.push(`${id} : vignette ${img?.attrs.src}, textes relevés sur ${v.image}`); continue; }
+        if (empreinte(v.image) !== v.sha256) { out.push(`${id} : ${v.image} a changé, ses textes sont à relever de nouveau`); continue; }
+        const touches = new Map();   // « libellé sur texte » -> largeurs de cadre
+        const memo = { seuils: seuilsConteneur(rules), lus: new Map() };
+        for (const width of LARGEURS) {
+            for (let w = cadres[0]; w <= cadres[1]; w++) {
+                const { boite: [x0, y0, x1, y1], libelle } = boiteBouton(rules, b, width, w, memo);
+                const k = w / v.taille[0];
+                for (const [nom, [a0, b0, a1, b1]] of Object.entries(v.textes)) {
+                    const dx = Math.max(a0 * k - x1, x0 - a1 * k), dy = Math.max(b0 * k - y1, y0 - b1 * k);
+                    if (Math.max(dx, dy) < MARGE_TEXTE) {
+                        const cle = `« ${libelle} » sur « ${nom} »`;
+                        touches.set(cle, [...(touches.get(cle) ?? []), w]);
+                    }
+                }
+            }
+        }
+        for (const [cle, ws] of touches) out.push(`${id} : ${cle}, cadres de ${Math.min(...ws)} à ${Math.max(...ws)} px`);
+    }
+    return out;
+}
+
+test('Projets : le bouton de démo reste à 2 px au moins du texte écrit dans sa vignette, cadres de 274 à 760 px', () => {
+    assert.deepEqual(boutonsSurTexte(), []);
+});
+
+const DEFAUTS_BOUTON_TEXTE = [
+    ['libellé long gardé partout (bloc @container retiré)', () => avecFeuille(remplace(/@container \(max-width: 430px\) \{[\s\S]*?\n\}/, '')),
+        'battle : « DÉMO VIDÉO » sur « Battle of Roles », cadres de 274 à 413 px'],
+    ['libellé court seulement sous 380 px', () => avecFeuille(remplace('@container (max-width: 430px)', '@container (max-width: 380px)')),
+        'battle : « DÉMO VIDÉO » sur « Battle of Roles », cadres de 381 à 413 px'],
+    ['vignette de Battle of Roles remplacée', () => [pageModifiee(remplace('src="assets/img/battle-of-roles.webp"', 'src="assets/img/sniper.webp"'))],
+        'battle : vignette assets/img/sniper.webp, textes relevés sur assets/img/battle-of-roles.webp']
+];
+for (const [nom, defaut, attendu] of DEFAUTS_BOUTON_TEXTE) {
+    test(`témoin : bouton de démo, ${nom}, est signalé`, () => {
+        const signale = boutonsSurTexte(...defaut());
+        assert.ok(signale.includes(attendu), `attendu « ${attendu} », signalé : ${JSON.stringify(signale)}`);
     });
 }

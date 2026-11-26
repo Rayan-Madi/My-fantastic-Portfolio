@@ -149,6 +149,33 @@ test('cascade : spécificité, ordre, !important, style en ligne, @media et racc
     assert.throws(() => cascaded(rules, ul, 'display', {}), /largeur/);
 });
 
+/* @container : requête de largeur sur le conteneur (sans nom), évaluée
+   d'après env.container, la largeur de la boîte de contenu du conteneur
+   visé (pas de mise en page ici). Un bloc @container n'est évalué que
+   s'il peut changer la réponse : règle qui vise l'élément et déclare la
+   propriété demandée. Sans env.container, ce cas-là échoue bruyamment ;
+   une autre propriété de l'élément se lit sans lui. */
+test('cascade : @container de largeur, évalué seulement quand il peut changer la réponse', () => {
+    const doc = parseHTML('<div class="cadre"><button class="b">x <span class="long">y</span></button></div>');
+    const [b] = byTag(doc, 'button'), [long] = byClass(doc, 'long');
+    const rules = parseCSS(`
+        .b { top: 11px; color: red; }
+        @container (max-width: 430px) { .b { top: 9px; } .long { display: none; } }
+        @container (min-width: 300px) and (max-width: 330px) { .b { top: 7px; } }`);
+    assert.equal(cascaded(rules, b, 'top', { width: 375, container: 500 }), '11px');
+    assert.equal(cascaded(rules, b, 'top', { width: 375, container: 430 }), '9px', 'max-width inclusif, comme @media');
+    assert.equal(cascaded(rules, b, 'top', { width: 375, container: 320 }), '7px', 'and : les deux conditions');
+    assert.equal(cascaded(rules, long, 'display', { width: 375, container: 329 }), 'none');
+    assert.equal(cascaded(rules, long, 'display', { width: 375, container: 431 }), undefined);
+    assert.equal(cascaded(rules, b, 'color', { width: 375 }), 'red', 'propriété absente des blocs @container : lue sans largeur de conteneur');
+    assert.throws(() => cascaded(rules, b, 'top', { width: 375 }), /largeur du conteneur requise/);
+    assert.throws(() => cascaded(parseCSS('@container (orientation: portrait) { .b { top: 0; } }'), b, 'top', { width: 375, container: 400 }), /non gér/);
+    assert.throws(() => cascaded(parseCSS('@container carte (max-width: 400px) { .b { top: 0; } }'), b, 'top', { width: 375, container: 400 }), /non gér/,
+        'conteneur nommé : le conteneur visé n\'est pas connu ici');
+    // Les @media restent évaluées d'emblée : une requête inconnue échoue, quelle que soit la propriété.
+    assert.throws(() => cascaded(parseCSS('@media (orientation: portrait) { .b { top: 0; } } .b { color: red; }'), b, 'color', { width: 375 }), /non gér/);
+});
+
 test('cascade : raccourci font (graisse, taille, hauteur de ligne, famille ; le reste revient à normal)', () => {
     const doc = parseHTML(`<p class="a"></p><p class="b"></p><p class="c"></p><p class="d"></p><p class="e"></p>`);
     const [a, b, c, d, e] = byTag(doc, 'p');

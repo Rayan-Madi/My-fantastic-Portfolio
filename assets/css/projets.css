@@ -14,6 +14,8 @@
     height: 100%;
     display: block;
 }
+/* Sans JavaScript, rien ne dessine la scène : pas de cadre vide. */
+html:not(.js) #scene { display: none; }
 
 .page-head-inner { position: relative; z-index: 2; padding: 38px 0 34px; }
 .page-head h1 { font-size: clamp(26px, 3.4vw, 34px); margin: 0 0 6px; }
@@ -44,6 +46,7 @@
     overflow: hidden;
     border: 1px solid var(--line);
     background: var(--bg);
+    container-type: inline-size;   /* pour le bouton de démo, plus bas */
 }
 .project-media img {
     display: block;
@@ -76,6 +79,15 @@
 }
 /* Sans JavaScript, rien ne relie le bouton au lecteur : masqué. */
 html:not(.js) .play-demo { display: none; }
+/* Vignette de moins de 430 px de large (téléphone, ou colonne étroite
+   entre 821 et 900 px) : « DÉMO VIDÉO » recouvrait la fin de « Roles »,
+   écrit dans l'image de Battle of Roles (mesuré dans Edge le 26/11). Le
+   bouton y dit « DÉMO » et se place comme le badge des vignettes de
+   l'accueil ; son nom accessible (aria-label) ne change pas. */
+@container (max-width: 430px) {
+    .play-demo { top: 9px; right: 9px; padding: 6px 10px; }
+    .play-demo-long { display: none; }
+}
 .play-demo:hover, .play-demo:focus-visible {
     box-shadow: 0 0 0 3px rgba(244, 63, 110, .16);
     transform: translateY(-1px);
@@ -164,7 +176,8 @@ html:not(.js) .play-demo { display: none; }
     align-items: center;
     justify-content: center;
     gap: 10px;
-    margin: 12px 0 0;
+    /* Dessous, l'espace des fiches (leur padding bas) avant le pied de page */
+    margin: 12px 0 34px;
     padding: 20px;
     border: 1px dashed var(--line-2);
     border-radius: 13px;
@@ -229,17 +242,24 @@ html:not(.js) .play-demo { display: none; }
     padding: 16px;
     box-shadow: 0 24px 70px rgba(0, 0, 0, .6);
 }
+/* Le titre partage sa ligne avec le × : aussi haut que lui (32 px), il
+   fait commencer la vidéo sous le bouton au lieu de la laisser passer
+   dessous. Sur deux lignes (téléphone), interligne 1,35. */
 .video-lightbox-title {
+    display: flex;
+    align-items: center;
+    min-height: 32px;
     margin: 0 0 12px;
-    font: 600 10.5px/1 var(--mono);
+    font: 600 10.5px/1.35 var(--mono);
     letter-spacing: .1em;
     color: var(--muted);
     padding-right: 40px;
 }
 .video-lightbox video { display: block; width: 100%; min-height: 0; object-fit: contain; border-radius: 9px; background: #000; }
+/* Dans le coin du contenu : aligné sur le haut du titre et le bord droit de la vidéo */
 .video-lightbox-close {
     position: absolute;
-    top: 12px; right: 12px;
+    top: 16px; right: 16px;
     width: 32px; height: 32px;
     display: inline-flex;
     align-items: center;
@@ -277,6 +297,7 @@ html:not(.js) .play-demo { display: none; }
         padding: 26px 0;
     }
     .project-section:nth-child(even) .project-media { order: 0; }
+    .more-projects { margin-bottom: 26px; }
     .project-facts { grid-template-columns: 1fr; gap: 2px; }
     .project-facts dd { margin-bottom: 10px; }
 }

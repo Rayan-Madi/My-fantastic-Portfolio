@@ -797,12 +797,18 @@ test('boîte du dialog : 100vw, hauteur auto entre inset 0, marges auto et posit
    de showModal() tombait sur ce × invisible. Ici, pour chaque vidéo de la
    page (taille lue dans le fichier) et plusieurs fenêtres, mise en page
    minimale de la boîte d'après la cascade de la page : boîte centrée dans
-   le dialog, titre d'une ligne, vidéo à la largeur de la boîte et à son
-   rapport largeur/hauteur, max-height ; en colonne flex, la vidéo
-   rétrécit si son min-height le permet (min-height: auto = sa propre
-   hauteur). Tout ce que le visiteur doit voir (×, titre, vidéo et ses
-   commandes) doit tenir dans la fenêtre. Une valeur hors de ce modèle
-   lève « non géré » plutôt que d'être ignorée. */
+   le dialog, titre d'une ligne (ou sa min-height), vidéo à la largeur de
+   la boîte et à son rapport largeur/hauteur, max-height ; en colonne
+   flex, la vidéo rétrécit si son min-height le permet (min-height: auto =
+   sa propre hauteur). Tout ce que le visiteur doit voir (×, titre, vidéo
+   et ses commandes) doit tenir dans la fenêtre. Une valeur hors de ce
+   modèle lève « non géré » plutôt que d'être ignorée.
+   Revue finale du lot 2 (Edge, 26/11) : le ×, en haut à droite de la
+   boîte, mordait de 5,5 px sur le coin de la vidéo quand le titre tenait
+   sur une ligne (toutes les démos à 768, 1024 et 1440 px), et le titre,
+   en interligne 1, voyait ses deux lignes se toucher à 375 px. Le × ne
+   recouvre plus ni la vidéo ni le texte du titre (titre d'une ligne : le
+   pire cas), et l'interligne du titre est de 1,35 au moins. */
 const FIT_VIEWS = [
     { W: 1366, H: 768 }, { W: 1280, H: 800 }, { W: 1536, H: 864 }, { W: 1440, H: 900 },
     { W: 812, H: 375 }, { W: 375, H: 667 }, { W: 820, H: 1180 }
@@ -873,12 +879,17 @@ function fitProblems(replace = {}) {
         const chromeX = pad('left') + pad('right') + 2 * ib, chromeY = pad('top') + pad('bottom') + 2 * ib;
         const icw = px(getI('width'), cw, view) - (borderBox ? chromeX : 0);
         const maxI = getI('max-height') === 'none' ? Infinity : px(getI('max-height'), ch, view) - (borderBox ? chromeY : 0);
-        // Titre : une ligne de font-size × line-height, plus ses marges
+        // Titre : une ligne de font-size × line-height (padding vertical
+        // compris), ou sa min-height (boîte de bordure), plus ses marges
         const fontSize = px(getT('font-size'), 16, view);
         // Le raccourci font est lu par la cascade (fontParts) : une seule lecture.
         const lh = getT('line-height');
         const lineH = /^\d*\.?\d+$/.test(lh ?? '') ? Number(lh) * fontSize : px(lh, fontSize, view);
-        const titleBlock = px(getT('margin-top'), icw, view) + lineH + px(getT('margin-bottom'), icw, view);
+        if (lineH < 1.35 * fontSize - 1e-9) out.push(`${view.W}×${view.H} : titre en interligne ${lh}, ses lignes se touchent (1,35 au moins)`);
+        const minT = getT('min-height'), titleMt = px(getT('margin-top'), icw, view);
+        const titleH = Math.max(lineH + px(getT('padding-top'), icw, view) + px(getT('padding-bottom'), icw, view),
+            minT === 'auto' ? 0 : px(minT, icw, view));
+        const titleBlock = titleMt + titleH + px(getT('margin-bottom'), icw, view);
         for (const clip of clips) {
             const where = `${view.W}×${view.H}, ${clip.name} (${Math.round(clip.width)}×${Math.round(clip.height)})`;
             // Vidéo : élément remplacé, hauteur auto, rapport largeur/hauteur du fichier
@@ -909,6 +920,20 @@ function fitProblems(replace = {}) {
             const x = top + ib + px(getX('top'), innerH, view), xh = px(getX('height'), innerH, view);
             const vTop = top + ib + pad('top') + titleBlock, vBottom = vTop + vh;
             const r = Math.round;
+            // × en position absolue dans la boîte de remplissage (haut, droite) ;
+            // la vidéo et le titre sur la largeur du contenu, le texte du titre
+            // dans son propre padding.
+            const pbW = icw + pad('left') + pad('right');
+            const xRight = pbW - px(getX('right'), pbW, view), xLeft = xRight - px(getX('width'), pbW, view);
+            const recouvre = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0);
+            const enLargeur = (a0, a1) => recouvre(xLeft, xRight, a0, a1) > 0;
+            const surVideo = recouvre(x, x + xh, vTop, vBottom);
+            if (surVideo > 0 && enLargeur(pad('left'), pad('left') + icw)) out.push(`${where} : × sur la vidéo (${+surVideo.toFixed(2)} px)`);
+            const tTop = top + ib + pad('top') + titleMt;
+            if (recouvre(x, x + xh, tTop, tTop + titleH) > 0
+                && enLargeur(pad('left') + px(getT('padding-left'), icw, view), pad('left') + icw - px(getT('padding-right'), icw, view))) {
+                out.push(`${where} : × sur le texte du titre`);
+            }
             if (x < 0 || x + xh > view.H) out.push(`${where} : × en y ${r(x)} à ${r(x + xh)}, hors de la fenêtre`);
             if (top + ib + pad('top') < 0) out.push(`${where} : titre au-dessus de la fenêtre (boîte en y ${r(top)})`);
             if (vTop < 0) out.push(`${where} : haut de la vidéo en y ${r(vTop)}, hors de la fenêtre`);
@@ -922,17 +947,29 @@ test('projets.css (mise en page) : ×, titre et vidéo avec ses commandes tienne
     assert.deepEqual(fitProblems(), []);
 });
 
-// Témoins : chaque défaut, appliqué à projets.css, doit être signalé.
+// Témoins : chaque défaut, appliqué à projets.css, doit être signalé. Positions
+// de la boîte au titre de 32 px (26/11) ; avec l'ancien titre de 10,5 px, le ×
+// était en y -44 à -12 et le bas de la vidéo en y 886.
 const BATTLE_1366 = '1366×768, battle-of-roles.mp4 (999×890)';
 const FIT_WITNESSES = [
     ['boîte sans max-height', () => brokenRule('.video-lightbox-inner', drop('max-height: 100%')),
-        [`${BATTLE_1366} : × en y -44 à -12, hors de la fenêtre`, 'commandes sous la fenêtre']],
+        [`${BATTLE_1366} : × en y -50 à -18, hors de la fenêtre`, 'commandes sous la fenêtre']],
     ['vidéo sans min-height: 0 (rétrécissement bloqué)', () => brokenRule('.video-lightbox video', swap(' min-height: 0;', '')),
-        [`${BATTLE_1366} : bas de la vidéo en y 886, commandes sous la fenêtre (768)`]],
+        [`${BATTLE_1366} : bas de la vidéo en y 908, commandes sous la fenêtre (768)`]],
     ['boîte en bloc, sans colonne flex', () => brokenRule('.video-lightbox-inner', drop('display: flex', 'flex-direction: column')),
-        [`${BATTLE_1366} : bas de la vidéo en y 886, commandes sous la fenêtre (768)`]],
+        [`${BATTLE_1366} : bas de la vidéo en y 908, commandes sous la fenêtre (768)`]],
     ['vidéo en flex: none', () => brokenRule('.video-lightbox video', swap(' min-height: 0;', ' min-height: 0; flex: none;')),
-        [`${BATTLE_1366} : bas de la vidéo en y 886, commandes sous la fenêtre (768)`]]
+        [`${BATTLE_1366} : bas de la vidéo en y 908, commandes sous la fenêtre (768)`]],
+    // Revue finale du lot 2 : × à 12 px du haut, titre d'une ligne en interligne 1.
+    ['ancien × et ancien titre', () => brokenRule('.video-lightbox-close', swap('top: 16px; right: 16px;', 'top: 12px; right: 12px;'),
+        brokenRule('.video-lightbox-title', rule => drop('display: flex', 'align-items: center', 'min-height: 32px')(rule).replace('10.5px/1.35', '10.5px/1'))[PROJETS_CSS]),
+        ['1440×900, sniper.mp4 (1280×720) : × sur la vidéo (5.5 px)', '375×667 : titre en interligne 1, ses lignes se touchent']],
+    ['titre sans min-height', () => brokenRule('.video-lightbox-title', drop('min-height: 32px')),
+        ['1440×900, aithan.mp4 (1280×720) : × sur la vidéo (5.8']],
+    ['titre en interligne 1.2', () => brokenRule('.video-lightbox-title', swap('10.5px/1.35', '10.5px/1.2')),
+        ['375×667 : titre en interligne 1.2, ses lignes se touchent']],
+    ['texte du titre sous le × (padding-right retiré)', () => brokenRule('.video-lightbox-title', drop('padding-right: 40px')),
+        ['820×1180, battle-of-roles.mp4 (999×890) : × sur le texte du titre']]
 ];
 for (const [name, defect, expected] of FIT_WITNESSES) {
     test(`témoin mise en page de la lightbox : ${name}`, () => {
@@ -948,7 +985,7 @@ for (const [name, defect, expected] of FIT_WITNESSES) {
 test('mise en page de la lightbox : vidéo plafonnée en dvh, largeur auto, sans colonne flex, passe', () => {
     const inner = brokenRule('.video-lightbox-inner', drop('max-height: 100%', 'display: flex', 'flex-direction: column'));
     const variant = brokenRule('.video-lightbox video', swap('width: 100%; min-height: 0;',
-        'width: auto; max-width: 100%; max-height: calc(100dvh - 44px - 34px - 22.5px); margin: 0 auto;'), inner[PROJETS_CSS]);
+        'width: auto; max-width: 100%; max-height: calc(100dvh - 44px - 34px - 44px); margin: 0 auto;'), inner[PROJETS_CSS]);
     assert.deepEqual(fitProblems(variant), []);
 });
 

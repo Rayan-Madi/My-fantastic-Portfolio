@@ -2,6 +2,7 @@
 // pour un élément de la page, à une largeur d'écran donnée. Sélecteurs
 // simples (:target d'après le fragment de l'adresse), spécificité, ordre,
 // !important, style en ligne, @media de largeur et de mouvement réduit,
+// @container de largeur (env.container, lu seulement là où il compte),
 // quelques raccourcis (font, flex-flow, place-self, inset, overflow,
 // margin, padding, scroll-margin, scroll-padding, transition, all) et
 // alias logiques (margin-inline, padding-block, inline-size…). Pas de
@@ -158,7 +159,19 @@ export function specificity(selector) {
     return spec;
 }
 
-/* ─── @media ───────────────────────────────────────────── */
+/* ─── @media et @container ─────────────────────────────── */
+
+// @container sans nom, conditions de largeur jointes par and : env.container
+// est la largeur de la boîte de contenu du conteneur (aucune mise en page ici).
+function containerMatches(prelude, env) {
+    const conditions = prelude.slice(10).trim().split(/\s+and\s+/i);
+    return conditions.every(c => {
+        const w = /^\((max|min)-width:\s*(\d+(?:\.\d+)?)px\)$/i.exec(c);
+        if (!w) throw new Error(`requête de conteneur non gérée : ${prelude}`);
+        if (typeof env.container !== 'number') throw new Error('largeur du conteneur requise (env.container) pour évaluer ' + prelude);
+        return w[1].toLowerCase() === 'max' ? env.container <= Number(w[2]) : env.container >= Number(w[2]);
+    });
+}
 
 function mediaMatches(prelude, env) {
     if (!prelude.startsWith('@media')) throw new Error(`bloc @ non géré : ${prelude}`);
@@ -280,8 +293,9 @@ function compare(a, b) {
 /**
  * Valeur déclarée gagnante de `prop` pour `el`, ou undefined si aucune
  * règle ne la fixe. `rules` vient de parseCSS (feuilles concaténées dans
- * l'ordre des <link>) ; env = { width, reducedMotion, target }, target étant
- * le fragment de l'adresse pour :target.
+ * l'ordre des <link>) ; env = { width, reducedMotion, target, container },
+ * target étant le fragment de l'adresse pour :target, container la largeur
+ * de la boîte de contenu du conteneur des requêtes @container.
  */
 export function cascaded(rules, el, prop, env = {}) {
     if (typeof env.width !== 'number') throw new Error('largeur d\'écran requise (env.width)');
@@ -295,9 +309,17 @@ export function cascaded(rules, el, prop, env = {}) {
     };
     rules.forEach((rule, order) => {
         if (rule.at.some(a => a.startsWith('@keyframes'))) return;
-        if (!rule.at.every(a => mediaMatches(a, env))) return;
+        const conteneurs = rule.at.filter(a => a.startsWith('@container'));
+        if (!rule.at.filter(a => !conteneurs.includes(a)).every(a => mediaMatches(a, env))) return;
         const specs = rule.selectors.filter(s => matches(el, s, env)).map(specificity);
         if (!specs.length) return;
+        // @container : évalué seulement si la règle déclare la propriété
+        // demandée (env.container n'est exigée que là où elle compte).
+        if (conteneurs.length) {
+            const declare = Object.entries(rule.decls)
+                .some(([name, raw]) => longhand(name, prop, raw.replace(/\s*!\s*important$/i, '')) !== undefined);
+            if (!declare || !conteneurs.every(a => containerMatches(a, env))) return;
+        }
         const spec = [0, ...specs.sort(compare).at(-1)];
         Object.entries(rule.decls).forEach(([name, raw], i) => offer(name, raw, spec, order, i));
     });
