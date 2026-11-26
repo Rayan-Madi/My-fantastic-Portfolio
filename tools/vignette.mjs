@@ -34,30 +34,36 @@ export function tailleSortie(l, max = 1280) {
     return { largeur, hauteur: largeur * 5 / 8 };
 }
 
+/* Chaque champ en chiffres seuls : Number('') vaut 0, Number('0x10') 16,
+   Number('1e3') 1000 et Number(' 1') 1, et « ,,1600,1000 » passait pour
+   0,0,1600,1000 (revue finale du lot 2). */
 export function parseRect(texte) {
     const v = String(texte).split(',');
-    const n = v.map(Number);
-    if (v.length !== 4 || n.some(k => !Number.isInteger(k) || k < 0)) throw new Error(`--rect attendu : x,y,l,h en entiers positifs, reçu « ${texte} »`);
-    const [x, y, l, h] = n;
+    if (v.length !== 4 || v.some(k => !/^\d+$/.test(k))) throw new Error(`--rect attendu : x,y,l,h en entiers positifs, reçu « ${texte} »`);
+    const [x, y, l, h] = v.map(Number);
     return { x, y, l, h };
 }
 
 // Exécuté dans la page : réduit window.__src et encode en WebP, en
-// baissant la qualité jusqu'à passer sous le plafond.
-const ENCODE = `async (r, out, max, qualites) => {
+// baissant la qualité jusqu'à passer sous le plafond. Un navigateur sans
+// encodeur WebP rend un PNG (convertToBlob retombe sur image/png) : refusé,
+// au lieu d'être écrit sous un nom en .webp. Le message d'échec est tiré du
+// plafond et de la dernière qualité reçus (revue finale du lot 2).
+export const ENCODE = `async (r, out, max, qualites) => {
     const canvas = new OffscreenCanvas(out.largeur, out.hauteur);
     const g = canvas.getContext('2d');
     g.imageSmoothingQuality = 'high';
     g.drawImage(window.__src, r.x, r.y, r.l, r.h, 0, 0, out.largeur, out.hauteur);
     for (const quality of qualites) {
         const blob = await canvas.convertToBlob({ type: 'image/webp', quality });
+        if (blob.type !== 'image/webp') return { erreur: 'pas encodé en WebP (' + blob.type + ')' };
         if (blob.size > max) continue;
         const octets = new Uint8Array(await blob.arrayBuffer());
         let s = '';
         for (let i = 0; i < octets.length; i += 0x8000) s += String.fromCharCode(...octets.subarray(i, i + 0x8000));
         return { b64: btoa(s), quality, octets: blob.size };
     }
-    return { erreur: 'plus de 150 Ko même en qualité 0,5' };
+    return { erreur: 'plus de ' + Math.round(max / 1024) + ' Ko même en qualité ' + String(qualites[qualites.length - 1]).replace('.', ',') };
 }`;
 
 const USAGE = 'usage : node tools/vignette.mjs <source> <cible.webp> [--rect x,y,l,h] [--largeur 1280]';
@@ -81,8 +87,8 @@ export function lireOptions(opts) {
     return { rect: vues['--rect'] === undefined ? null : parseRect(vues['--rect']), largeur: Number(largeur) };
 }
 
-// `lancer` remplace launch (tests).
-export async function main([source, cible, ...opts], { lancer = launch } = {}) {
+// `lancer` remplace launch, `processus` remplace process (tests).
+export async function main([source, cible, ...opts], { lancer = launch, processus = process } = {}) {
     if (!source || !cible?.toLowerCase().endsWith('.webp')) throw new Error(USAGE);
     const options = lireOptions(opts);
     const type = TYPES[extname(source).toLowerCase()];
@@ -100,7 +106,7 @@ export async function main([source, cible, ...opts], { lancer = launch } = {}) {
         if (res.erreur) throw new Error(res.erreur);
         writeFileSync(cible, Buffer.from(res.b64, 'base64'));
         console.log(`${cible} : ${out.largeur}x${out.hauteur}, ${res.octets} octets, qualité ${res.quality}, source ${w}x${h}, rectangle ${r.x},${r.y},${r.l},${r.h}`);
-    });
+    }, { processus });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main(process.argv.slice(2));

@@ -6,7 +6,9 @@ import { basename, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
-import { rect16x10, tailleSortie, parseRect, main } from '../tools/vignette.mjs';
+import { Script, createContext } from 'node:vm';
+import { EventEmitter } from 'node:events';
+import { rect16x10, tailleSortie, parseRect, main, ENCODE, MAX_OCTETS } from '../tools/vignette.mjs';
 import { attendreSortie, evaluer, launch, processusDe } from '../tools/capture.mjs';
 import { webpSize } from './helpers/webp.mjs';
 
@@ -504,75 +506,126 @@ test('rectangle refusé : l\'erreur de l\'outil arrive telle quelle, profil d\'E
    un fichier du profil sans partage : le défaut se montre à chaque fois. */
 const SANS_WINDOWS = process.platform !== 'win32' && 'survivant joué par PowerShell : Windows seulement';
 
-/* launch() crée le profil dans le dossier temporaire du moment (os.tmpdir()
-   relit TEMP à chaque appel) : ici, `dir`. Rend Edge et le chemin du profil. */
+/* Edge lancé avec son profil dans `dir` (option racine de launch()). Rend
+   Edge et le chemin du profil. */
 async function lancerDans(dir) {
-    const avant = { TEMP: process.env.TEMP, TMP: process.env.TMP, TMPDIR: process.env.TMPDIR };
-    Object.assign(process.env, { TEMP: dir, TMP: dir, TMPDIR: dir });
-    try {
-        const edge = await launch();
-        return { edge, profil: join(dir, readdirSync(dir).find(n => n.startsWith('capture-'))) };
-    } finally {
-        for (const [k, v] of Object.entries(avant)) {
-            if (v === undefined) delete process.env[k]; else process.env[k] = v;
-        }
-    }
+    const edge = await launch({ racine: dir });
+    return { edge, profil: edge.profil };
 }
 
 /* Un survivant : PowerShell ouvre `fichier` sans partage et le garde `ms`
    millisecondes. Rendu quand le fichier est ouvert. Avec `cache`, le chemin
    passe par l'environnement : la ligne de commande ne le nomme pas, comme
-   pour un tiers qui tient un fichier (un antivirus qui l'analyse). */
-function survivant(fichier, ms, { cache = false } = {}) {
+   pour un tiers qui tient un fichier (un antivirus qui l'analyse). Un
+   fichier qui ne s'ouvre pas fait sortir PowerShell en erreur, avant
+   « ouvert » ; pas ouvert au bout de `delai` ms, PowerShell est arrêté et
+   la promesse rejetée (revue finale du lot 2). */
+function survivant(fichier, ms, { cache = false, delai = 20000 } = {}) {
     const chemin = cache ? '$env:SURVIVANT_FICHIER' : `'${fichier.replaceAll("'", "''")}'`;
     const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-        `$f = [IO.File]::Open(${chemin}, 'OpenOrCreate', 'ReadWrite', 'None'); 'ouvert'; Start-Sleep -Milliseconds ${ms}; $f.Close()`],
+        `$ErrorActionPreference = 'Stop'; $f = [IO.File]::Open(${chemin}, 'OpenOrCreate', 'ReadWrite', 'None'); 'ouvert'; Start-Sleep -Milliseconds ${ms}; $f.Close()`],
         { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, SURVIVANT_FICHIER: fichier } });
-    let err = '';
+    let err = '', timer;
     p.stderr.on('data', d => { err += d; });
     return new Promise((res, rej) => {
+        timer = setTimeout(() => {
+            p.kill();
+            rej(new Error(`survivant : ${fichier} pas ouvert après ${delai} ms, PowerShell arrêté`));
+        }, delai);
         p.stdout.once('data', () => res(p));
         p.once('error', rej);
         p.once('exit', code => rej(new Error(`survivant sorti (${code}) avant d'ouvrir ${fichier} : ${err}`)));
-    });
+    }).finally(() => clearTimeout(timer));
 }
 
 // En vie ? process.kill(pid, 0) n'envoie rien : ESRCH si le processus est sorti.
 const vivant = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
-test('close() : un processus du profil qui survit à Edge est attendu, puis le profil supprimé', { skip: SANS_EDGE || SANS_WINDOWS }, () => dansUnDossier(async dir => {
+/* Relevé à la revue finale du lot 2 : lancerDans changeait process.env.TEMP
+   autour d'un await (launch() créait son profil dans os.tmpdir()). La
+   racine du profil est maintenant une option de launch(), qui rend aussi
+   le chemin du profil : TEMP n'est plus touché, et chaque test trouve son
+   profil sans chercher un dossier capture-* dans un %TEMP% partagé. */
+test('launch({ racine }) : le profil est créé dans la racine donnée, launch() le rend, TEMP n\'est pas touché', { skip: SANS_EDGE }, () => dansUnDossier(async dir => {
+    const temp = process.env.TEMP;
+    const edge = await launch({ racine: dir });
+    try {
+        assert.equal(process.env.TEMP, temp, 'TEMP changé');
+        assert.equal(typeof edge.profil, 'string', 'chemin du profil non rendu');
+        assert.ok(basename(edge.profil).startsWith('capture-'), edge.profil);
+        assert.deepEqual(readdirSync(dir), [basename(edge.profil)], 'profil hors de la racine donnée');
+    } finally {
+        await edge.close();
+    }
+    assert.deepEqual(readdirSync(dir), [], 'resté dans la racine');
+}));
+
+/* Relevé à la revue finale du lot 2 : trois tests lançaient leur survivant
+   (un PowerShell) entre lancerDans() et le try qui ferme Edge. Un PowerShell
+   qui traîne ou échoue laissait Edge en vie, et node --test ne sortait plus
+   (vu une fois : 804 s, deux Edge orphelins). avecEdgeDans ouvre le try
+   juste après le lancement ; tout processus gardé est arrêté dans le
+   finally, puis Edge fermé s'il ne l'a pas été. Et un survivant qui n'a pas
+   ouvert son fichier dans son délai est arrêté, avec une erreur. */
+async function avecEdgeDans(dir, fn) {
     const { edge, profil } = await lancerDans(dir);
+    const gardes = [];
+    let ferme = false;
+    try {
+        return await fn({
+            edge: { ...edge, close: options => { ferme = true; return edge.close(options); } },
+            profil,
+            garder: async demarrage => { const p = await demarrage; gardes.push(p); return p; }
+        });
+    } finally {
+        for (const p of gardes) p.kill();
+        if (!ferme) await edge.close();
+    }
+}
+
+test('avecEdgeDans : un survivant qui ne démarre pas, Edge est fermé et le profil supprimé quand même', { skip: SANS_EDGE || SANS_WINDOWS }, () => dansUnDossier(async dir => {
+    let profil;
+    await assert.rejects(avecEdgeDans(dir, async ctx => {
+        profil = ctx.profil;
+        // Dossier absent : PowerShell ne peut pas ouvrir le fichier et sort en erreur.
+        await ctx.garder(survivant(join(ctx.profil, 'absent', 'tenu.lock'), 60000));
+    }), /survivant sorti \(1\) avant d'ouvrir/);
+    assert.deepEqual(await processusDe(profil), [], 'Edge encore en vie');
+    assert.deepEqual(readdirSync(dir), [], 'resté dans le dossier temporaire');
+}));
+
+test('survivant : pas ouvert dans son délai, PowerShell est arrêté et l\'erreur le dit', { skip: SANS_WINDOWS }, () => dansUnDossier(async dir => {
+    const fichier = join(dir, 'tenu.lock');
+    await assert.rejects(survivant(fichier, 60000, { delai: 1 }), /survivant : .*tenu\.lock pas ouvert après 1 ms, PowerShell arrêté/);
+    // Le temps que Windows retire le processus arrêté de sa liste.
+    const limite = Date.now() + 5000;
+    while ((await processusDe(fichier)).length && Date.now() < limite) await new Promise(r => setTimeout(r, 100));
+    assert.deepEqual(await processusDe(fichier), [], 'PowerShell encore en vie');
+}));
+
+test('close() : un processus du profil qui survit à Edge est attendu, puis le profil supprimé', { skip: SANS_EDGE || SANS_WINDOWS }, () => dansUnDossier(dir => avecEdgeDans(dir, async ({ edge, profil, garder }) => {
     // 8 s : plus que les 5,5 s de réessais de la suppression (24/11).
-    const p = await survivant(join(profil, 'tenu.lock'), 8000);
+    const p = await garder(survivant(join(profil, 'tenu.lock'), 8000));
     // Attendu, pas arrêté : sorti de lui-même, en code 0. Un close() qui
     // arrêterait les processus du profil tout de suite libérerait aussi le
     // fichier ; seul ce code le distingue (process.kill donne 1 sous Windows).
     const sortie = new Promise(res => p.once('exit', res));
-    try {
-        await edge.close();
-        assert.ok(!vivant(p.pid), 'close() a rendu la main, le survivant tourne encore');
-        assert.equal(await sortie, 0, 'survivant arrêté au lieu d\'être attendu');
-        assert.ok(!existsSync(profil), 'profil resté');
-        assert.deepEqual(readdirSync(dir), [], 'resté dans le dossier temporaire');
-    } finally {
-        p.kill();
-    }
-}));
+    await edge.close();
+    assert.ok(!vivant(p.pid), 'close() a rendu la main, le survivant tourne encore');
+    assert.equal(await sortie, 0, 'survivant arrêté au lieu d\'être attendu');
+    assert.ok(!existsSync(profil), 'profil resté');
+    assert.deepEqual(readdirSync(dir), [], 'resté dans le dossier temporaire');
+})));
 
-test('close() : un survivant qui ne sort pas est arrêté au bout de l\'attente', { skip: SANS_EDGE || SANS_WINDOWS, timeout: 30000 }, () => dansUnDossier(async dir => {
-    const { edge, profil } = await lancerDans(dir);
-    const p = await survivant(join(profil, 'tenu.lock'), 120000);
-    try {
-        const t = Date.now();
-        await edge.close({ attente: 1000 });
-        assert.ok(Date.now() - t < 20000, `close() a mis ${Date.now() - t} ms`);
-        assert.ok(!vivant(p.pid), 'survivant pas arrêté');
-        assert.ok(!existsSync(profil), 'profil resté');
-        assert.deepEqual(readdirSync(dir), [], 'resté dans le dossier temporaire');
-    } finally {
-        p.kill();
-    }
-}));
+test('close() : un survivant qui ne sort pas est arrêté au bout de l\'attente', { skip: SANS_EDGE || SANS_WINDOWS, timeout: 30000 }, () => dansUnDossier(dir => avecEdgeDans(dir, async ({ edge, profil, garder }) => {
+    const p = await garder(survivant(join(profil, 'tenu.lock'), 120000));
+    const t = Date.now();
+    await edge.close({ attente: 1000 });
+    assert.ok(Date.now() - t < 20000, `close() a mis ${Date.now() - t} ms`);
+    assert.ok(!vivant(p.pid), 'survivant pas arrêté');
+    assert.ok(!existsSync(profil), 'profil resté');
+    assert.deepEqual(readdirSync(dir), [], 'resté dans le dossier temporaire');
+})));
 
 /* Même lancement raté, et le nettoyage échoue aussi : un tiers (joué par un
    PowerShell qui ne nomme pas le profil, comme un antivirus) tient un
@@ -809,18 +862,13 @@ test('Edge figé : close() l\'arrête au bout de l\'attente et supprime le profi
    réel). attendreSortie ne peut pas attendre un tel tiers : la suppression
    doit réessayer. Le tiers est joué par un PowerShell qui tient un fichier
    du profil sans le nommer sur sa ligne de commande. */
-test('close() : un fichier du profil tenu un instant par un tiers, le profil est supprimé quand même', { skip: SANS_EDGE || SANS_WINDOWS }, () => dansUnDossier(async dir => {
-    const { edge, profil } = await lancerDans(dir);
-    const p = await survivant(join(profil, 'tenu.lock'), 4000, { cache: true });
-    try {
-        assert.ok(!(await processusDe(profil)).includes(p.pid), 'le tiers nomme le profil : close() l\'attendrait');
-        await edge.close();
-        assert.ok(!existsSync(profil), 'profil resté');
-        assert.deepEqual(readdirSync(dir), [], 'resté dans le dossier temporaire');
-    } finally {
-        p.kill();
-    }
-}));
+test('close() : un fichier du profil tenu un instant par un tiers, le profil est supprimé quand même', { skip: SANS_EDGE || SANS_WINDOWS }, () => dansUnDossier(dir => avecEdgeDans(dir, async ({ edge, profil, garder }) => {
+    const p = await garder(survivant(join(profil, 'tenu.lock'), 4000, { cache: true }));
+    assert.ok(!(await processusDe(profil)).includes(p.pid), 'le tiers nomme le profil : close() l\'attendrait');
+    await edge.close();
+    assert.ok(!existsSync(profil), 'profil resté');
+    assert.deepEqual(readdirSync(dir), [], 'resté dans le dossier temporaire');
+})));
 
 test('processusDe : les processus dont la ligne de commande contient le chemin, pas un de plus', { skip: SANS_WINDOWS }, () => dansUnDossier(async dir => {
     const fichier = join(dir, 'tenu.lock');
@@ -855,3 +903,62 @@ test('attendreSortie : un listage expiré la fait échouer tout de suite, sans a
     await assert.rejects(attendreSortie(PERSONNE, 60000, { lister: c => processusDe(c, { delai: 1 }) }), /listage des processus sans réponse/);
     assert.ok(Date.now() - t < 5000, `${Date.now() - t} ms avant l'erreur`);
 });
+
+/* ─── Petits défauts de l'outil (revue finale du lot 2) ─── */
+
+// Number('') vaut 0, Number('0x10') 16, Number('1e3') 1000, Number(' 1') 1 :
+// « --rect ,,1600,1000 » passait pour 0,0,1600,1000.
+test('--rect : chaque champ en chiffres seuls, sinon erreur claire', () => {
+    for (const texte of [',,1600,1000', '0x10,0,16,10', '1e3,0,16,10', ' 1,2,16,10', '1, 2,16,10', '1,2,16,10 ', '+1,2,16,10', '1,2,16,10,']) {
+        assert.throws(() => parseRect(texte), /x,y,l,h en entiers positifs/, `« ${texte} » accepté`);
+    }
+    assert.deepEqual(parseRect('0,0,1600,1000'), { x: 0, y: 0, l: 1600, h: 1000 });
+});
+
+/* L'encodage dans la page : un navigateur sans encodeur WebP rend un PNG
+   (convertToBlob retombe sur image/png), que l'outil écrivait sous un nom
+   en .webp. Le type du blob est vérifié. Et le message « plus de 150 Ko
+   même en qualité 0,5 » est tiré du plafond et de la dernière qualité
+   reçus, pas écrit en dur. Joué dans un contexte vm avec un canevas factice. */
+async function encoderFactice({ type = 'image/webp', tailles = () => 1000 } = {}, max = MAX_OCTETS, qualites = [0.9, 0.5]) {
+    class OffscreenCanvas {
+        constructor(l, h) { this.l = l; this.h = h; }
+        getContext() { return { drawImage() {} }; }
+        async convertToBlob({ quality }) {
+            const size = tailles(quality);
+            return { type, size, arrayBuffer: async () => new Uint8Array(size).buffer };
+        }
+    }
+    const ctx = createContext({ window: { __src: {} }, OffscreenCanvas, btoa, Uint8Array, String });
+    // Ramené dans ce contexte-ci : un objet du contexte vm a un autre prototype.
+    return JSON.parse(JSON.stringify(await new Script(`(${ENCODE})(${JSON.stringify({ x: 0, y: 0, l: 16, h: 10 })}, ${JSON.stringify({ largeur: 16, hauteur: 10 })}, ${max}, ${JSON.stringify(qualites)})`).runInContext(ctx)));
+}
+
+test('encodage : un blob qui n\'est pas du WebP est refusé', async () => {
+    const r = await encoderFactice({ type: 'image/png' });
+    assert.match(r.erreur ?? '', /pas encodé en WebP \(image\/png\)/, JSON.stringify(r));
+    assert.equal(r.b64, undefined);
+});
+
+test('encodage : plafond jamais atteint, message tiré du plafond et de la dernière qualité', async () => {
+    assert.deepEqual(await encoderFactice({ tailles: () => MAX_OCTETS + 1 }), { erreur: 'plus de 150 Ko même en qualité 0,5' });
+    assert.deepEqual(await encoderFactice({ tailles: () => 999999 }, 100 * 1024, [0.9, 0.7]), { erreur: 'plus de 100 Ko même en qualité 0,7' });
+    const ok = await encoderFactice({ tailles: q => q > 0.6 ? MAX_OCTETS + 1 : 1000 });
+    assert.equal(ok.quality, 0.5);
+    assert.equal(ok.octets, 1000);
+});
+
+test('main() de vignette.mjs : Ctrl+C pendant l\'encodage, Edge fermé et sortie en 130', () => dansUnDossier(async dir => {
+    const processus = new EventEmitter();
+    processus.sorties = [];
+    processus.exit = code => { processus.sorties.push(code); };
+    let fermetures = 0;
+    const edge = { page: { send: () => new Promise(() => {}) }, close: async () => { fermetures++; } };
+    main([OG, join(dir, 'x.webp')], { lancer: async () => edge, processus });
+    for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+    processus.emit('SIGINT');
+    for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+    assert.equal(fermetures, 1, 'Edge pas fermé');
+    assert.deepEqual(processus.sorties, [130]);
+    assert.ok(!existsSync(join(dir, 'x.webp')), 'cible écrite');
+}));

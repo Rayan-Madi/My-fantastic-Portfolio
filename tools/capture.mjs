@@ -67,15 +67,29 @@ const TOP_BAND = `(() => {
     return Math.ceil(band);
 })()`;
 
-function connect(wsUrl) {
+// Délais par défaut : ouverture de la connexion DevTools, puis chaque
+// réponse et chaque événement attendu (le plus long des appels de l'outil,
+// le défilement de toute la page, prend quelques secondes).
+const DELAI_CONNEXION = 20000, DELAI_REPONSE = 60000;
+
+/* Connexion au protocole DevTools. Revue finale du lot 2 : une fois le point
+   DevTools trouvé, ready, chaque envoi et chaque attente d'événement
+   pouvaient attendre sans fin face à un Edge figé ; chacun a maintenant
+   son délai. Une attente d'événement tenue est retirée. `attentes` compte
+   les réponses et les événements encore attendus (tests, diagnostic). */
+export function connect(wsUrl, { delai = DELAI_REPONSE, delaiConnexion = DELAI_CONNEXION } = {}) {
     const ws = new WebSocket(wsUrl);
     const pending = new Map(), waits = [];
     let id = 0, fermee = null;
+    // Minuterie qui ne garde pas le processus en vie à elle seule.
+    const minuter = (ms, fn) => { const t = setTimeout(fn, ms); t.unref?.(); return t; };
     ws.onmessage = ev => {
         const m = JSON.parse(ev.data);
         if (m.id) {
             const p = pending.get(m.id);
+            if (!p) return;   // réponse arrivée après son délai
             pending.delete(m.id);
+            clearTimeout(p.timer);
             if (m.error) p.rej(new Error(m.error.message)); else p.res(m.result);
         } else {
             waits.filter(w => w.method === m.method).forEach(w => w.res(m.params));
@@ -86,31 +100,49 @@ function connect(wsUrl) {
     // (send sur une connexion fermée ne lève rien). Revue de la tâche 1, 24/11.
     ws.onclose = () => {
         fermee = new Error('Edge ne répond plus : connexion DevTools fermée');
-        for (const p of pending.values()) p.rej(fermee);
+        for (const p of pending.values()) { clearTimeout(p.timer); p.rej(fermee); }
         pending.clear();
-        for (const w of waits.splice(0)) w.rej(fermee);
+        for (const w of [...waits]) w.rej(fermee);
     };
     return {
         ready: new Promise((res, rej) => {
-            ws.onopen = res;
+            const timer = minuter(delaiConnexion, () => rej(new Error(`connexion DevTools sans réponse après ${delaiConnexion} ms (${wsUrl})`)));
+            ws.onopen = () => { clearTimeout(timer); res(); };
             // Une Error, pas l'ErrorEvent du WebSocket : l'outil qui la reçoit
             // n'afficherait que « [object ErrorEvent] » (revue de la tâche 1, 25/11).
-            ws.onerror = ev => rej(new Error(`connexion DevTools impossible (${wsUrl})${ev?.message ? ` : ${ev.message}` : ''}`));
+            ws.onerror = ev => { clearTimeout(timer); rej(new Error(`connexion DevTools impossible (${wsUrl})${ev?.message ? ` : ${ev.message}` : ''}`)); };
         }),
         send: (method, params = {}) => new Promise((res, rej) => {
             if (fermee) return rej(fermee);
             const i = ++id;
-            pending.set(i, { res, rej });
+            const timer = minuter(delai, () => {
+                pending.delete(i);
+                rej(new Error(`Edge ne répond pas : ${method} sans réponse après ${delai} ms`));
+            });
+            pending.set(i, { res, rej, timer });
             ws.send(JSON.stringify({ id: i, method, params }));
         }),
         once: method => {
-            const attente = new Promise((res, rej) => fermee ? rej(fermee) : waits.push({ method, res, rej }));
+            const attente = new Promise((res, rej) => {
+                if (fermee) return rej(fermee);
+                const w = { method };
+                const fin = () => {
+                    clearTimeout(w.timer);
+                    const k = waits.indexOf(w);
+                    if (k >= 0) waits.splice(k, 1);
+                };
+                w.res = v => { fin(); res(v); };
+                w.rej = e => { fin(); rej(e); };
+                w.timer = minuter(delai, () => w.rej(new Error(`Edge ne répond pas : ${method} pas reçu après ${delai} ms`)));
+                waits.push(w);
+            });
             // Rejet marqué comme traité : un appelant qui n'attend plus
             // l'événement (sa commande a échoué avant) ne fait pas tomber le
             // processus ; celui qui l'attend reçoit quand même l'erreur.
             attente.catch(() => {});
             return attente;
-        }
+        },
+        get attentes() { return { reponses: pending.size, evenements: waits.length }; }
     };
 }
 
@@ -170,8 +202,36 @@ export async function attendreSortie(chemin, attente, { lister = processusDe } =
     }
 }
 
-export async function launch() {
-    const profile = mkdtempSync(join(tmpdir(), 'capture-'));
+/* Relit `lire()` jusqu'à une valeur, `limite` ms au plus ; `arret()` rend
+   la raison de l'arrêt d'Edge s'il s'est arrêté. Une lecture qui lève veut
+   dire qu'Edge démarre encore ; passé le délai, la dernière erreur est dans
+   le message (revue finale du lot 2 : elles étaient toutes avalées). */
+export async function attendreValeur(quoi, lire, { limite = 20000, arret = () => null } = {}) {
+    const fin = Date.now() + limite;
+    let derniere = null;
+    for (;;) {
+        const raison = arret();
+        if (raison) throw raison;
+        try {
+            const v = await lire();
+            if (v) return v;
+        } catch (e) {
+            derniere = e;
+        }
+        if (Date.now() > fin) {
+            throw new Error(`Edge ne répond pas : ${quoi} absent après ${limite} ms${derniere ? ` (dernière erreur : ${derniere.message ?? derniere})` : ''}`);
+        }
+        await sleep(50);
+    }
+}
+
+/* Edge sans interface, son profil dans un dossier capture-* créé sous
+   `racine` (le dossier temporaire par défaut). Rend la page pilotée, le
+   chemin du profil et close(). Les tests passent leur propre racine au
+   lieu de changer TEMP autour du lancement (revue finale du lot 2) ;
+   `delai` et `delaiConnexion` vont à connect(). */
+export async function launch({ racine = tmpdir(), delai, delaiConnexion } = {}) {
+    const profile = mkdtempSync(join(racine, 'capture-'));
     // Attend la sortie de tout ce qui nomme le profil, puis le supprime.
     const effacer = async attente => {
         // Ses enfants peuvent survivre à Edge : sous charge, le
@@ -217,19 +277,7 @@ export async function launch() {
         proc.on('error', e => { arret ??= e; });
         proc.once('exit', (code, signal) => { arret ??= new Error(`Edge s'est arrêté avant d'ouvrir DevTools (code ${code ?? signal})`); });
         const exited = new Promise(res => proc.once('exit', res));
-        // Relit `lire()` jusqu'à une valeur, 20 s au plus.
-        const attendre = async (quoi, lire) => {
-            const limite = Date.now() + 20000;
-            for (;;) {
-                if (arret) throw arret;
-                try {
-                    const v = await lire();
-                    if (v) return v;
-                } catch { /* Edge démarre encore */ }
-                if (Date.now() > limite) throw new Error(`Edge ne répond pas : ${quoi} absent après 20 s`);
-                await sleep(50);
-            }
-        };
+        const attendre = (quoi, lire) => attendreValeur(quoi, lire, { arret: () => arret });
         // Le port sur la première ligne, le chemin du navigateur sur la
         // seconde. Les deux sont exigés entiers : un fichier lu en cours
         // d'écriture est relu.
@@ -241,12 +289,13 @@ export async function launch() {
             const r = await fetch(`http://${actif.hote}/json/list`, { signal: AbortSignal.timeout(5000) });
             return (await r.json()).find(t => t.type === 'page' && t.webSocketDebuggerUrl?.startsWith(`ws://${actif.hote}/`));
         });
-        const browser = connect(`ws://${actif.hote}${actif.chemin}`);
-        const page = connect(cible.webSocketDebuggerUrl);
+        const browser = connect(`ws://${actif.hote}${actif.chemin}`, { delai, delaiConnexion });
+        const page = connect(cible.webSocketDebuggerUrl, { delai, delaiConnexion });
         await Promise.all([browser.ready, page.ready]);
         await page.send('Page.enable');
         return {
             page,
+            profil: profile,
             // `attente` : ce qu'Edge a pour sortir avant d'être arrêté (tests).
             async close({ attente = 10000 } = {}) {
                 // Edge écrit encore dans son profil jusqu'à sa sortie, 600 à
@@ -287,17 +336,31 @@ export async function launch() {
    `finally { await edge.close(); }`, une erreur de close() (un EBUSY sur le
    profil) remplaçait celle de l'outil (« rectangle 1200x630 pas en 16:10 »).
    La première erreur reste celle rendue : celle de close() part alors sur
-   stderr, en secondaire, et n'est relancée que si `fn` a réussi. */
-export async function puisFermer(edge, fn) {
-    let echec = false;
+   stderr, en secondaire, et n'est relancée que si `fn` a réussi.
+   Ctrl+C (SIGINT) ou un arrêt demandé (SIGTERM) pendant `fn` : Edge est
+   fermé, puis le processus sort (130, 143) ; avant, Edge restait en vie et
+   son profil sur le disque (revue finale du lot 2). Edge n'est jamais fermé
+   deux fois. `processus` remplace process (tests). */
+const SORTIES = { SIGINT: 130, SIGTERM: 143 };
+export async function puisFermer(edge, fn, { processus = process } = {}) {
+    let echec = false, fermeture = null;
+    const fermer = () => (fermeture ??= edge.close());
+    const ecoutes = Object.fromEntries(Object.keys(SORTIES).map(signal => [signal, () => {
+        retirer();
+        fermer().catch(e => console.error(`(erreur à la fermeture d'Edge, après ${signal} : ${e?.message ?? e})`))
+            .finally(() => processus.exit(SORTIES[signal]));
+    }]));
+    const retirer = () => { for (const [signal, f] of Object.entries(ecoutes)) processus.off(signal, f); };
+    for (const [signal, f] of Object.entries(ecoutes)) processus.on(signal, f);
     try {
         return await fn(edge);
     } catch (e) {
         echec = true;
         throw e;
     } finally {
+        retirer();
         try {
-            await edge.close();
+            await fermer();
         } catch (e) {
             if (!echec) throw e;
             console.error(`(erreur secondaire, à la fermeture d'Edge : ${e?.message ?? e})`);
@@ -323,12 +386,12 @@ export async function capture(page, url, out, width, { wait = sleep } = {}) {
     await page.send('Page.navigate', { url });
     await loaded;
     await wait(2000);
-    const { result } = await page.send('Runtime.evaluate', { expression: SCROLL_THROUGH, awaitPromise: true, returnByValue: true });
-    const m = result.value;
+    // evaluer, pas Runtime.evaluate à la main : une exception dans la page
+    // devient l'erreur de l'outil (revue finale du lot 2).
+    const m = await evaluer(page, SCROLL_THROUGH);
     const files = [];
     const stem = out.replace(/\.png$/i, '');
-    const evaluate = async expression =>
-        (await page.send('Runtime.evaluate', { expression, returnByValue: true })).result.value;
+    const evaluate = expression => evaluer(page, expression);
     // Défile jusqu'à `top` ; rend la position réelle (le navigateur la ramène
     // au bas de la page), la hauteur de l'écran et celle de la page.
     const scroll = top => evaluate(`(scrollTo({ top: ${top}, behavior: 'instant' }),
@@ -352,20 +415,36 @@ export async function capture(page, url, out, width, { wait = sleep } = {}) {
     return files;
 }
 
-// `lancer` remplace launch (tests).
-export async function main(args, { lancer = launch } = {}) {
+const USAGE = 'usage : node tools/capture.mjs <url> <fichier.png> [largeur]  |  node tools/capture.mjs --serie <url-de-base> <dossier>';
+const estUrl = v => { try { return ['http:', 'https:', 'file:'].includes(new URL(v).protocol); } catch { return false; } };
+
+/* Arguments vérifiés avant de lancer Edge : « --help » finissait en
+   « Cannot navigate to invalid URL » (revue finale du lot 2). Rend ce que
+   main() doit faire, ou lève le mode d'emploi. */
+export function lireArguments(args) {
+    if (args[0] === '--serie') {
+        const [, base, dir, ...reste] = args;
+        if (!estUrl(base) || !dir || reste.length) throw new Error(USAGE);
+        return { serie: true, base, dir };
+    }
+    const [url, out, width = '1440', ...reste] = args;
+    if (!estUrl(url) || !/\.png$/i.test(out ?? '') || !/^\d+$/.test(width) || Number(width) < 1 || reste.length) throw new Error(USAGE);
+    return { serie: false, url, out, width: Number(width) };
+}
+
+// `lancer` remplace launch, `processus` remplace process (tests).
+export async function main(args, { lancer = launch, processus = process } = {}) {
+    const a = lireArguments(args);
     await puisFermer(await lancer(), async edge => {
-        if (args[0] === '--serie') {
-            const [, base, dir] = args;
-            mkdirSync(dir, { recursive: true });
+        if (a.serie) {
+            mkdirSync(a.dir, { recursive: true });
             for (const [name, path] of PAGES) {
-                for (const width of WIDTHS) await capture(edge.page, new URL(path, base).href, join(dir, `${name}-${width}.png`), width);
+                for (const width of WIDTHS) await capture(edge.page, new URL(path, a.base).href, join(a.dir, `${name}-${width}.png`), width);
             }
         } else {
-            const [url, out, width = '1440'] = args;
-            await capture(edge.page, url, out, Number(width));
+            await capture(edge.page, a.url, a.out, a.width);
         }
-    });
+    }, { processus });
 }
 
 // Lancé en ligne de commande seulement : un test peut importer capture().

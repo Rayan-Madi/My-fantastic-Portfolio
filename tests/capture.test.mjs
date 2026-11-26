@@ -5,7 +5,10 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { capture, main } from '../tools/capture.mjs';
+import { createServer as serveurTcp } from 'node:net';
+import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import { capture, main, connect, attendreValeur, puisFermer } from '../tools/capture.mjs';
 
 /* ─── tools/capture.mjs, sans navigateur ───────────────────
    Les captures « après » de la spec 8.3 montrent à Rayan son rendu réel.
@@ -144,4 +147,171 @@ test('main() : capture en échec et close() en échec, l\'erreur de la capture e
     }
     assert.equal(fermetures, 1, 'Edge pas fermé');
     assert.match(erreurs.mock.calls.map(c => c.arguments.join(' ')).join('\n'), /EBUSY/, 'erreur de close() perdue');
+});
+
+/* ─── Attentes bornées (revue finale du lot 2) ─────────────
+   Une fois le point DevTools trouvé, ready, Page.enable, chaque evaluer et
+   chaque attente d'événement pouvaient attendre sans fin face à un Edge
+   figé. Chaque envoi, chaque attente d'événement et l'ouverture de la
+   connexion ont maintenant un délai. Joué contre un point DevTools
+   factice : un serveur qui accepte la connexion WebSocket (ou pas) puis ne
+   répond à rien, et qui pousse au besoin un message du navigateur. */
+async function devtoolsFactice({ poignee = true } = {}) {
+    const sockets = new Set();
+    const serveur = serveurTcp(s => {
+        sockets.add(s);
+        s.on('error', () => {});
+        s.once('data', d => {
+            if (!poignee) return;   // connexion acceptée, poignée de main jamais rendue
+            const cle = /Sec-WebSocket-Key: *(\S+)/i.exec(d.toString())[1];
+            const accepte = createHash('sha1').update(cle + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+            s.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accepte}\r\n\r\n`);
+        });
+    });
+    await new Promise(r => serveur.listen(0, '127.0.0.1', r));
+    return {
+        url: `ws://127.0.0.1:${serveur.address().port}/devtools/page/factice`,
+        // Message texte du navigateur (trame non masquée, moins de 126 octets).
+        pousser: objet => {
+            const b = Buffer.from(JSON.stringify(objet));
+            for (const s of sockets) s.write(Buffer.concat([Buffer.from([0x81, b.length]), b]));
+        },
+        fermer: () => { for (const s of sockets) s.destroy(); serveur.close(); }
+    };
+}
+const duree = async promesse => { const t = Date.now(); await promesse; return Date.now() - t; };
+
+test('connect : connexion jamais ouverte, ready échoue au bout de son délai', async () => {
+    const f = await devtoolsFactice({ poignee: false });
+    try {
+        const c = connect(f.url, { delaiConnexion: 300 });
+        assert.ok(await duree(assert.rejects(c.ready, /connexion DevTools sans réponse après 300 ms/)) < 3000);
+    } finally {
+        f.fermer();
+    }
+});
+
+test('connect : un envoi sans réponse échoue au bout de son délai et ne reste pas en attente', async () => {
+    const f = await devtoolsFactice();
+    try {
+        const c = connect(f.url, { delai: 300 });
+        await c.ready;
+        assert.ok(await duree(assert.rejects(c.send('Page.enable'), /Edge ne répond pas : Page\.enable sans réponse après 300 ms/)) < 3000);
+        assert.deepEqual(c.attentes, { reponses: 0, evenements: 0 });
+        // Réponse arrivée après le délai : ignorée, sans erreur.
+        f.pousser({ id: 1, result: {} });
+        await new Promise(r => setTimeout(r, 100));
+    } finally {
+        f.fermer();
+    }
+});
+
+test('connect : une attente d\'événement tenue est retirée ; jamais tenue, elle échoue au bout de son délai', async () => {
+    const f = await devtoolsFactice();
+    try {
+        const c = connect(f.url, { delai: 300 });
+        await c.ready;
+        const charge = c.once('Page.loadEventFired');
+        assert.deepEqual(c.attentes, { reponses: 0, evenements: 1 });
+        f.pousser({ method: 'Page.loadEventFired', params: { timestamp: 1 } });
+        assert.deepEqual(await charge, { timestamp: 1 });
+        assert.deepEqual(c.attentes, { reponses: 0, evenements: 0 }, 'attente tenue gardée');
+        assert.ok(await duree(assert.rejects(c.once('Page.frameNavigated'), /Edge ne répond pas : Page\.frameNavigated pas reçu après 300 ms/)) < 3000);
+        assert.deepEqual(c.attentes, { reponses: 0, evenements: 0 });
+    } finally {
+        f.fermer();
+    }
+});
+
+/* attendre() de launch() avalait toutes les erreurs : passé 20 s, « Edge
+   ne répond pas : DevToolsActivePort absent après 20 s », sans dire
+   pourquoi. La dernière erreur est maintenant dans le message. */
+test('attendreValeur : délai dépassé, la dernière erreur est dans le message', async () => {
+    let n = 0;
+    const lire = () => { n++; throw Object.assign(new Error(`ENOENT n°${n}`), { code: 'ENOENT' }); };
+    await assert.rejects(attendreValeur('DevToolsActivePort', lire, { limite: 200, arret: () => null }),
+        e => /DevToolsActivePort absent après 200 ms/.test(e.message) && e.message.includes(`ENOENT n°${n}`));
+    assert.ok(n > 1, 'une seule lecture');
+    await assert.rejects(attendreValeur('la page', () => null, { limite: 100, arret: () => null }), /la page absent après 100 ms$/);
+    assert.equal(await attendreValeur('x', () => 42, { limite: 100, arret: () => null }), 42);
+    await assert.rejects(attendreValeur('x', () => null, { limite: 5000, arret: () => new Error('Edge s\'est arrêté') }), /Edge s'est arrêté/);
+});
+
+/* capture() appelait Runtime.evaluate à la main et ignorait
+   exceptionDetails : une exception dans la page devenait « Cannot read
+   properties of undefined ». Elle passe par evaluer, qui la rend. */
+test('capture() : une exception dans la page est rendue telle quelle', async () => {
+    const page = fakeBrowser(), envoi = page.send;
+    page.send = async (method, params) => method === 'Runtime.evaluate'
+        ? { result: { type: 'object', subtype: 'error' }, exceptionDetails: { text: 'Uncaught', exception: { description: 'ReferenceError: innerHeight is not defined' } } }
+        : envoi.call(page, method, params);
+    const dir = mkdtempSync(join(tmpdir(), 'capture-test-'));
+    try {
+        await assert.rejects(capture(page, 'http://127.0.0.1/', join(dir, 'x.png'), 1440, { wait: async () => {} }), /ReferenceError: innerHeight is not defined/);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+/* main() lançait Edge avant de lire ses arguments : « --help » finissait en
+   « Cannot navigate to invalid URL ». Les arguments sont vérifiés d'abord,
+   avec le mode d'emploi, et Edge n'est pas lancé. */
+const ARGUMENTS_REFUSES = [[], ['--help'], ['-h'], ['--serie'], ['--serie', 'http://127.0.0.1:4173/'], ['--serie', 'pas-une-url', 'dossier'],
+    ['pas-une-url', 'x.png'], ['http://127.0.0.1/'], ['http://127.0.0.1/', 'x.jpg'], ['http://127.0.0.1/', 'x.png', 'large'], ['http://127.0.0.1/', 'x.png', '0'],
+    ['http://127.0.0.1/', 'x.png', '1440', 'de trop'], ['--serie', 'http://127.0.0.1:4173/', 'dossier', 'de trop']];
+test('main() : arguments vérifiés avant de lancer Edge, mode d\'emploi sinon', async () => {
+    for (const args of ARGUMENTS_REFUSES) {
+        let lance = false;
+        await assert.rejects(main(args, { lancer: async () => { lance = true; throw new Error('Edge lancé'); } }), /usage : node tools\/capture\.mjs/, `[${args.join(' ')}]`);
+        assert.equal(lance, false, `[${args.join(' ')}] : Edge lancé`);
+    }
+});
+
+/* Ctrl+C (SIGINT) ou arrêt demandé (SIGTERM) pendant que l'outil travaille :
+   Edge restait en vie, son profil sur le disque. puisFermer, qui porte les
+   deux outils, ferme Edge une seule fois puis sort (130, 143). Le processus
+   est une doublure : un vrai signal arrêterait le test. */
+export function processusFactice() {
+    const p = new EventEmitter();
+    p.sorties = [];
+    p.exit = code => { p.sorties.push(code); };
+    return p;
+}
+const edgeAFermer = () => { const e = { fermetures: 0, close: async () => { e.fermetures++; } }; return e; };
+export const tours = async (n = 5) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
+
+for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
+    test(`puisFermer : ${signal} pendant le travail, Edge fermé une fois, sortie en ${code}, écouteurs retirés`, async () => {
+        const processus = processusFactice(), edge = edgeAFermer();
+        let finir;
+        const travail = puisFermer(edge, () => new Promise(r => { finir = r; }), { processus });
+        assert.equal(processus.listenerCount(signal), 1, 'aucun écouteur du signal pendant le travail');
+        processus.emit(signal);
+        await tours();
+        assert.equal(edge.fermetures, 1, 'Edge pas fermé');
+        assert.deepEqual(processus.sorties, [code]);
+        finir();
+        await travail;
+        assert.equal(edge.fermetures, 1, 'Edge fermé deux fois');
+        assert.equal(processus.listenerCount('SIGINT') + processus.listenerCount('SIGTERM'), 0, 'écouteurs laissés');
+    });
+}
+
+test('puisFermer : travail fini sans signal, écouteurs retirés, aucune sortie forcée', async () => {
+    const processus = processusFactice(), edge = edgeAFermer();
+    assert.equal(await puisFermer(edge, async () => 7, { processus }), 7);
+    assert.equal(edge.fermetures, 1);
+    assert.deepEqual(processus.sorties, []);
+    assert.equal(processus.listenerCount('SIGINT') + processus.listenerCount('SIGTERM'), 0);
+});
+
+test('main() de capture.mjs : Ctrl+C pendant la capture, Edge fermé et sortie en 130', async () => {
+    const processus = processusFactice(), edge = edgeAFermer();
+    edge.page = { send: () => new Promise(() => {}), once: () => new Promise(() => {}) };
+    main(['http://127.0.0.1/', join(tmpdir(), 'jamais.png'), '1440'], { lancer: async () => edge, processus });
+    await tours();
+    processus.emit('SIGINT');
+    await tours();
+    assert.equal(edge.fermetures, 1, 'Edge pas fermé');
+    assert.deepEqual(processus.sorties, [130]);
 });
