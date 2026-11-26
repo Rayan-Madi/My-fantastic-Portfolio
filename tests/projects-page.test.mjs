@@ -154,9 +154,9 @@ test('témoin : nœud SITE VITRINE remis dans le prototype du héros 3D, signal�
    Lu dans l'arbre de la page, champ par champ. */
 
 const META = {
-    description: "Les projets de Rayan Madi : un jeu de tir 3D en Three.js avec mode multijoueur, un assistant vocal IA local, le site d'une ONG présente dans 13 pays, un jeu de cartes en ligne et une plateforme d'événements en temps réel.",
+    description: "Les projets de Rayan Madi : un jeu de tir 3D en Three.js avec mode multijoueur, un assistant vocal à IA locale, le site d'une ONG présente dans 13 pays, un jeu de cartes en ligne et une plateforme d'événements en temps réel.",
     'og:title': 'Projets | Rayan Madi',
-    'og:description': "Jeu 3D Three.js, assistant vocal IA local, site d'ONG en production, jeu de cartes multijoueur, plateforme d'événements."
+    'og:description': "Jeu 3D Three.js, assistant vocal à IA locale, site d'ONG en production, jeu de cartes multijoueur, plateforme d'événements."
 };
 const EN_TETE = ['h1', 'p.page-intro', 'p.count'];
 const COMPTAGE = '5 PROJETS · 3 DÉMOS VIDÉO · 1 EN PRODUCTION';
@@ -165,7 +165,7 @@ const FICHE = {
     sniper: {
         reveal: false, surTitre: 'JEU 3D · CAMPAGNE ET MULTIJOUEUR 1V1', titre: 'Sniper',
         image: { src: 'assets/img/sniper.webp', alt: 'Sniper, jeu de tir 3D en Three.js' },
-        demo: { video: 'assets/video/sniper.mp4', titre: 'Sniper, plans filmés dans le moteur du jeu', label: 'Voir la démo vidéo de Sniper' },
+        demo: { video: 'assets/video/sniper.mp4', titre: 'Sniper, plans tournés dans le jeu', label: 'Voir la démo vidéo de Sniper' },
         enLigne: false,
         pastilles: ['Three.js', 'WebGL', 'JavaScript', 'Web Audio API', 'Node.js', 'WebSocket', 'Vite'],
         liens: ['https://github.com/Rayan-Madi/Sniper-Game']
@@ -173,7 +173,7 @@ const FICHE = {
     aithan: {
         reveal: true, surTitre: 'ASSISTANT VOCAL · FORK DE MARK-XLIX', titre: 'AITHAN',
         image: { src: 'assets/img/aithan.webp', alt: "AITHAN, interface de l'assistant vocal" },
-        demo: { video: 'assets/video/aithan.mp4', titre: 'AITHAN, deux questions et ses réponses (avec le son)', label: "Voir la démo vidéo d'AITHAN" },
+        demo: { video: 'assets/video/aithan.mp4', titre: 'AITHAN, deux questions et ses réponses (avec le son)', label: "Voir la démo vidéo d'AITHAN, avec le son" },
         enLigne: false,
         pastilles: ['Python', 'Ollama', 'faster-whisper', 'PyQt6', 'RAG', 'pytest'],
         liens: ['https://github.com/Rayan-Madi/AITHAN']
@@ -277,7 +277,7 @@ const DEFAUTS_PAGE = [
     ['pastille Polylang revenue (décision du 07/10)', remplace('<span>GTranslate</span>', '<span>Polylang</span>'), 'femed : pastilles'],
     ['vignette d\'AITHAN remplacée', remplace('src="assets/img/aithan.webp"', 'src="assets/img/sniper.webp"'), 'aithan : image'],
     ['ancienne vignette de Sniper (sniper.jpg)', remplace('src="assets/img/sniper.webp"', 'src="assets/img/sniper.jpg"'), 'sniper : image'],
-    ['ancien titre de la démo de Sniper', remplace('data-title="Sniper, plans filmés dans le moteur du jeu"', 'data-title="Sniper, gameplay"'), 'sniper : demo'],
+    ['ancien titre de la démo de Sniper', remplace('data-title="Sniper, plans tournés dans le jeu"', 'data-title="Sniper, plans filmés dans le moteur du jeu"'), 'sniper : demo'],
     ['reveal retiré de Tout Night', remplace('class="project-section reveal" id="toutnight"', 'class="project-section" id="toutnight"'), 'toutnight : reveal'],
     ['titre d\'AITHAN remplacé', remplace('<h2>AITHAN</h2>', '<h2>JARVIS</h2>'), 'aithan : titre'],
     ['lien d\'AITHAN vers le dépôt d\'origine', remplace('https://github.com/Rayan-Madi/AITHAN"', 'https://github.com/FatihMakes/Mark-XLIX"'), 'aithan : liens'],
@@ -777,6 +777,203 @@ const DEFAUTS_BOUTON_TEXTE = [
 for (const [nom, defaut, attendu] of DEFAUTS_BOUTON_TEXTE) {
     test(`témoin : bouton de démo, ${nom}, est signalé`, () => {
         const signale = boutonsSurTexte(...defaut());
+        assert.ok(signale.includes(attendu), `attendu « ${attendu} », signalé : ${JSON.stringify(signale)}`);
+    });
+}
+
+/* Première vignette de Projets : dans le premier écran à toutes les
+   largeurs (revue finale du lot 2), elle se charge d'emblée et en
+   priorité ; les suivantes, sous la ligne de flottaison, restent en
+   chargement différé. */
+export function ecartsChargement(doc = page()) {
+    return byClass(doc, 'project-section').flatMap((fiche, i) => {
+        const img = byTag(byClass(fiche, 'project-media')[0] ?? fiche, 'img')[0], a = img?.attrs ?? {};
+        const attendu = i === 0 ? { loading: 'eager', fetchpriority: 'high' } : { loading: 'lazy', fetchpriority: undefined };
+        return isDeepStrictEqual({ loading: a.loading, fetchpriority: a.fetchpriority }, attendu) ? []
+            : [`${fiche.attrs.id} : loading=${a.loading}, fetchpriority=${a.fetchpriority}`];
+    });
+}
+
+test('Projets : première vignette chargée d\'emblée et en priorité, les autres en différé', () => {
+    assert.deepEqual(ecartsChargement(), []);
+});
+
+test('témoin : première vignette en lazy, vignette suivante en eager, signalées', () => {
+    const doc = pageModifiee(src => src.replace(/(src="assets\/img\/sniper\.webp"[^>]*?) loading="eager" fetchpriority="high"/, '$1 loading="lazy"')
+        .replace(/(src="assets\/img\/femed\.webp"[^>]*?) loading="lazy"/, '$1 loading="eager"'));
+    assert.deepEqual(ecartsChargement(doc), ['sniper : loading=lazy, fetchpriority=undefined', 'femed : loading=eager, fetchpriority=undefined']);
+});
+
+/* Flou sous une pastille opaque : DÉMO, DÉMO VIDÉO et EN LIGNE ont un fond
+   à 97 % (plus haut) ; un backdrop-filter dessous ne se voit plus et coûte
+   à chaque survol de l'image, qui s'agrandit (revue finale du lot 2). Une
+   pastille dont le fond couvre 90 % au moins ne pose pas de flou. */
+export function flousInutiles(page, doc = loadPage(page), rules = pageRules(doc)) {
+    const { cadre, classes } = PASTILLES[page];
+    const out = new Set();
+    for (const el of byClass(doc, cadre).flatMap(c => all(c, n => classes.some(k => hasClass(n, k))))) {
+        for (const width of LARGEURS) {
+            const fond = rgba(resoudre(rules, el, cascaded(rules, el, 'background', { width }) ?? cascaded(rules, el, 'background-color', { width }) ?? 'transparent', width));
+            for (const p of ['backdrop-filter', '-webkit-backdrop-filter']) {
+                const v = cascaded(rules, el, p, { width });
+                if (fond?.[3] >= 0.9 && v !== undefined && v !== 'none') out.add(`${page}, ${projetDe(el)} « ${norm(text(el))} » : ${p} ${v} sous un fond opaque`);
+            }
+        }
+    }
+    return [...out];
+}
+
+for (const page of Object.keys(PASTILLES)) {
+    test(`${page} : pas de flou sous les pastilles opaques`, () => {
+        assert.deepEqual(flousInutiles(page), []);
+    });
+}
+
+test('témoin : flou remis sous la pastille EN LIGNE de Projets, signalé', () => {
+    const doc = loadPage('mesprojets.html'), css = `${readText(FEUILLE)}\n.badge-live { backdrop-filter: blur(8px); }\n`;
+    assert.deepEqual(flousInutiles('mesprojets.html', doc, pageRules(doc, { [FEUILLE]: css })), ['mesprojets.html, femed « EN LIGNE » : backdrop-filter blur(8px) sous un fond opaque']);
+});
+
+/* Focus clavier des boutons de démo : l'ombre à 16 % d'accent faisait
+   1,18:1, presque invisible (revue finale du lot 2). Au focus clavier,
+   un contour plein de 2 px au moins, à 3:1 au moins (non-texte, WCAG
+   1.4.11) sur du blanc comme sur du noir, l'image passant sous lui, et
+   tout entier dans le cadre de la vignette (overflow: hidden). L'état
+   :focus-visible est rendu par une classe posée sur le bouton, les
+   sélecteurs :focus-visible réécrits en cette classe : même spécificité. */
+const AU_FOCUS = 'etat-focus-visible';
+const auFocus = rules => rules.map(r => ({ ...r, selectors: r.selectors.map(s => s.replace(/:focus-visible(?![\w-])/g, `.${AU_FOCUS}`)) }));
+const NOIR = [0, 0, 0];
+export function ecartsFocusDemo(doc = page(), rules = pageRules(doc)) {
+    const boutons = byClass(doc, 'play-demo');
+    if (!boutons.length) return ['aucun bouton de démo'];
+    const regles = auFocus(rules), out = new Set();
+    for (const b of boutons) {
+        const avant = b.attrs.class;
+        b.attrs.class = `${avant} ${AU_FOCUS}`;
+        try {
+            for (const width of LARGEURS) {
+                const ici = `${width} px, ${b.attrs['data-video']}`;
+                const o = cascaded(regles, b, 'outline', { width }) ?? 'none';
+                const t = o.split(/\s+/);
+                const epaisseur = Number(/^(\d*\.?\d+)px$/.exec(t.find(x => /px$/.test(x)) ?? '')?.[1] ?? 0);
+                const style = t.find(x => /^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset|auto)$/.test(x)) ?? 'none';
+                const brut = t.find(x => x.startsWith('var(') || x.startsWith('#') || x.startsWith('rgb'));
+                const couleur = brut ? rgb(resoudre(rules, b, brut, width)) : null;
+                if (style !== 'solid' || epaisseur < 2) { out.add(`${ici} : contour « ${o} » au focus, pas plein de 2 px`); continue; }
+                if (!couleur) { out.add(`${ici} : couleur du contour non gérée (${brut})`); continue; }
+                for (const [nom, fond] of [['blanc', BLANC], ['noir', NOIR]]) {
+                    const r = contraste(couleur, fond);
+                    if (r < 3) out.add(`${ici} : contour à ${r.toFixed(2)}:1 sur du ${nom}`);
+                }
+                const ecart = Number(/^(-?\d*\.?\d+)px$/.exec(cascaded(regles, b, 'outline-offset', { width }) ?? '0px')?.[1] ?? 0);
+                for (const container of [300, 600]) {
+                    const env = { width, container };
+                    for (const cote of ['top', 'right']) {
+                        const v = Number(/^(\d*\.?\d+)px$/.exec(cascaded(regles, b, cote, env) ?? '')?.[1] ?? 0);
+                        if (v < ecart + epaisseur) out.add(`${ici}, cadre de ${container} px : contour rogné par le cadre (${cote} ${v} px)`);
+                    }
+                }
+            }
+        } finally {
+            b.attrs.class = avant;
+        }
+    }
+    return [...out];
+}
+
+test('boutons de démo : au focus clavier, contour plein de 2 px, 3:1 sur blanc comme sur noir, dans le cadre', () => {
+    assert.deepEqual(ecartsFocusDemo(), []);
+});
+
+const DEFAUTS_FOCUS = [
+    ['outline: none au focus (état d\'avant)', ajoute('.play-demo:focus-visible { outline: none; }'), '1440 px, assets/video/sniper.mp4 : contour « none » au focus'],
+    ['contour en --line-2, trop pâle', ajoute('.play-demo:focus-visible { outline: 2px solid var(--line-2); }'), '1440 px, assets/video/aithan.mp4 : contour à 2.07:1 sur du noir'],
+    ['contour de 1 px', ajoute('.play-demo:focus-visible { outline: 1px solid var(--accent); }'), '375 px, assets/video/battle-of-roles.mp4 : contour « 1px solid var(--accent) » au focus'],
+    // 8 px d'écart et 2 px d'épaisseur : 10 px, plus que les 9 px du bouton au bord d'un cadre étroit.
+    ['contour à 8 px d\'écart, rogné par le cadre étroit', ajoute('.play-demo:focus-visible { outline-offset: 8px; }'), '375 px, assets/video/sniper.mp4, cadre de 300 px : contour rogné par le cadre (top 9 px)']
+];
+for (const [nom, edit, attendu] of DEFAUTS_FOCUS) {
+    test(`témoin : focus des boutons de démo, ${nom}, signalé`, () => {
+        const signale = ecartsFocusDemo(...avecFeuille(edit));
+        assert.ok(signale.some(p => p.startsWith(attendu)), `attendu « ${attendu} », signalé : ${JSON.stringify(signale)}`);
+    });
+}
+
+/* ─── Ordre de lecture des fiches ──────────────────────────
+   Une fiche sur deux montre son image à droite sur ordinateur. Revue
+   finale du lot 2 : AITHAN et Battle of Roles l'y mettaient avec order: 2,
+   l'image restant avant le texte dans le HTML ; Tab atteignait « DÉMO
+   VIDÉO », à droite, avant le lien GitHub, à gauche (mesuré dans Edge à
+   1440 px). Ces fiches ont désormais le texte avant l'image dans le HTML.
+   Ordre à l'écran : celui de la grille, auto-placée (ordre du document
+   modifié par order) ; image à gauche puis à droite en alternance sur
+   ordinateur, au-dessus du texte sur téléphone. Sur ordinateur, l'ordre du
+   DOM est celui de l'écran, dans tous les navigateurs. Sur téléphone,
+   l'image des fiches paires remonte par order : reading-flow: grid-order
+   y rend au clavier l'ordre de l'écran (Chrome et Edge 137 et plus ; ailleurs,
+   Tab y lit le texte avant l'image). */
+const ORDINATEURS = LARGEURS.filter(w => w > 820);
+const partiesDe = fiche => fiche.children.filter(n => !n.tag.startsWith('#') && (hasClass(n, 'project-media') || hasClass(n, 'project-body')));
+const nomPartie = n => hasClass(n, 'project-media') ? 'image' : 'texte';
+export function ecartsOrdreFiches(doc = page(), rules = pageRules(doc)) {
+    const out = [];
+    byClass(doc, 'project-section').forEach((fiche, i) => {
+        const id = fiche.attrs.id, parties = partiesDe(fiche);
+        if (parties.length !== 2) { out.push(`${id} : image et texte attendus, ${parties.length} parties`); return; }
+        for (const width of LARGEURS) {
+            const env = { width }, ici = `${id}, ${width} px`;
+            for (const p of parties) {
+                for (const prop of ['grid-column', 'grid-row', 'grid-area']) {
+                    if (cascaded(rules, p, prop, env) !== undefined) out.push(`${ici} : ${nomPartie(p)} placée par ${prop}, ordre de la grille non modélisé`);
+                }
+            }
+            const ordre = p => Number(cascaded(rules, p, 'order', env) ?? 0);
+            const ecran = [...parties].sort((a, b) => ordre(a) - ordre(b)).map(nomPartie);
+            const dom = parties.map(nomPartie);
+            const attendu = width > 820 && i % 2 === 1 ? ['texte', 'image'] : ['image', 'texte'];
+            if (!isDeepStrictEqual(ecran, attendu)) out.push(`${ici} : à l'écran ${ecran.join(' puis ')}, attendu ${attendu.join(' puis ')}`);
+            const flux = cascaded(rules, fiche, 'reading-flow', env) === 'grid-order';
+            const clavier = flux ? ecran : dom;
+            if (!isDeepStrictEqual(clavier, ecran)) out.push(`${ici} : au clavier ${clavier.join(' puis ')}, à l'écran ${ecran.join(' puis ')}`);
+            else if (ORDINATEURS.includes(width) && !isDeepStrictEqual(dom, ecran)) out.push(`${ici} : DOM ${dom.join(' puis ')}, à l'écran ${ecran.join(' puis ')} (rattrapé par reading-flow, Chromium seul)`);
+        }
+    });
+    return out;
+}
+
+test('fiches : ordre à l\'écran inchangé, et ordre de tabulation = ordre à l\'écran (DOM sur ordinateur, reading-flow sur téléphone)', () => {
+    assert.deepEqual(ecartsOrdreFiches(), []);
+});
+
+// L'image d'une fiche remise avant son texte dans le HTML (état d'avant).
+const imageAvant = id => src => {
+    const debut = src.indexOf(`id="${id}">`), fin = src.indexOf('</article>', debut), art = src.slice(debut, fin);
+    const t = art.indexOf('<div class="project-body">'), m = art.indexOf('<div class="project-media">');
+    const texte = art.slice(t, m).trimEnd(), image = art.slice(m).trimEnd();
+    return src.slice(0, debut) + art.slice(0, t) + image + '\n                ' + texte + '\n            ' + src.slice(fin);
+};
+const avecPageEtFeuille = (editPage, editFeuille = s => s) => {
+    const doc = pageModifiee(editPage), css = editFeuille(readText(FEUILLE));
+    return [doc, pageRules(doc, { [FEUILLE]: css })];
+};
+const DEFAUTS_ORDRE = [
+    ['image d\'AITHAN avant son texte, sans order (image à gauche)', () => avecPageEtFeuille(imageAvant('aithan')),
+        "aithan, 1440 px : à l'écran image puis texte, attendu texte puis image"],
+    ['état d\'avant : image d\'AITHAN avant son texte, poussée à droite par order: 2', () => avecPageEtFeuille(imageAvant('aithan'),
+        ajoute('@media (min-width: 821px) { .project-section:nth-child(even) .project-media { order: 2; } }')),
+        "aithan, 1440 px : au clavier image puis texte, à l'écran texte puis image"],
+    ['le même, rattrapé par reading-flow à toutes les largeurs', () => avecPageEtFeuille(imageAvant('battle'),
+        ajoute('.project-section { reading-flow: grid-order; } @media (min-width: 821px) { .project-section:nth-child(even) .project-media { order: 2; } }')),
+        "battle, 1024 px : DOM image puis texte, à l'écran texte puis image (rattrapé par reading-flow, Chromium seul)"],
+    ['reading-flow retiré du téléphone', () => avecFeuille(remplace(/\s*\.project-section \{ reading-flow: grid-order; \}/, '')),
+        "battle, 375 px : au clavier texte puis image, à l'écran image puis texte"],
+    ['image de Battle sous son texte sur téléphone', () => avecFeuille(remplace(/\s*\.project-body \+ \.project-media \{ order: -1; \}/, '')),
+        "battle, 768 px : à l'écran texte puis image, attendu image puis texte"]
+];
+for (const [nom, defaut, attendu] of DEFAUTS_ORDRE) {
+    test(`témoin : ordre des fiches, ${nom}, est signalé`, () => {
+        const signale = ecartsOrdreFiches(...defaut());
         assert.ok(signale.includes(attendu), `attendu « ${attendu} », signalé : ${JSON.stringify(signale)}`);
     });
 }

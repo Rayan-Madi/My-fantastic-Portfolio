@@ -195,8 +195,6 @@ section { padding: 54px 0; }
     color: var(--accent);
     border: 1px solid var(--accent);
     background: rgba(20, 23, 28, .97);   /* sur l'image : 4,5:1 même sur du blanc */
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
     transition: box-shadow .3s var(--ease);
 }
 .badge .icon { font-size: 9px; }

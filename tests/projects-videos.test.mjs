@@ -32,7 +32,9 @@ test('fiches Sniper et AITHAN : bouton de démo branché sur ces vidéos et leur
         .map(b => [b.attrs['data-video'], b.attrs]));
     assert.equal(boutons['assets/video/sniper.mp4']?.['data-poster'], 'assets/img/sniper-poster.webp');
     assert.equal(boutons['assets/video/aithan.mp4']?.['data-poster'], 'assets/img/aithan-poster.webp');
-    assert.equal(boutons['assets/video/sniper.mp4']['data-title'], 'Sniper, plans filmés dans le moteur du jeu');
+    // Revue finale du lot 2 : « filmés dans le moteur du jeu » contredisait la fiche
+    // (« écrit en Three.js sans moteur de jeu »).
+    assert.equal(boutons['assets/video/sniper.mp4']['data-title'], 'Sniper, plans tournés dans le jeu');
     assert.equal(boutons['assets/video/aithan.mp4']['data-title'], 'AITHAN, deux questions et ses réponses (avec le son)');
 });
 
@@ -91,4 +93,29 @@ test('témoin : piste vidéo en HEVC (hvc1), son en Opus, signalés', () => {
     assert.deepEqual(ecartsCodecs([{ type: 'vide', codec: 'hvc1' }, { type: 'soun', codec: 'Opus' }]),
         ['piste vide en hvc1, attendu avc1', 'piste soun en Opus, attendu mp4a']);
     assert.deepEqual(ecartsCodecs(mp4Codecs(lire('assets/video/aithan.mp4'))), []);
+});
+
+/* Son : la démo d'AITHAN se lit avec le son (spec 4.4). Revue finale du
+   lot 2 : le visiteur doit le savoir avant de cliquer, y compris au
+   lecteur d'écran, qui lit l'aria-label du bouton et pas le titre de la
+   lightbox. Le nom accessible finit par « , avec le son » si et seulement
+   si la vidéo a une piste son. */
+const AVEC_SON = ', avec le son';
+export function ecartsSonAnnonce(boutons, pistesDe = v => mp4Pistes(lire(v))) {
+    return boutons.flatMap(b => {
+        const sonore = pistesDe(b.attrs['data-video']).includes('soun'), dit = (b.attrs['aria-label'] ?? '').endsWith(AVEC_SON);
+        return sonore === dit ? [] : [`${b.attrs['data-video']} : ${sonore ? 'son non annoncé' : 'son annoncé sans piste son'} (« ${b.attrs['aria-label']} »)`];
+    });
+}
+
+test('boutons de démo : « avec le son » dans le nom accessible si et seulement si la vidéo a du son', () => {
+    assert.deepEqual(ecartsSonAnnonce(all(loadPage('mesprojets.html'), n => hasClass(n, 'play-demo'))), []);
+});
+
+test('témoin : son d\'AITHAN non annoncé, son annoncé sur une démo muette, signalés', () => {
+    const bouton = (video, label) => ({ attrs: { 'data-video': video, 'aria-label': label } });
+    assert.deepEqual(ecartsSonAnnonce([bouton('assets/video/aithan.mp4', 'Voir la démo vidéo d\'AITHAN')]),
+        ['assets/video/aithan.mp4 : son non annoncé (« Voir la démo vidéo d\'AITHAN »)']);
+    assert.deepEqual(ecartsSonAnnonce([bouton('assets/video/sniper.mp4', 'Voir la démo vidéo de Sniper, avec le son')]),
+        ['assets/video/sniper.mp4 : son annoncé sans piste son (« Voir la démo vidéo de Sniper, avec le son »)']);
 });
