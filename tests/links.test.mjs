@@ -87,7 +87,7 @@ export function usages(lire = readText) {
 /* Médias des dossiers, par leur extension : Thumbs.db, .DS_Store ou
    desktop.ini (que .gitignore écarte déjà) ne sont pas des médias, et un
    sous-dossier non plus. */
-const MEDIA = /\.(webp|png|jpe?g|gif|svg|avif|ico|mp4|webm|ogv|mov)$/i;
+const MEDIA = /\.(webp|png|jpe?g|gif|svg|avif|ico|mp4|webm|ogv|mov|vtt)$/i;
 export const medias = (fichiers = MEDIAS.flatMap(dossier)) => fichiers.filter(f => MEDIA.test(f));
 
 export function mediasSansUsage(lire = readText, fichiers = medias()) {
@@ -128,4 +128,12 @@ test('témoin : og:image retirée des pages et aperçu retiré du README, og-ban
 test('contre-témoin : og-banner.png gardé par og:image seule, ou par le README seul', () => {
     assert.deepEqual(mediasSansUsage(avec(sansApercu)), []);
     assert.deepEqual(mediasSansUsage(avec(sansOg)), []);
+});
+
+// Sous-titres (.vtt, revue finale du lot 2) : des médias comme les vidéos,
+// gardés par le data-captions du bouton de démo.
+test('sous-titres : un .vtt de assets/video est un média, aithan.vtt sert, un ancien .vtt est signalé', () => {
+    assert.deepEqual(medias(['assets/video/a.vtt', 'assets/video/b.VTT']), ['assets/video/a.vtt', 'assets/video/b.VTT']);
+    assert.ok(medias().includes('assets/video/aithan.vtt'), 'aithan.vtt absent des médias du dépôt');
+    assert.deepEqual(mediasSansUsage(readText, ['assets/video/aithan.vtt', 'assets/video/ancienne-piste.vtt']), ['assets/video/ancienne-piste.vtt']);
 });

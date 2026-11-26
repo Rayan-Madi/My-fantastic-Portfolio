@@ -1,0 +1,29 @@
+WEBVTT
+
+NOTE
+Sous-titres de la démo d'AITHAN : les six textes incrustés au montage,
+sur le temps où chacun est à l'image (relevés image par image).
+
+1
+00:00:00.000 --> 00:00:04.667
+<v RAYAN>Salut AITHAN, tu pourrais me rappeler mon plat préféré, s'il te plaît ?
+
+2
+00:00:04.667 --> 00:00:09.333
+<v AITHAN>Cherche dans sa mémoire (outil recall_memory) · accéléré ×2
+
+3
+00:00:09.333 --> 00:00:13.000
+<v AITHAN>Selon nos conversations précédentes, votre plat préféré est les sushis.
+
+4
+00:00:13.000 --> 00:00:15.700
+<v RAYAN>AITHAN, tu pourrais me décrire ce qu'il y a sur ce CV, s'il te plaît ?
+
+5
+00:00:15.700 --> 00:00:22.600
+<v AITHAN>Lit le CV (outil read_document) · accéléré ×2
+
+6
+00:00:22.600 --> 00:00:27.000
+<v AITHAN>Vous êtes un développeur full stack avec une expérience en développement web et mobile.

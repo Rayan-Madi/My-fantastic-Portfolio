@@ -40,6 +40,7 @@ const TYPES = {
     '.webp': 'image/webp',
     '.ico': 'image/x-icon',
     '.mp4': 'video/mp4',
+    '.vtt': 'text/vtt; charset=utf-8',
     '.pdf': 'application/pdf',
     '.md': 'text/markdown; charset=utf-8',
     '.yml': 'text/yaml; charset=utf-8',

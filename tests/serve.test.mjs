@@ -23,6 +23,7 @@ before(async () => {
     writeFileSync(join(dir, 'page.html'), '<h1>page</h1>');
     writeFileSync(join(dir, '404.html'), '<h1>introuvable</h1>');
     writeFileSync(join(dir, 'nouveau.pdf'), 'pdf');
+    writeFileSync(join(dir, 'piste.vtt'), 'WEBVTT\n');
     mkdirSync(join(dir, 'docs'));
     writeFileSync(join(dir, 'docs', 'secret.md'), 'secret');
     mkdirSync(join(dir, '.secret'));
@@ -117,6 +118,14 @@ test('?nojs sert la page sans aucun script', async () => {
     assert.match(html, /accueil/);
     assert.doesNotMatch(html, /<script/i);
     assert.equal(stripScripts('a<script type="module">x</script>b<SCRIPT src="y"></SCRIPT>c'), 'abc');
+});
+
+// Sous-titres de la démo d'AITHAN : Firefox n'affiche une piste que servie en text/vtt.
+test('piste de sous-titres servie en text/vtt', async () => {
+    const r = await fetch(`${base}/piste.vtt`);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('content-type'), 'text/vtt; charset=utf-8');
+    assert.equal(await r.text(), 'WEBVTT\n');
 });
 
 test('aucun cache', async () => {

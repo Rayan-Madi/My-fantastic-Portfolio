@@ -119,3 +119,90 @@ test('témoin : son d\'AITHAN non annoncé, son annoncé sur une démo muette, s
     assert.deepEqual(ecartsSonAnnonce([bouton('assets/video/sniper.mp4', 'Voir la démo vidéo de Sniper, avec le son')]),
         ['assets/video/sniper.mp4 : son annoncé sans piste son (« Voir la démo vidéo de Sniper, avec le son »)']);
 });
+
+/* ─── Sous-titres de la démo d'AITHAN ──────────────────────
+   Revue finale du lot 2 : les sous-titres incrustés dans la vidéo font
+   environ 5 px de haut à 375 px, et les commandes du lecteur les
+   couvrent. Une piste WebVTT les reprend, que le visiteur peut afficher
+   à la taille du lecteur ; elle passe, comme la vidéo, par le bouton de
+   démo (data-captions). Six repères, les six textes incrustés au montage
+   (lot 2, médias du 24/11), chacun sur le temps où il est à l'image :
+   début et fin relevés image par image dans aithan.mp4 (changements de
+   la bande des sous-titres à 4,667, 9,333, 13,000, 15,700 et 22,600 s ;
+   fin de la vidéo à 27,0 s). */
+const TEXTES_AITHAN = [
+    'Salut AITHAN, tu pourrais me rappeler mon plat préféré, s\'il te plaît ?',
+    'Cherche dans sa mémoire (outil recall_memory) · accéléré ×2',
+    'Selon nos conversations précédentes, votre plat préféré est les sushis.',
+    'AITHAN, tu pourrais me décrire ce qu\'il y a sur ce CV, s\'il te plaît ?',
+    'Lit le CV (outil read_document) · accéléré ×2',
+    'Vous êtes un développeur full stack avec une expérience en développement web et mobile.'
+];
+
+// Temps WebVTT : (hh:)mm:ss.ttt, en secondes ; null si la forme est fausse.
+const temps = s => {
+    const m = /^(?:(\d{2,}):)?([0-5]\d):([0-5]\d)\.(\d{3})$/.exec(s);
+    return m ? Number(m[1] ?? 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / 1000 : null;
+};
+/** Repères d'un fichier WebVTT : [{ debut, fin, texte }] (balises retirées) ; lève si le fichier n'est pas du WebVTT valide. */
+export function lireWebVTT(src) {
+    const blocs = src.replace(/^﻿/, '').replace(/\r\n?/g, '\n').split(/\n{2,}/);
+    if (!/^WEBVTT(?:[ \t].*)?$/.test(blocs[0].split('\n')[0])) throw new Error('en-tête WEBVTT absent');
+    return blocs.slice(1).filter(b => b.trim() && !/^(NOTE|STYLE|REGION)\b/.test(b)).map(b => {
+        const lignes = b.split('\n');
+        const i = lignes.findIndex(l => l.includes('-->'));
+        if (i < 0 || i > 1) throw new Error(`bloc sans ligne de temps : ${lignes[0]}`);
+        const [de, a] = lignes[i].split(/\s+-->\s+/), debut = temps(de), fin = temps(a?.split(/\s+/)[0] ?? '');
+        if (debut === null || fin === null) throw new Error(`temps illisible : ${lignes[i]}`);
+        if (!(fin > debut)) throw new Error(`repère vide ou à l'envers : ${lignes[i]}`);
+        const texte = lignes.slice(i + 1).join(' ').replace(/<[^>]*>/g, '').trim();
+        if (!texte) throw new Error(`repère sans texte : ${lignes[i]}`);
+        return { debut, fin, texte };
+    });
+}
+
+export function ecartsSousTitres(src, duree, textes = TEXTES_AITHAN) {
+    let reperes;
+    try { reperes = lireWebVTT(src); } catch (e) { return [`WebVTT invalide : ${e.message}`]; }
+    const out = [];
+    if (reperes.length !== textes.length) out.push(`${reperes.length} repères, attendu ${textes.length}`);
+    reperes.forEach((r, i) => {
+        if (r.texte !== textes[i]) out.push(`repère ${i + 1} : « ${r.texte} »`);
+        if (i > 0 && r.debut < reperes[i - 1].fin) out.push(`repère ${i + 1} : commence avant la fin du précédent`);
+        if (r.fin > duree + 1e-6) out.push(`repère ${i + 1} : finit à ${r.fin} s, après la vidéo (${duree} s)`);
+    });
+    return out;
+}
+
+test('AITHAN : piste de sous-titres WebVTT branchée sur le bouton, six repères dans les 27 s de la vidéo', () => {
+    const [b] = all(loadPage('mesprojets.html'), n => hasClass(n, 'play-demo') && n.attrs['data-video'] === 'assets/video/aithan.mp4');
+    assert.equal(b?.attrs['data-captions'], 'assets/video/aithan.vtt');
+    assert.deepEqual(ecartsSousTitres(lire('assets/video/aithan.vtt').toString('utf8'), mp4Duree(lire('assets/video/aithan.mp4'))), []);
+});
+
+test('seules les démos parlées ont des sous-titres (Sniper et Battle of Roles sont muettes)', () => {
+    const avec = all(loadPage('mesprojets.html'), n => hasClass(n, 'play-demo') && 'data-captions' in n.attrs).map(n => n.attrs['data-video']);
+    assert.deepEqual(avec, ['assets/video/aithan.mp4']);
+});
+
+const VTT_JUSTE = `WEBVTT\n\n${TEXTES_AITHAN.map((t, i) => `${i + 1}\n00:00:0${i}.000 --> 00:00:0${i}.900\n<v X>${t}`).join('\n\n')}\n`;
+const TEMOINS_VTT = [
+    ['sans en-tête', s => s.replace('WEBVTT\n', ''), 'WebVTT invalide : en-tête WEBVTT absent'],
+    ['temps à la virgule (SRT)', s => s.replace('00:00:02.000', '00:00:02,000'), 'WebVTT invalide : temps illisible'],
+    ['un repère en moins', s => s.split('\n\n').slice(0, -1).join('\n\n'), '5 repères, attendu 6'],
+    ['repères qui se chevauchent', s => s.replace('00:00:01.900', '00:00:02.500'), 'repère 3 : commence avant la fin du précédent'],
+    ['dernier repère après la fin de la vidéo', s => s.replace('00:00:05.900', '00:00:27.100'), 'repère 6 : finit à 27.1 s, après la vidéo (27 s)'],
+    ['texte changé', s => s.replace('les sushis', 'la pizza'), 'repère 3 : « Selon nos conversations précédentes, votre plat préféré est la pizza. »']
+];
+test('contre-témoin : une piste juste, en fins de ligne CRLF et avec BOM, acceptée', () => {
+    assert.deepEqual(ecartsSousTitres(VTT_JUSTE, 27), []);
+    assert.deepEqual(ecartsSousTitres(`﻿${VTT_JUSTE.replace(/\n/g, '\r\n')}`, 27), []);
+});
+for (const [nom, defaut, attendu] of TEMOINS_VTT) {
+    test(`témoin des sous-titres : ${nom}, signalé`, () => {
+        const vtt = defaut(VTT_JUSTE);
+        assert.notEqual(vtt, VTT_JUSTE, 'le défaut doit modifier la piste');
+        const ecarts = ecartsSousTitres(vtt, 27);
+        assert.ok(ecarts.some(e => e.startsWith(attendu)), `attendu « ${attendu} », signalé : ${JSON.stringify(ecarts)}`);
+    });
+}

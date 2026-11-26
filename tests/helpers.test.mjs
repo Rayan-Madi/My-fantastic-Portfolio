@@ -38,6 +38,13 @@ test('liens locaux : externes ignorés, fichiers et fragments absents détectés
     assert.deepEqual(brokenRefs('index.html', doc, exists, idsOf), ['absent.html', 'page.html#ailleurs']);
 });
 
+// Sous-titres d'une démo : data-captions, lu comme data-video (revue finale du lot 2).
+test('liens locaux : data-video, data-poster et data-captions d\'un bouton de démo comptent', () => {
+    const doc = parseHTML('<button data-video="v.mp4" data-poster="p.webp" data-captions="s.vtt">x</button>');
+    assert.deepEqual(localRefs(doc).map(r => `${r.attr}=${r.value}`), ['data-video=v.mp4', 'data-poster=p.webp', 'data-captions=s.vtt']);
+    assert.deepEqual(brokenRefs('index.html', doc, f => f !== 's.vtt'), ['s.vtt']);
+});
+
 test('liens locaux : la racine du site se résout vers index.html', () => {
     const doc = parseHTML(`<a href="/#ici">a</a><a href="/">b</a>`);
     const existsPour = [], idsPour = [];

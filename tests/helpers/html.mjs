@@ -75,11 +75,11 @@ export const fileExists = rel => existsSync(new URL(rel.replace(/^\//, ''), ROOT
 export const idsIn = text => new Set([...text.matchAll(/(?<![\w-])id="([^"]+)"/g)].map(m => m[1]));
 export const idsInFile = rel => idsIn(readText(rel));
 
-/** Références locales d'une page : href, src, poster, data-video, data-poster. */
+/** Références locales d'une page : href, src, poster, data-video, data-poster, data-captions. */
 export function localRefs(doc) {
     const refs = [];
     for (const el of descendants(doc)) {
-        for (const attr of ['href', 'src', 'poster', 'data-video', 'data-poster']) {
+        for (const attr of ['href', 'src', 'poster', 'data-video', 'data-poster', 'data-captions']) {
             const value = el.attrs[attr];
             if (!value || EXTERNAL.test(value)) continue;
             refs.push({ tag: el.tag, attr, value });

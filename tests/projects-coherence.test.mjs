@@ -80,10 +80,18 @@ export function ecartVideo(chemin, taille = statSync(new URL(chemin.replace(/^\/
 /* Toutes les vidéos que les pages citent (data-video des boutons, mais
    aussi un <video src> ou un <source> d'aperçu futur, spec 7) : chaque
    référence locale qui finit en extension vidéo ou vise assets/video/.
-   Une référence depuis la racine (« /assets/… ») se lit comme fileExists. */
+   Une référence depuis la racine (« /assets/… ») se lit comme fileExists.
+   Une piste de sous-titres (.vtt, data-captions) range ses fichiers à côté
+   des vidéos mais n'en est pas une. */
 const VIDEO_REF = /\.(mp4|webm|ogv|mov|m4v)$|^\/?assets\/video\//i;
+export const estVideo = v => VIDEO_REF.test(v) && !/\.vtt$/i.test(v);
 const videosDesPages = () => [...new Set(PAGES.flatMap(p => localRefs(loadPage(p)))
-    .map(r => r.value.split(/[?#]/)[0]).filter(v => VIDEO_REF.test(v)))];
+    .map(r => r.value.split(/[?#]/)[0]).filter(estVideo))];
+
+test('témoin : sous-titres sous assets/video pas pris pour une vidéo, une vidéo sans extension si', () => {
+    assert.deepEqual(['assets/video/aithan.vtt', 'assets/video/sniper.mp4', '/assets/video/clip', 'assets/img/a.mp4'].filter(estVideo),
+        ['assets/video/sniper.mp4', '/assets/video/clip', 'assets/img/a.mp4']);
+});
 
 test('vidéos de démo : mp4 de 2 Mo au plus', () => {
     const videos = videosDesPages();

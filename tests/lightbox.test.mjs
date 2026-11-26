@@ -132,6 +132,17 @@ class FakeElement extends FakeTarget {
     matches(sel) { return selectorList(sel).some(s => selects(this.node, s)); }
     closest(sel) { for (let e = this; e; e = e.parentElement) if (e.matches(sel)) return e; return null; }
     contains(other) { for (let n = other?.node; n; n = n.parent) if (n === this.node) return true; return false; }
+    appendChild(child) {
+        child.remove();
+        child.node.parent = this.node;
+        this.node.children.push(child.node);
+        return child;
+    }
+    remove() {
+        const parent = this.node.parent;
+        if (parent) parent.children = parent.children.filter(n => n !== this.node);
+        this.node.parent = null;
+    }
     focus() { if (focusable(this.node) && !this.page.inert(this)) this.page.focused = this; }
     getBoundingClientRect() { return { x: 0, y: 0, top: 0, right: 0, bottom: 0, left: 0, width: 0, height: 0 }; }
 }
@@ -206,7 +217,8 @@ async function makePage(replace = {}, { dialogSupport = true } = {}) {
         body: page.wrap(byTag(doc, 'body')[0]),
         getElementById: id => { const n = byId(doc, id); return n && page.wrap(n); },
         querySelectorAll: sel => page.select(doc, sel),
-        querySelector: sel => page.select(doc, sel)[0] ?? null
+        querySelector: sel => page.select(doc, sel)[0] ?? null,
+        createElement: tag => page.wrap({ tag: String(tag).toLowerCase(), attrs: {}, children: [], parent: null })
     });
     Object.defineProperty(document, 'activeElement', { get: () => page.focused ?? document.body });
     page.document = document;
@@ -304,6 +316,14 @@ async function makePage(replace = {}, { dialogSupport = true } = {}) {
 /* Chaque bouton « DÉMO VIDÉO », ouvert au clavier puis fermé de chacune
    des trois façons ; écarts au comportement attendu, [] si tout va bien. */
 const describe = el => el.tagName.toLowerCase() + (el.getAttribute('class') ? '.' + el.getAttribute('class').split(' ')[0] : '');
+/* Sous-titres (revue finale du lot 2) : la piste d'une démo passe par
+   data-captions sur son bouton, comme la vidéo par data-video. À
+   l'ouverture, le lecteur porte une seule <track> de sous-titres en
+   français, sans default (le visiteur l'active), et aucune pour une démo
+   sans data-captions ; à la fermeture, plus aucune. */
+const pistes = player => player.node.children.filter(n => n.tag === 'track')
+    .map(n => ['kind', 'srclang', 'label', 'src', 'default'].filter(a => a in n.attrs).map(a => `${a}=${n.attrs[a]}`).join(' ')).join(' | ');
+const attendue = btn => btn.dataset.captions ? `kind=captions srclang=fr label=Français src=${btn.dataset.captions}` : '';
 
 async function lightboxProblems(replace = {}) {
     const out = [];
@@ -338,6 +358,7 @@ async function lightboxProblems(replace = {}) {
                 check(btn.dataset.poster ? player.getAttribute('poster') === btn.dataset.poster : !player.hasAttribute('poster'),
                     `affiche = ${player.getAttribute('poster')}`);
                 check(title.textContent === btn.dataset.title, `titre = ${title.textContent}`);
+                check(pistes(player) === attendue(btn), `sous-titres : ${pistes(player) || 'aucune piste'}, attendu ${attendue(btn) || 'aucune piste'}`);
                 check(!player.paused, 'lecture non lancée');
                 // AITHAN (assistant vocal) garde sa piste audio : le lecteur ne la coupe pas.
                 if (sonores.has(btn.dataset.video)) {
@@ -360,6 +381,7 @@ async function lightboxProblems(replace = {}) {
                 check(player.loads.length > loads && player.loads.at(-1) === null, 'tampon pas libéré (load() sans src)');
                 check(document.body.style.overflow === '', 'défilement de la page pas rendu');
                 check(document.activeElement === btn, 'focus pas rendu au bouton');
+                check(!pistes(player), `piste laissée dans le lecteur après la fermeture (${pistes(player)})`);
                 if (dialog.open) { dialog.close(); await page.flush(); }   // repartir fermé
             }
         }
@@ -490,6 +512,15 @@ const LIGHTBOX_WITNESSES = [
     ['ui.js plante au chargement : la lightbox reste jugée',
         () => ({ ...broken(UI_JS, beforeEnd('    sansDoublure();')), ...broken(LIGHTBOX_JS, 'if (lastTrigger) lastTrigger.focus();', '') }),
         [`${UI_JS} plante : sansDoublure is not defined`, 'focus pas rendu au bouton']],
+    // Sous-titres : posés par data-captions, retirés à la fermeture, sans default.
+    ['piste laissée dans le lecteur à la fermeture',
+        () => broken(LIGHTBOX_JS, 'setCaptions(null);', ''), ['AITHAN, deux questions et ses réponses (avec le son), Échap : piste laissée dans le lecteur']],
+    ['piste en default',
+        () => broken(LIGHTBOX_JS, "track.setAttribute('label', 'Français');", "track.setAttribute('label', 'Français'); track.setAttribute('default', '');"),
+        ['× : sous-titres : kind=captions srclang=fr label=Français src=assets/video/aithan.vtt default=']],
+    ['piste d\'AITHAN posée sur toutes les démos',
+        () => broken(LIGHTBOX_JS, 'setCaptions(captions);', "setCaptions('assets/video/aithan.vtt');"),
+        ['Sniper, plans tournés dans le jeu, fond : sous-titres : kind=captions']],
     ['repli sans <dialog> pris même quand showModal() existe',
         () => broken(LIGHTBOX_JS, "typeof lightbox.showModal !== 'function'", 'true'), ['reste fermé après Entrée', 'la page part vers assets/video/']],
     ['script de la lightbox absent de la page',
