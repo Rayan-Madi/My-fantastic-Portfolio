@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { ROOT } from './helpers/html.mjs';
+import { readBytes as lire } from './helpers/html.mjs';
 import { webpSize, webpChunks, fauxWebp } from './helpers/webp.mjs';
 import { mp4Size } from './helpers/mp4.mjs';
 
@@ -30,7 +29,6 @@ export function problemesVignette(buf) {
    trop, une largeur sous 640 px, un PNG sous un nom en .webp, et une vraie
    vignette coupée après son en-tête (écriture ratée), qu'aucune taille lue
    dans l'en-tête ne trahit. */
-const lire = chemin => readFileSync(new URL(chemin, ROOT));
 const TEMOINS_VIGNETTE = [
     ['2:1 (1900x941)', () => fauxWebp(1900, 941), /16:10/],
     ['16:9 (1280x720)', () => fauxWebp(1280, 720), /16:10/],
@@ -53,17 +51,17 @@ test('contre-témoin : 1280x800 de 150 Ko pile, acceptée', () => {
 
 for (const [id, chemin] of Object.entries(VIGNETTES)) {
     test(`vignette ${id} : WebP 16:10 de 150 Ko au plus`, () => {
-        assert.deepEqual(problemesVignette(readFileSync(new URL(chemin, ROOT))), []);
+        assert.deepEqual(problemesVignette(lire(chemin)), []);
     });
 }
 
 test('vignette Sniper : capture d\'au moins 1280 px de large', () => {
-    assert.ok(webpSize(readFileSync(new URL(VIGNETTES.sniper, ROOT))).width >= 1280);
+    assert.ok(webpSize(lire(VIGNETTES.sniper)).width >= 1280);
 });
 
 // Médias du 24/11 : la vignette d'AITHAN fait 1152x720.
 test('vignette AITHAN : 1152x720', () => {
-    assert.deepEqual(webpSize(readFileSync(new URL(VIGNETTES.aithan, ROOT))), { width: 1152, height: 720 });
+    assert.deepEqual(webpSize(lire(VIGNETTES.aithan)), { width: 1152, height: 720 });
 });
 
 /* Vignette d'AITHAN (médias du 24/11) : une image de sa démo recadrée en
@@ -80,9 +78,9 @@ export function ecartVignetteTiree(vignette, video) {
 const VIDEO_AITHAN = 'assets/video/aithan.mp4';
 
 test('témoin : ancienne vignette d\'AITHAN (1088x680) signalée', () => {
-    assert.match(ecartVignetteTiree(fauxWebp(1088, 680), readFileSync(new URL(VIDEO_AITHAN, ROOT))), /1088x680, attendu 1152x720/);
+    assert.match(ecartVignetteTiree(fauxWebp(1088, 680), lire(VIDEO_AITHAN)), /1088x680, attendu 1152x720/);
 });
 
 test('vignette AITHAN : 16:10 sur toute la hauteur de sa démo', () => {
-    assert.equal(ecartVignetteTiree(readFileSync(new URL(VIGNETTES.aithan, ROOT)), readFileSync(new URL(VIDEO_AITHAN, ROOT))), null);
+    assert.equal(ecartVignetteTiree(lire(VIGNETTES.aithan), lire(VIDEO_AITHAN)), null);
 });

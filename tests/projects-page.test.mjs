@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { ROOT, loadPage, byClass, byTag, byId, all, hasClass, text, norm, parseHTML, fileExists, readText } from './helpers/html.mjs';
+import { ROOT, loadPage, byClass, byTag, byId, all, hasClass, text, norm, parseHTML, fileExists, readText, projetDe } from './helpers/html.mjs';
+import { rgb, contraste } from './helpers/couleurs.mjs';
 import { loadCSS, pageRules } from './helpers/css.mjs';
 import { cascaded } from './helpers/cascade.mjs';
 
@@ -325,24 +326,7 @@ function resoudre(rules, el, valeur, width, prof = 0) {
     });
 }
 
-// Couleur opaque en [r, g, b] ; null pour une forme non gérée (nom, hsl, transparence).
-function rgb(c) {
-    let m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c);
-    if (m) {
-        const h = m[1].length === 3 ? [...m[1]].map(x => x + x).join('') : m[1];
-        return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
-    }
-    m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*1(?:\.0*)?\s*)?\)$/i.exec(c);
-    return m ? m.slice(1, 4).map(Number) : null;
-}
-const luminance = c => {
-    const [r, g, b] = c.map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-};
-export const contraste = (a, b) => {
-    const [claire, sombre] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-    return (claire + 0.05) / (sombre + 0.05);
-};
+// rgb() et contraste() : helpers/couleurs.mjs (calcul partagé avec la page 404).
 
 const textesNeufs = doc => [
     ...byClass(doc, 'project-facts').flatMap(dl => [...byTag(dl, 'dt'), ...byTag(dl, 'dd')]),
@@ -580,7 +564,6 @@ function rgba(c) {
     return m ? [...m.slice(1, 4).map(Number), Number(m[4])] : null;
 }
 const composer = ([r, g, b, a], dessous) => [r, g, b].map((c, i) => c * a + dessous[i] * (1 - a));
-const projetDe = n => { while (n && !n.attrs['data-project'] && !hasClass(n, 'project-section')) n = n.parent; return n?.attrs['data-project'] ?? n?.attrs.id; };
 
 export function problemesPastilles(page, doc = loadPage(page), rules = pageRules(doc)) {
     const { cadre, classes } = PASTILLES[page];

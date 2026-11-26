@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { PAGES, ROOT, parseHTML, loadPage, byTag, descendants, text, readText, fileExists, localRefs } from './helpers/html.mjs';
 import { parseCSS } from './helpers/css.mjs';
 import { cascaded, matches } from './helpers/cascade.mjs';
+import { rgb, contraste } from './helpers/couleurs.mjs';
 import { parseRedirects, createSiteServer } from '../tools/serve.mjs';
 
 const CV = 'assets/cv/Rayan-Madi-CV-alternance.pdf';
@@ -235,18 +236,14 @@ for (const [name, from, to, expected] of [
     });
 }
 
-// Contraste WCAG 2.x, sans arrondi.
-const channel = c => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-function luminance(color) {
-    const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color);
-    if (!m) throw new Error(`couleur non gérée : ${color}`);
-    const n = parseInt(m[1].length === 3 ? [...m[1]].map(c => c + c).join('') : m[1], 16);
-    return 0.2126 * channel(n >> 16 & 255) + 0.7152 * channel(n >> 8 & 255) + 0.0722 * channel(n & 255);
-}
-const contrast = (a, b) => {
-    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-    return (hi + 0.05) / (lo + 0.05);
+// Contraste WCAG 2.x, sans arrondi (helpers/couleurs.mjs), entre deux
+// couleurs écrites en hexadécimal : la seule forme de la page 404.
+const hex = color => {
+    const c = /^#/.test(color) ? rgb(color) : null;
+    if (!c) throw new Error(`couleur non gérée : ${color}`);
+    return c;
 };
+const contrast = (a, b) => contraste(hex(a), hex(b));
 
 const label = el => el.tag + (el.attrs.class ? `.${el.attrs.class.trim().split(/\s+/).join('.')}` : '');
 

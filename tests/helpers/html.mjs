@@ -67,8 +67,14 @@ export const byTag = (node, tag) => all(node, n => n.tag === tag);
 export const byId = (node, id) => all(node, n => n.attrs.id === id)[0] ?? null;
 export const text = node => node.tag === '#text' ? node.text : node.children.map(text).join('');
 export const norm = s => s.replace(/\s+/g, ' ').trim();
+/** Projet d'un élément : data-project de sa vignette (accueil) ou id de sa fiche (Projets). */
+export const projetDe = n => {
+    while (n && !n.attrs['data-project'] && !hasClass(n, 'project-section')) n = n.parent;
+    return n?.attrs['data-project'] ?? n?.attrs.id;
+};
 
 export const readText = rel => readFileSync(new URL(rel, ROOT), 'utf8');
+export const readBytes = rel => readFileSync(new URL(rel, ROOT));
 export const loadPage = rel => parseHTML(readText(rel));
 export const fileExists = rel => existsSync(new URL(rel.replace(/^\//, ''), ROOT));
 /** Ids d'un texte HTML : `id="…"` seul, pas `data-id="…"` ni `aria-id="…"`. */

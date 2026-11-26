@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { ROOT, loadPage, all, hasClass } from './helpers/html.mjs';
+import { loadPage, all, hasClass, readBytes as lire } from './helpers/html.mjs';
 import { mp4Size, mp4Pistes, mp4Duree, mp4Codecs } from './helpers/mp4.mjs';
 import { webpSize, fauxWebp } from './helpers/webp.mjs';
 
@@ -9,7 +8,6 @@ import { webpSize, fauxWebp } from './helpers/webp.mjs';
 // vocal), dont la démo garde le son. Battle of Roles garde sa vidéo d'avant
 // (14 s, 999×890), hors de ces règles par décision du lot 2.
 const NOUVELLES = { 'assets/video/sniper.mp4': { son: false }, 'assets/video/aithan.mp4': { son: true } };
-const lire = chemin => readFileSync(new URL(chemin, ROOT));
 
 test('témoin : pistes et durée lues dans un vrai MP4 du dépôt', () => {
     const battle = lire('assets/video/battle-of-roles.mp4');

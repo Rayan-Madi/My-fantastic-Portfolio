@@ -137,3 +137,29 @@ test('sous-titres : un .vtt de assets/video est un média, aithan.vtt sert, un a
     assert.ok(medias().includes('assets/video/aithan.vtt'), 'aithan.vtt absent des médias du dépôt');
     assert.deepEqual(mediasSansUsage(readText, ['assets/video/aithan.vtt', 'assets/video/ancienne-piste.vtt']), ['assets/video/ancienne-piste.vtt']);
 });
+
+/* Liens vers un autre site (http, https) : ouverts dans un nouvel onglet,
+   avec rel="noopener" (la page ouverte ne peut pas piloter celle du site).
+   Témoin manquant relevé à la revue finale du lot 2. mailto: et tel: ne
+   sont pas concernés, ni le site lui-même en adresse absolue (le lien de
+   retour de la page 404). `lire` laisse le témoin changer une page. */
+export function liensExternesSansOnglet(lire = readText) {
+    return pages.flatMap(page => byTag(parseHTML(lire(page)), 'a')
+        .filter(a => /^https?:/i.test(a.attrs.href ?? '') && !a.attrs.href.startsWith(SITE))
+        .filter(a => a.attrs.target !== '_blank' || !(a.attrs.rel ?? '').split(/\s+/).includes('noopener'))
+        .map(a => `${page} : ${a.attrs.href} (target=${a.attrs.target}, rel=${a.attrs.rel})`));
+}
+
+test('liens externes des pages : target="_blank" et rel avec noopener', () => {
+    assert.deepEqual(liensExternesSansOnglet(), []);
+});
+
+test('témoin : lien LinkedIn du pied de page ouvert sur place, lien GitHub sans noopener, signalés', () => {
+    const lire = f => f === 'index.html' ? readText(f)
+        .replace('<a href="https://www.linkedin.com/in/rayan-madi-/" target="_blank" rel="noopener">LinkedIn</a>', '<a href="https://www.linkedin.com/in/rayan-madi-/">LinkedIn</a>')
+        .replace('<a href="https://github.com/Rayan-Madi" target="_blank" rel="noopener">GitHub</a>', '<a href="https://github.com/Rayan-Madi" target="_blank" rel="external">GitHub</a>') : readText(f);
+    assert.deepEqual(liensExternesSansOnglet(lire), [
+        'index.html : https://www.linkedin.com/in/rayan-madi-/ (target=undefined, rel=undefined)',
+        'index.html : https://github.com/Rayan-Madi (target=_blank, rel=external)'
+    ]);
+});

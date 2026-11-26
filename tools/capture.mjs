@@ -29,7 +29,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
-const EDGE = process.env.EDGE ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+// Chemin d'Edge : la variable EDGE, sinon l'emplacement par défaut sous Windows.
+export const EDGE = process.env.EDGE ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const PAGES = [['accueil', ''], ['projets', 'mesprojets'], ['contact', 'contact']];
 const WIDTHS = [375, 768, 1024, 1440];
 const sleep = ms => new Promise(r => setTimeout(r, ms));

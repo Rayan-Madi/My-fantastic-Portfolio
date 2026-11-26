@@ -9,10 +9,9 @@ import { crc32, deflateSync } from 'node:zlib';
 import { Script, createContext } from 'node:vm';
 import { EventEmitter } from 'node:events';
 import { rect16x10, tailleSortie, parseRect, main, ENCODE, MAX_OCTETS } from '../tools/vignette.mjs';
-import { attendreSortie, evaluer, launch, processusDe } from '../tools/capture.mjs';
+import { EDGE, attendreSortie, evaluer, launch, processusDe } from '../tools/capture.mjs';
 import { webpSize } from './helpers/webp.mjs';
 
-const EDGE = process.env.EDGE ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SANS_EDGE = !existsSync(EDGE) && 'Edge absent';
 // Le plafond de la spec, écrit en clair : comparé à MAX_OCTETS, la constante
@@ -455,13 +454,23 @@ test('Edge arrêté au lancement : l\'erreur tout de suite, ni profil ni process
    mène à une page qui n'existe pas, et la connexion échoue avec Edge en vie.
    launch() doit rendre une erreur lisible, arrêter Edge lui-même (sans
    attendre les 10 s de son garde-fou) et supprimer le profil. */
-test('launch() raté avec Edge en vie : l\'erreur, Edge arrêté, profil supprimé', { skip: SANS_EDGE }, () => dansUnDossier(async dir => {
+/* fetch de launch() remplacé le temps d'un test : dans la liste des cibles
+   d'Edge, l'adresse DevTools de la page mène à une page qui n'existe pas.
+   `avant()` joue à chaque appel, avant la réponse. Rend la fonction qui
+   remet le vrai fetch. */
+function fetchVersPageInexistante(avant = async () => {}) {
     const vraiFetch = globalThis.fetch;
     globalThis.fetch = async (...args) => {
         const cibles = await (await vraiFetch(...args)).json();
+        await avant();
         const fausse = c => c.type === 'page' ? { ...c, webSocketDebuggerUrl: c.webSocketDebuggerUrl.replace(/[^/]+$/, 'inexistante') } : c;
         return { ok: true, json: async () => Array.isArray(cibles) ? cibles.map(fausse) : cibles };
     };
+    return () => { globalThis.fetch = vraiFetch; };
+}
+
+test('launch() raté avec Edge en vie : l\'erreur, Edge arrêté, profil supprimé', { skip: SANS_EDGE }, () => dansUnDossier(async dir => {
+    const remettre = fetchVersPageInexistante();
     try {
         const t = Date.now();
         await assert.rejects(lancerDans(dir), /connexion DevTools impossible/);
@@ -469,7 +478,7 @@ test('launch() raté avec Edge en vie : l\'erreur, Edge arrêté, profil supprim
         assert.deepEqual(await processusDe(dir), [], 'Edge encore en vie après l\'échec de launch()');
         assert.deepEqual(readdirSync(dir), [], 'resté dans le dossier temporaire');
     } finally {
-        globalThis.fetch = vraiFetch;
+        remettre();
         await tuer(dir);
     }
 }));
@@ -635,20 +644,17 @@ test('close() : un survivant qui ne sort pas est arrêté au bout de l\'attente'
    rester celle rendue, celle du nettoyage part sur stderr. */
 test('launch() raté et nettoyage en échec : l\'erreur du lancement est rendue, celle du nettoyage part sur stderr', { skip: SANS_EDGE || SANS_WINDOWS, timeout: 60000 }, (t) => dansUnDossier(async dir => {
     const erreurs = t.mock.method(console, 'error', () => {});
-    const vraiFetch = globalThis.fetch;
     let tiers = null;
-    globalThis.fetch = async (...args) => {
-        const cibles = await (await vraiFetch(...args)).json();
+    // Le profil est dans `dir` (racine passée à launch()) : rien d'autre ne s'y crée.
+    const remettre = fetchVersPageInexistante(async () => {
         tiers ??= await survivant(join(dir, readdirSync(dir).find(n => n.startsWith('capture-')), 'tenu.lock'), 12000, { cache: true });
-        const fausse = c => c.type === 'page' ? { ...c, webSocketDebuggerUrl: c.webSocketDebuggerUrl.replace(/[^/]+$/, 'inexistante') } : c;
-        return { ok: true, json: async () => Array.isArray(cibles) ? cibles.map(fausse) : cibles };
-    };
+    });
     try {
         await assert.rejects(lancerDans(dir), /connexion DevTools impossible/);
         assert.ok(tiers, 'le tiers n\'a pas été lancé');
         assert.match(erreurs.mock.calls.map(c => c.arguments.join(' ')).join('\n'), /E[A-Z]+/, 'erreur du nettoyage perdue');
     } finally {
-        globalThis.fetch = vraiFetch;
+        remettre();
         tiers?.kill();
         await tuer(dir);
     }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { statSync } from 'node:fs';
-import { PAGES, ROOT, loadPage, parseHTML, localRefs, byClass, hasClass, all, text, norm, readText } from './helpers/html.mjs';
+import { PAGES, ROOT, loadPage, parseHTML, localRefs, byClass, hasClass, all, text, norm, readText, projetDe } from './helpers/html.mjs';
 
 const aUneDemo = fiche => all(fiche, n => hasClass(n, 'play-demo') && !!n.attrs['data-video']).length > 0;
 const enLigne = fiche => byClass(fiche, 'badge-live').length > 0;
@@ -124,7 +124,6 @@ export const SUPERPOSITIONS = {
 };
 
 const elements = n => n.children.filter(c => !c.tag.startsWith('#'));
-const projetDe = n => { while (n && !n.attrs['data-project'] && !hasClass(n, 'project-section')) n = n.parent; return n?.attrs['data-project'] ?? n?.attrs.id; };
 
 export function ecartsSuperpositions(doc, { cadre, formes }) {
     const out = [];

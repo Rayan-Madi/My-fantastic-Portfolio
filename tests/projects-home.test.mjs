@@ -68,6 +68,20 @@ test('vignettes : quatre projets dans l\'ordre, data-project et lien vers la fic
     assert.deepEqual(cartes.map(c => c.attrs.href), ACCUEIL.map(id => `mesprojets.html#${id}`));
 });
 
+/* Chaque vignette apparaît au défilement, comme ses voisines (témoin
+   manquant relevé à la revue finale du lot 2). */
+const sansReveal = doc => byClass(doc, 'project-card').filter(c => !(c.attrs.class ?? '').split(/\s+/).includes('reveal')).map(c => c.attrs['data-project']);
+
+test('vignettes : chacune a la classe reveal', () => {
+    assert.deepEqual(sansReveal(loadPage('index.html')), []);
+});
+
+test('témoin : reveal retiré de la vignette de FEMED, signalé', () => {
+    const src = readText('index.html'), casse = src.replace('<a class="project-card reveal" href="mesprojets.html#femed"', '<a class="project-card" href="mesprojets.html#femed"');
+    assert.notEqual(casse, src, 'le défaut doit modifier la page');
+    assert.deepEqual(sansReveal(parseHTML(casse)), ['femed']);
+});
+
 /* ─── Vignette et fiche : même projet, même image ──────────
    Chaque vignette de l'accueil montre le titre, l'image et le texte de
    remplacement de sa fiche (mesprojets.html, figés mot pour mot par
