@@ -20,6 +20,10 @@
      commentaire le reste, et le nom manque à l'exécution comme dans le
      navigateur. Math.random rend 0 : la phase de respiration des nœuds
      est fixe.
+   - realThree : la vraie bibliothèque à la place de la doublure, moteur
+     de rendu excepté (Node n'a pas WebGL) ; la projection des
+     étiquettes est alors celle du navigateur.
+   - pointer : un geste de bouton gauche ou de doigt, pour glisser.
    ═══════════════════════════════════════════════════════ */
 import { runInNewContext } from 'node:vm';
 import { attachDrag } from '../../assets/js/drag.js';
@@ -103,6 +107,26 @@ export function fakeThree() {
     return { made, THREE: new Proxy(own, { get: (t, key) => t[key] ?? anything() }) };
 }
 
+// La vraie bibliothèque `lib` (three.module.min.js importé par le test),
+// sauf WebGLRenderer ; caméras, sphères et halos notés comme par fakeThree.
+export const realThree = lib => () => {
+    if (typeof lib.WebGLRenderer !== 'function') throw new Error('WebGLRenderer absent de la bibliothèque');
+    const made = { cameras: [], meshes: [], sprites: [] };
+    const THREE = {
+        ...lib,
+        WebGLRenderer: class { info = { render: { triangles: 0, calls: 0 } }; setClearAlpha() {} setPixelRatio() {} setSize() {} render() {} },
+        PerspectiveCamera: class extends lib.PerspectiveCamera { constructor(...a) { super(...a); made.cameras.push(this); } },
+        Mesh: class extends lib.Mesh { constructor(...a) { super(...a); made.meshes.push(this); } },
+        Sprite: class extends lib.Sprite { constructor(...a) { super(...a); made.sprites.push(this); } }
+    };
+    return { made, THREE };
+};
+
+// Bouton gauche ou doigt, valeurs du navigateur (voir drag.test.mjs).
+const BUTTONS = { pointerdown: [0, 1], pointermove: [-1, 1], pointerup: [0, 0], pointercancel: [-1, 0] };
+export const pointer = (where, type, clientX) => where.dispatchEvent(Object.assign(new Event(type),
+    { clientX, isPrimary: true, button: BUTTONS[type][0], buttons: BUTTONS[type][1] }));
+
 // EventTarget qui note le type de chaque écouteur posé.
 export function listened(log) {
     const target = new EventTarget(), add = target.addEventListener.bind(target);
@@ -135,15 +159,17 @@ const NODE = { name: 'ESSAI', stack: 'test', url: 'mesprojets.html', color: '#35
 
 /* Canevas, hôte et boîte des étiquettes sont toujours ceux du harnais :
    un module de page qui passe les siens (des { id } rendus par
-   runPageModule) les voit remplacés. `three` rend { made, THREE }, made
-   notant caméras, sphères et halos (cameras, meshes, sprites) : fakeThree
-   par défaut, ou la vraie bibliothèque (realThree, scene.test.mjs). */
-export function runScene(options, { src = SCENE, reduce = false, hostTop = 0, three = fakeThree } = {}) {
+   runPageModule) les voit remplacés. Canevas et hôte mesurent `size`
+   (1000 × 600 par défaut). `three` rend { made, THREE }, made notant
+   caméras, sphères et halos (cameras, meshes, sprites) : fakeThree par
+   défaut, ou la vraie bibliothèque (realThree, plus haut). */
+export function runScene(options, { src = SCENE, reduce = false, hostTop = 0, three = fakeThree, size = { width: 1000, height: 600 } } = {}) {
     const { made, THREE } = three();
     const listeners = { host: [], canvas: [], window: [], document: [] };
     let top = hostTop;   // haut de l'hôte dans la fenêtre, déplacé par scrollTo
-    const host = Object.assign(listened(listeners.host), { getBoundingClientRect: () => ({ top, width: 1000, height: 600 }) });
-    const canvas = Object.assign(listened(listeners.canvas), { style: {}, getBoundingClientRect: () => ({ width: 1000, height: 600 }) });
+    const { width, height } = size;
+    const host = Object.assign(listened(listeners.host), { getBoundingClientRect: () => ({ top, width, height }) });
+    const canvas = Object.assign(listened(listeners.canvas), { style: {}, getBoundingClientRect: () => ({ width, height }) });
     const labels = [], labelBox = { appendChild: a => { labels.push(a); } };
     const win = listened(listeners.window);
     const document = Object.assign(listened(listeners.document), {

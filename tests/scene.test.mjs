@@ -11,7 +11,7 @@ import { attachDrag } from '../assets/js/drag.js';
 import { PAGES, ROOT, parseHTML, byTag, byId, descendants, text, readText, fileExists } from './helpers/html.mjs';
 import { loadCSS, rulesFor, pageRules } from './helpers/css.mjs';
 import { cascaded } from './helpers/cascade.mjs';
-import { SCENE, THREE_SPEC, asScript, fakeThree, listened, pageModule, runPageModule, runScene } from './helpers/scene.mjs';
+import { SCENE, THREE_SPEC, asScript, fakeThree, listened, pageModule, pointer, realThree, runPageModule, runScene } from './helpers/scene.mjs';
 
 test('accueil : glisser activé', () => {
     assert.match(pageModule('index.html'), /drag:\s*true/);
@@ -100,11 +100,7 @@ test('bande de galaxie : défilement vertical et zoom laissés au navigateur', (
    que la page montrerait : la caméra, la hauteur du nœud, les écouteurs
    posés sur l'hôte, le canevas, window et document. */
 
-// Bouton gauche ou doigt, valeurs du navigateur (voir drag.test.mjs).
-const BUTTONS = { pointerdown: [0, 1], pointermove: [-1, 1], pointerup: [0, 0], pointercancel: [-1, 0] };
-const pointer = (where, type, clientX) => where.dispatchEvent(Object.assign(new Event(type),
-    { clientX, isPrimary: true, button: BUTTONS[type][0], buttons: BUTTONS[type][1] }));
-
+// pointer (helpers/scene.mjs) : bouton gauche ou doigt, valeurs du navigateur.
 const round = x => Math.round(x * 1e9) / 1e9 + 0;
 const angleOf = p => Math.atan2(p.x, p.z);
 const turnBetween = (a, b) => round(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
@@ -595,21 +591,8 @@ export async function resolve(specifier, context, next) {
 }`;
 register(`data:text/javascript,${encodeURIComponent(ALONE_HOOKS)}`);
 
-// La vraie bibliothèque, sauf WebGLRenderer ; caméras, sphères et halos
-// notés comme par fakeThree (helpers/scene.mjs).
-const realThree = lib => () => {
-    if (typeof lib.WebGLRenderer !== 'function') throw new Error('WebGLRenderer absent de la bibliothèque');
-    const made = { cameras: [], meshes: [], sprites: [] };
-    const THREE = {
-        ...lib,
-        WebGLRenderer: class { info = { render: { triangles: 0, calls: 0 } }; setClearAlpha() {} setPixelRatio() {} setSize() {} render() {} },
-        PerspectiveCamera: class extends lib.PerspectiveCamera { constructor(...a) { super(...a); made.cameras.push(this); } },
-        Mesh: class extends lib.Mesh { constructor(...a) { super(...a); made.meshes.push(this); } },
-        Sprite: class extends lib.Sprite { constructor(...a) { super(...a); made.sprites.push(this); } }
-    };
-    return { made, THREE };
-};
-
+// La scène tourne sur la bibliothèque chargée par realThree (helpers/scene.mjs),
+// qui ne double que WebGLRenderer.
 async function libProblems(url = new URL(LIB, ROOT).href) {
     const out = [];
     if (!readFileSync(new URL(url), 'utf8').replace(/\r\n/g, '\n').startsWith(LICENSE)) out.push('en-tête de licence MIT absent');
