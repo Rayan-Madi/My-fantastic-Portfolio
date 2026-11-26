@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { capture } from '../tools/capture.mjs';
+import { capture, main } from '../tools/capture.mjs';
 
 /* ─── tools/capture.mjs, sans navigateur ───────────────────
    Les captures « après » de la spec 8.3 montrent à Rayan son rendu réel.
@@ -125,3 +125,23 @@ for (const [name, from, to, expected] of TOOL_WITNESSES) {
         assert.ok(problems.some(p => p.includes(expected)), `attendu « ${expected} », obtenu ${JSON.stringify(problems)}`);
     });
 }
+
+/* main() quand close() échoue aussi : l'erreur de la capture reste celle
+   rendue, celle de close() part sur stderr (même règle que l'outil de
+   vignettes, relevé le 09/10 : un EBUSY y masquait l'erreur de l'outil). */
+test('main() : capture en échec et close() en échec, l\'erreur de la capture est rendue, celle de close() part sur stderr', async (t) => {
+    const erreurs = t.mock.method(console, 'error', () => {});
+    let fermetures = 0;
+    const edge = {
+        page: { send: async () => { throw new Error('Emulation refusée'); }, once: () => new Promise(() => {}) },
+        close: async () => { fermetures++; throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' }); }
+    };
+    const dir = mkdtempSync(join(tmpdir(), 'capture-test-'));
+    try {
+        await assert.rejects(main(['http://127.0.0.1/', join(dir, 'x.png'), '1440'], { lancer: async () => edge }), /Emulation refusée/);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+    assert.equal(fermetures, 1, 'Edge pas fermé');
+    assert.match(erreurs.mock.calls.map(c => c.arguments.join(' ')).join('\n'), /EBUSY/, 'erreur de close() perdue');
+});

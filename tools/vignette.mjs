@@ -6,7 +6,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { launch } from './capture.mjs';
+import { launch, puisFermer } from './capture.mjs';
 
 export const RATIO = 16 / 10;
 export const MAX_OCTETS = 150 * 1024;
@@ -60,16 +60,35 @@ const ENCODE = `async (r, out, max, qualites) => {
     return { erreur: 'plus de 150 Ko même en qualité 0,5' };
 }`;
 
-async function main([source, cible, ...opts]) {
-    if (!source || !cible?.toLowerCase().endsWith('.webp')) {
-        throw new Error('usage : node tools/vignette.mjs <source> <cible.webp> [--rect x,y,l,h] [--largeur 1280]');
+const USAGE = 'usage : node tools/vignette.mjs <source> <cible.webp> [--rect x,y,l,h] [--largeur 1280]';
+
+/* Options lues en une passe : --rect <x,y,l,h> et --largeur <entier ≥ 8>,
+   une fois chacune au plus, valeur présente. Tout le reste lève le mode
+   d'emploi : une option mal écrite (--rect=…), inconnue ou sans valeur
+   était ignorée, et l'outil écrivait le recadrage centré en code 0 (revue
+   finale du lot 2). */
+export function lireOptions(opts) {
+    const vues = {};
+    for (let i = 0; i < opts.length; i += 2) {
+        const [nom, valeur] = [opts[i], opts[i + 1]];
+        if (nom !== '--rect' && nom !== '--largeur') throw new Error(`option inconnue « ${nom} » ; ${USAGE}`);
+        if (nom in vues) throw new Error(`${nom} donnée deux fois ; ${USAGE}`);
+        if (valeur === undefined || valeur.startsWith('--')) throw new Error(`${nom} sans valeur ; ${USAGE}`);
+        vues[nom] = valeur;
     }
-    const opt = nom => { const i = opts.indexOf(nom); return i < 0 ? null : opts[i + 1]; };
+    const largeur = vues['--largeur'] ?? '1280';
+    if (!/^\d+$/.test(largeur) || Number(largeur) < 8) throw new Error(`--largeur attendue en entier d'au moins 8, reçu « ${largeur} » ; ${USAGE}`);
+    return { rect: vues['--rect'] === undefined ? null : parseRect(vues['--rect']), largeur: Number(largeur) };
+}
+
+// `lancer` remplace launch (tests).
+export async function main([source, cible, ...opts], { lancer = launch } = {}) {
+    if (!source || !cible?.toLowerCase().endsWith('.webp')) throw new Error(USAGE);
+    const options = lireOptions(opts);
     const type = TYPES[extname(source).toLowerCase()];
     if (!type) throw new Error(`format non pris en charge : ${extname(source)}`);
     const b64 = readFileSync(source).toString('base64');
-    const edge = await launch();
-    try {
+    await puisFermer(await lancer(), async edge => {
         const evaluer = async expression => {
             const { result, exceptionDetails } = await edge.page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
             if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
@@ -80,15 +99,13 @@ async function main([source, cible, ...opts]) {
             window.__src = await createImageBitmap(new Blob([octets], { type: '${type}' }));
             return [__src.width, __src.height];
         })()`);
-        const r = rect16x10(w, h, opt('--rect') ? parseRect(opt('--rect')) : null);
-        const out = tailleSortie(r.l, Number(opt('--largeur') ?? 1280));
+        const r = rect16x10(w, h, options.rect);
+        const out = tailleSortie(r.l, options.largeur);
         const res = await evaluer(`(${ENCODE})(${JSON.stringify(r)}, ${JSON.stringify(out)}, ${MAX_OCTETS}, ${JSON.stringify(QUALITES)})`);
         if (res.erreur) throw new Error(res.erreur);
         writeFileSync(cible, Buffer.from(res.b64, 'base64'));
         console.log(`${cible} : ${out.largeur}x${out.hauteur}, ${res.octets} octets, qualité ${res.quality}, source ${w}x${h}, rectangle ${r.x},${r.y},${r.l},${r.h}`);
-    } finally {
-        await edge.close();
-    }
+    });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main(process.argv.slice(2));

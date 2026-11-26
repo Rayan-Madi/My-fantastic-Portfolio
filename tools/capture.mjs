@@ -114,19 +114,30 @@ function connect(wsUrl) {
     };
 }
 
-/** Pid des processus dont la ligne de commande contient `chemin`. */
-export async function processusDe(chemin) {
+/** Pid des processus dont la ligne de commande contient `chemin`. Le
+    listage a `delai` ms pour répondre : un WMI figé faisait pendre close()
+    sans fin (revue finale du lot 2). Passé ce délai, il est arrêté et
+    processusDe échoue en le disant. */
+export async function processusDe(chemin, { delai = 10000 } = {}) {
     // Un chemin vide est dans toutes les lignes : close() attendrait puis
     // arrêterait tous les processus du poste.
     if (!chemin) throw new Error('processusDe : chemin vide');
+    const lister = async (commande, args, options = {}) => {
+        try {
+            return (await run(commande, args, { ...options, timeout: delai, killSignal: 'SIGKILL' })).stdout;
+        } catch (e) {
+            if (e.killed) throw new Error(`processusDe : listage des processus sans réponse après ${delai} ms (${commande} arrêté)`);
+            throw e;
+        }
+    };
     if (process.platform !== 'win32') {
-        const { stdout } = await run('ps', ['-A', '-o', 'pid=', '-o', 'args=']);
+        const stdout = await lister('ps', ['-A', '-o', 'pid=', '-o', 'args=']);
         return stdout.split('\n').filter(l => l.includes(chemin)).map(l => Number(l.trim().split(/\s+/)[0]));
     }
     // Le chemin passe par l'environnement : écrit sur la ligne de commande de
     // PowerShell, il le ferait se trouver lui-même, et la console abîmerait
     // un chemin accentué.
-    const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    const stdout = await lister('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
         'Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:CAPTURE_CHEMIN) } | ForEach-Object { $_.ProcessId }'],
         { env: { ...process.env, CAPTURE_CHEMIN: chemin }, windowsHide: true });
     return stdout.split(/\s+/).filter(Boolean).map(Number);
@@ -253,10 +264,38 @@ export async function launch() {
     } catch (e) {
         // Lancement raté à n'importe quelle étape : Edge arrêté, profil
         // supprimé, puis l'erreur (avant, Edge restait en vie et le profil
-        // sur le disque, revue de la tâche 1, 25/11).
+        // sur le disque, revue de la tâche 1, 25/11). Un nettoyage qui
+        // échoue à son tour ne remplace pas l'erreur du lancement : la
+        // sienne part sur stderr (revue finale du lot 2).
         proc?.kill();
-        await effacer(10000);
+        try {
+            await effacer(10000);
+        } catch (n) {
+            console.error(`(erreur secondaire, au nettoyage du lancement raté : ${n?.message ?? n})`);
+        }
         throw e;
+    }
+}
+
+/* Joue `fn(edge)`, puis ferme Edge dans tous les cas. Relevé le 09/10 : avec
+   `finally { await edge.close(); }`, une erreur de close() (un EBUSY sur le
+   profil) remplaçait celle de l'outil (« rectangle 1200x630 pas en 16:10 »).
+   La première erreur reste celle rendue : celle de close() part alors sur
+   stderr, en secondaire, et n'est relancée que si `fn` a réussi. */
+export async function puisFermer(edge, fn) {
+    let echec = false;
+    try {
+        return await fn(edge);
+    } catch (e) {
+        echec = true;
+        throw e;
+    } finally {
+        try {
+            await edge.close();
+        } catch (e) {
+            if (!echec) throw e;
+            console.error(`(erreur secondaire, à la fermeture d'Edge : ${e?.message ?? e})`);
+        }
     }
 }
 
@@ -299,9 +338,9 @@ export async function capture(page, url, out, width, { wait = sleep } = {}) {
     return files;
 }
 
-async function main(args) {
-    const edge = await launch();
-    try {
+// `lancer` remplace launch (tests).
+export async function main(args, { lancer = launch } = {}) {
+    await puisFermer(await lancer(), async edge => {
         if (args[0] === '--serie') {
             const [, base, dir] = args;
             mkdirSync(dir, { recursive: true });
@@ -312,9 +351,7 @@ async function main(args) {
             const [url, out, width = '1440'] = args;
             await capture(edge.page, url, out, Number(width));
         }
-    } finally {
-        await edge.close();
-    }
+    });
 }
 
 // Lancé en ligne de commande seulement : un test peut importer capture().

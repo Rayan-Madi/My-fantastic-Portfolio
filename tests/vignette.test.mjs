@@ -6,7 +6,7 @@ import { basename, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
-import { rect16x10, tailleSortie, parseRect } from '../tools/vignette.mjs';
+import { rect16x10, tailleSortie, parseRect, main } from '../tools/vignette.mjs';
 import { attendreSortie, launch, processusDe } from '../tools/capture.mjs';
 import { webpSize } from './helpers/webp.mjs';
 
@@ -181,6 +181,29 @@ test('sans cible .webp : le mode d\'emploi, et rien n\'est écrit', () => dansUn
     assert.ok(!existsSync(cible), 'x.png écrit');
 }));
 
+/* Relevé à la revue finale du lot 2 : une option mal écrite (--rect=…), une
+   option inconnue, ou --rect en dernier sans valeur étaient ignorées sans
+   un mot. L'outil retombait sur le recadrage centré, sortait en code 0 et
+   écrivait une mauvaise vignette. Seules --rect <valeur> et --largeur
+   <valeur> sont acceptées, une fois chacune, valeur présente ; --largeur
+   est un entier d'au moins 8. Tout le reste : le mode d'emploi, code 1,
+   rien d'écrit, et Edge n'est pas lancé. */
+const OPTIONS_REFUSEES = [
+    ['--rect=480,240,640,400'], ['--rect'], ['--rects', '480,240,640,400'], ['--largeur=640'], ['--larguer', '320'],
+    ['--rect', '--largeur', '320'], ['--largeur', '320', '--largeur', '640'], ['--largeur'],
+    ['--largeur', '4'], ['--largeur', '-640'], ['--largeur', '640px'], ['--largeur', '64.5'], ['480,240,640,400']
+];
+test('options mal écrites, inconnues ou sans valeur : le mode d\'emploi, code 1, rien d\'écrit', () => dansUnDossier(dir => {
+    for (const opts of OPTIONS_REFUSEES) {
+        const cible = join(dir, 'x.webp');
+        const r = vignette(dir, 'assets/img/og-banner.png', cible, ...opts);
+        assert.equal(r.status, 1, `[${opts.join(' ')}] : code ${r.status}, ${r.stdout}${r.stderr}`);
+        assert.match(r.stderr, /usage : node tools\/vignette\.mjs <source> <cible\.webp>/, `[${opts.join(' ')}]`);
+        assert.ok(!existsSync(cible), `[${opts.join(' ')}] : cible écrite`);
+        assert.deepEqual(r.restes, [], `[${opts.join(' ')}] : resté dans le dossier temporaire`);
+    }
+}));
+
 test('encodage réel par Edge : WebP 16:10 de 150 Ko au plus', { skip: SANS_EDGE }, () => dansUnDossier(dir => {
     const out = join(dir, 'banniere.webp');
     const r = vignette(dir, 'assets/img/og-banner.png', out);
@@ -284,6 +307,60 @@ test('formats de source : JPEG (.jpg, .JPEG) et WebP réécrit sur place', { ski
         return vus;
     });
     for (const [k, [nom]] of cas.entries()) assert.deepEqual(vus[k], ['bleu', 'bleu', 'vert', 'bleu'], nom);
+}));
+
+/* ─── main() quand close() échoue ───
+   Relevé le 09/10 : avec `finally { await edge.close(); }`, l'erreur de
+   close() (un EBUSY sur le profil) remplaçait celle de l'outil, « rectangle
+   1200x630 pas en 16:10 ». La première erreur reste celle rendue : celle de
+   close() part alors sur stderr, en secondaire, et n'est relancée que si
+   l'outil a réussi. Edge est une doublure : `valeurs` sont les résultats
+   successifs de Runtime.evaluate, close() rejette avec `fermeture`. */
+function edgeFactice(valeurs, fermeture = null) {
+    const edge = {
+        fermetures: 0,
+        page: {
+            send: async method => {
+                if (method !== 'Runtime.evaluate') throw new Error(`doublure : ${method} non prévu`);
+                return { result: { value: valeurs.shift() } };
+            }
+        },
+        close: async () => {
+            edge.fermetures++;
+            if (fermeture) throw fermeture;
+        }
+    };
+    return edge;
+}
+const ebusy = () => Object.assign(new Error('EBUSY: resource busy or locked, rmdir \'capture-x\''), { code: 'EBUSY' });
+const OG = join(ROOT, 'assets/img/og-banner.png');
+const ecrit = appels => appels.mock.calls.map(c => c.arguments.join(' ')).join('\n');
+
+test('main() : outil en échec et close() en échec, l\'erreur de l\'outil est rendue, celle de close() part sur stderr', (t) => dansUnDossier(async dir => {
+    const erreurs = t.mock.method(console, 'error', () => {});
+    const edge = edgeFactice([[1440, 900]], ebusy());
+    const cible = join(dir, 'x.webp');
+    await assert.rejects(main([OG, cible, '--rect', '0,0,1200,630'], { lancer: async () => edge }), /rectangle 1200x630 pas en 16:10/);
+    assert.equal(edge.fermetures, 1, 'Edge pas fermé');
+    assert.match(ecrit(erreurs), /EBUSY/, 'erreur de close() perdue');
+    assert.ok(!existsSync(cible), 'cible écrite');
+}));
+
+test('main() : outil réussi et close() en échec, l\'erreur de close() est rendue', (t) => dansUnDossier(async dir => {
+    t.mock.method(console, 'log', () => {});
+    const erreurs = t.mock.method(console, 'error', () => {});
+    const edge = edgeFactice([[1440, 900], { b64: Buffer.from('webp').toString('base64'), quality: 0.9, octets: 4 }], ebusy());
+    await assert.rejects(main([OG, join(dir, 'x.webp')], { lancer: async () => edge }), /EBUSY/);
+    assert.equal(edge.fermetures, 1, 'Edge pas fermé');
+    assert.equal(erreurs.mock.callCount(), 0, `écrit sur stderr : ${ecrit(erreurs)}`);
+}));
+
+test('main() : outil en échec et close() réussi, l\'erreur de l\'outil, rien sur stderr', (t) => dansUnDossier(async dir => {
+    const erreurs = t.mock.method(console, 'error', () => {});
+    const edge = edgeFactice([[1440, 900]]);
+    await assert.rejects(main([OG, join(dir, 'x.webp'), '--rect', '0,0,1200,630'], { lancer: async () => edge }), /rectangle 1200x630 pas en 16:10/);
+    assert.equal(edge.fermetures, 1, 'Edge pas fermé');
+    assert.equal(erreurs.mock.callCount(), 0, `écrit sur stderr : ${ecrit(erreurs)}`);
 }));
 
 // GIF de 1x1 pixel, qu'Edge saurait décoder : refusé pour son format seul.
@@ -480,6 +557,33 @@ test('close() : un survivant qui ne sort pas est arrêté au bout de l\'attente'
         assert.deepEqual(readdirSync(dir), [], 'resté dans le dossier temporaire');
     } finally {
         p.kill();
+    }
+}));
+
+/* Même lancement raté, et le nettoyage échoue aussi : un tiers (joué par un
+   PowerShell qui ne nomme pas le profil, comme un antivirus) tient un
+   fichier du profil plus longtemps que les 5,5 s de réessais de la
+   suppression. Relevé à la revue finale du lot 2 : l'erreur de la
+   suppression remplaçait celle du lancement. L'erreur du lancement doit
+   rester celle rendue, celle du nettoyage part sur stderr. */
+test('launch() raté et nettoyage en échec : l\'erreur du lancement est rendue, celle du nettoyage part sur stderr', { skip: SANS_EDGE || SANS_WINDOWS, timeout: 60000 }, (t) => dansUnDossier(async dir => {
+    const erreurs = t.mock.method(console, 'error', () => {});
+    const vraiFetch = globalThis.fetch;
+    let tiers = null;
+    globalThis.fetch = async (...args) => {
+        const cibles = await (await vraiFetch(...args)).json();
+        tiers ??= await survivant(join(dir, readdirSync(dir).find(n => n.startsWith('capture-')), 'tenu.lock'), 12000, { cache: true });
+        const fausse = c => c.type === 'page' ? { ...c, webSocketDebuggerUrl: c.webSocketDebuggerUrl.replace(/[^/]+$/, 'inexistante') } : c;
+        return { ok: true, json: async () => Array.isArray(cibles) ? cibles.map(fausse) : cibles };
+    };
+    try {
+        await assert.rejects(lancerDans(dir), /connexion DevTools impossible/);
+        assert.ok(tiers, 'le tiers n\'a pas été lancé');
+        assert.match(erreurs.mock.calls.map(c => c.arguments.join(' ')).join('\n'), /E[A-Z]+/, 'erreur du nettoyage perdue');
+    } finally {
+        globalThis.fetch = vraiFetch;
+        tiers?.kill();
+        await tuer(dir);
     }
 }));
 
@@ -717,3 +821,23 @@ test('processusDe : les processus dont la ligne de commande contient le chemin, 
         p.kill();
     }
 }));
+
+/* Relevé à la revue finale du lot 2 : processusDe lançait PowerShell (ou
+   ps) sans délai, et un WMI figé faisait pendre close() sans fin. Le
+   listage a maintenant un délai (10 s par défaut, `delai` pour les tests) :
+   passé ce délai, PowerShell est arrêté et l'erreur le dit. attendreSortie
+   la laisse passer au lieu d'attendre. Le chemin ne nomme aucun processus :
+   sans délai, la liste serait vide et rien ne serait arrêté. */
+const PERSONNE = join(tmpdir(), `personne-${process.pid}-${Date.now()}`);
+
+test('processusDe : un listage qui dépasse son délai est arrêté, avec une erreur claire', { skip: SANS_WINDOWS }, async () => {
+    const t = Date.now();
+    await assert.rejects(processusDe(PERSONNE, { delai: 1 }), /listage des processus sans réponse après 1 ms/);
+    assert.ok(Date.now() - t < 5000, `${Date.now() - t} ms avant l'erreur`);
+});
+
+test('attendreSortie : un listage expiré la fait échouer tout de suite, sans attendre', { skip: SANS_WINDOWS }, async () => {
+    const t = Date.now();
+    await assert.rejects(attendreSortie(PERSONNE, 60000, { lister: c => processusDe(c, { delai: 1 }) }), /listage des processus sans réponse/);
+    assert.ok(Date.now() - t < 5000, `${Date.now() - t} ms avant l'erreur`);
+});
