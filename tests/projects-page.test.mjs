@@ -139,6 +139,12 @@ test('témoin : sniper.jpg remis dans le dossier, ou cité par le prototype, sig
     assert.deepEqual(traces('assets/img/sniper.jpg', /sniper\.jpg/i, { lire }), ['proto/accueil.html le cite']);
 });
 
+test('témoin : nœud SITE VITRINE remis dans le prototype du héros 3D, signalé', () => {
+    const lire = f => f === 'proto/hero-3d.html' ? readText(f).replace('const CORE = [', "$&\n  { n: 'SITE VITRINE' },") : readText(f);
+    assert.notEqual(lire('proto/hero-3d.html'), readText('proto/hero-3d.html'), 'le défaut doit modifier le prototype');
+    assert.deepEqual(traces('assets/img/site-vitrine.webp', /vitrine/i, { lire }), ['proto/hero-3d.html le cite']);
+});
+
 /* ─── En-tête et reste des fiches ──────────────────────────
    Tout ce que le brief de la tâche 3 fixe en dehors des entrées : balises
    meta, ordre de l'en-tête, ligne de comptage, puis pour chaque fiche
