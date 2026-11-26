@@ -1065,7 +1065,7 @@ Contexte (spec 4.4, décisions du 24/11 en section 2) : les médias sont déjà 
 | `aithan-demo.mp4` | Démo AITHAN, 27,0 s, 1280×720, H.264 + AAC mono (son gardé), 1 910 118 octets |
 | `aithan-poster.webp` | Affiche de la démo AITHAN, 1280×720 |
 | `aithan.webp` | Nouvelle vignette AITHAN, 1152×720 (16:10), tirée du même enregistrement |
-| `sniper-demo.mp4` | Démo Sniper muette, 21,8 s, 1280×720, H.264 sans piste audio, 1 613 538 octets |
+| `sniper-demo.mp4` | Démo Sniper muette, 21,2 s, 1280×720, H.264 sans piste audio, 1 546 222 octets (plans refilmés le 25/11 sur le jeu du lot 3) |
 | `sniper-poster.webp` | Affiche de la démo Sniper, 1280×720 |
 | `sniper.webp` | Vignette Sniper, 1280×800 (16:10) |
 | `aithan-demo.sh`, `sniper-demo.sh` | Scripts de montage (provenance, NE PAS committer : chemins locaux) |
@@ -1215,7 +1215,7 @@ Casser exprès, puis rétablir : remettre l'ancienne `sniper.mp4` (`git show HEA
 
 - [ ] **Step 6 : vérification dans le navigateur (faite par le vérificateur)**
 
-Accueil : vignettes Sniper (homme en costume et soldat, de jour) et AITHAN (sphère, outil `recall_memory`) affichées, badge DÉMO sur les deux. Projets : la démo Sniper s'ouvre, muette, 21,8 s ; la démo AITHAN s'ouvre avec son affiche et a une piste audio (`video.duration` ≈ 27 s) ; la ligne indique 3 démos ; aucune erreur console.
+Accueil : vignettes Sniper (homme en costume sous un auvent, repère rouge de cible, de jour) et AITHAN (sphère, outil `recall_memory`) affichées, badge DÉMO sur les deux. Projets : la démo Sniper s'ouvre, muette, 21,2 s ; la démo AITHAN s'ouvre avec son affiche et a une piste audio (`video.duration` ≈ 27 s) ; la ligne indique 3 démos ; aucune erreur console.
 
 - [ ] **Step 7 : commit**
 

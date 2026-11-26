@@ -58,6 +58,7 @@ Dans toute la spec, le **premier écran** désigne ces conteneurs : `.hero`
 | 09/10 | Textes des cinq fiches validés (4.3, repris mot pour mot dans le plan du lot 2). FEMED : la carte D3 des membres est de Rayan (pastille D3.js), et c'est elle qui sert de vignette (aucun visage). AITHAN : « 279 tests » confirmé par Rayan. Sniper : plus de « projet le plus ambitieux ». |
 | 09/10 | Médias : Rayan fait lui-même la capture en jeu de Sniper (1920×1080) ; AITHAN prend en attendant son clip la vignette de repli sur la sphère, sans aucun texte (enregistrement du 07/10 à 1:07) ; Tout Night est capturé dans sa version publiée (dernier commit), pas dans la refonte locale non commitée. Remplacé le 24/11, voir plus bas. |
 | 24/11 | Médias : la démo AITHAN est montée à partir de l'enregistrement du 27/08 fourni par Rayan (4.4) ; Sniper prend ses images (boucle muette et vignette) dans le tournage de la bande-annonce (session Motion-Design), au lieu d'une capture de Rayan. La fiche Sniper est confirmée exacte par la session du jeu (24/11). Les sur-titres trop petits et trop pâles des fiches seront corrigés au lot 3, avec tous les autres textes (5.4), plutôt que deux fois. |
+| 25/11 | Médias : la session Motion-Design refilme les plans bruts sur le jeu du lot 3 (nouvelle cible du tir, balle suivie). La boucle Sniper est refaite avant son intégration (21,2 s, le tir coupé 0,6 s après la chute puis fondu au noir) ; la vignette vient du plan du marché (homme en costume, repère de cible, de jour). |
 
 Ordre de livraison : **lot 1** (bugs et hygiène) → **lot 2** (projets) →
 **lot 3** (premier écran et lisibilité) → **lot 4** (Dédale et motion design).
@@ -325,12 +326,12 @@ par Rayan avant publication.
   remplacent ceux de l'application. 27 s, son gardé, 1,9 Mo. La vignette et
   l'affiche sont tirées du même enregistrement (outil `recall_memory` visible,
   aucun curseur, aucun texte privé).
-- **Sniper** (décision du 24/11) : la démo est une boucle muette de 21,8 s
+- **Sniper** (décision du 24/11) : la démo est une boucle muette de 21,2 s
   montée à partir des plans bruts filmés dans le moteur par la session
-  Motion-Design pour la bande-annonce (main 6caa4c8 du jeu) : quatre missions,
+  Motion-Design pour la bande-annonce, refilmés le 25/11 sur le jeu du lot 3 : quatre missions,
   l'enquête, puis le tir, sans texte ni son. Titre de la lightbox : « plans
   filmés dans le moteur du jeu » (caméra de bande-annonce, interface cachée).
-  La vignette est une image propre du même tournage (mission 4, de jour),
+  La vignette est une image propre du même tournage (mission 1, le marché, de jour),
   1280×800. Règles de Rayan respectées : aucun corps de la femme ni de la fille,
   pas de calque « CIBLE NEUTRALISÉE ».
 - **Tout Night** : pas de vidéo. La capture est faite localement : le dépôt est
