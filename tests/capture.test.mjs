@@ -161,6 +161,7 @@ async function devtoolsFactice({ poignee = true } = {}) {
     const serveur = serveurTcp(s => {
         sockets.add(s);
         s.on('error', () => {});
+        s.on('close', () => { f.fermees++; });
         s.once('data', d => {
             if (!poignee) return;   // connexion acceptée, poignée de main jamais rendue
             const cle = /Sec-WebSocket-Key: *(\S+)/i.exec(d.toString())[1];
@@ -169,7 +170,9 @@ async function devtoolsFactice({ poignee = true } = {}) {
         });
     });
     await new Promise(r => serveur.listen(0, '127.0.0.1', r));
-    return {
+    const f = {
+        // Connexions refermées (par le client ou par fermer()).
+        fermees: 0,
         url: `ws://127.0.0.1:${serveur.address().port}/devtools/page/factice`,
         // Message texte du navigateur (trame non masquée, moins de 126 octets).
         pousser: objet => {
@@ -178,6 +181,7 @@ async function devtoolsFactice({ poignee = true } = {}) {
         },
         fermer: () => { for (const s of sockets) s.destroy(); serveur.close(); }
     };
+    return f;
 }
 const duree = async promesse => { const t = Date.now(); await promesse; return Date.now() - t; };
 
@@ -186,6 +190,10 @@ test('connect : connexion jamais ouverte, ready échoue au bout de son délai', 
     try {
         const c = connect(f.url, { delaiConnexion: 300 });
         assert.ok(await duree(assert.rejects(c.ready, /connexion DevTools sans réponse après 300 ms/)) < 3000);
+        // Relecture du 26/11 : la connexion restait ouverte (en CONNECTING,
+        // donc le processus en vie) après le délai. Elle est refermée.
+        for (let i = 0; i < 40 && f.fermees === 0; i++) await new Promise(r => setTimeout(r, 25));
+        assert.equal(f.fermees, 1, 'connexion laissée ouverte après le délai');
     } finally {
         f.fermer();
     }
@@ -303,6 +311,70 @@ test('puisFermer : travail fini sans signal, écouteurs retirés, aucune sortie 
     assert.equal(edge.fermetures, 1);
     assert.deepEqual(processus.sorties, []);
     assert.equal(processus.listenerCount('SIGINT') + processus.listenerCount('SIGTERM'), 0);
+});
+
+/* Relecture du 26/11 : les écouteurs étaient retirés avant la fermeture
+   d'Edge (jusqu'à 10 s d'attente, plus la suppression du profil). Un
+   Ctrl+C à ce moment-là tuait Node par défaut : Edge et son profil
+   restaient. Ils restent posés jusqu'à la fin de la fermeture, qui est
+   attendue avant de sortir. */
+test('puisFermer : Ctrl+C pendant la fermeture d\'Edge, fermeture attendue puis sortie en 130', async () => {
+    const processus = processusFactice();
+    let fin;
+    const edge = { fermetures: 0, close: () => { edge.fermetures++; return new Promise(r => { fin = r; }); } };
+    const travail = puisFermer(edge, async () => 7, { processus });
+    await tours();
+    assert.equal(edge.fermetures, 1);
+    assert.equal(processus.listenerCount('SIGINT'), 1, 'aucun écouteur pendant la fermeture');
+    processus.emit('SIGINT');
+    await tours();
+    assert.deepEqual(processus.sorties, [], 'sortie avant la fin de la fermeture');
+    fin();
+    assert.equal(await travail, 7);
+    await tours();
+    assert.equal(edge.fermetures, 1, 'Edge fermé deux fois');
+    assert.deepEqual(processus.sorties, [130]);
+    assert.equal(processus.listenerCount('SIGINT') + processus.listenerCount('SIGTERM'), 0, 'écouteurs laissés');
+});
+
+/* Relecture du 26/11 : Ctrl+C pendant le lancement (jusqu'à 20 s d'attente
+   de DevTools) tuait Node par défaut, et l'Edge lancé, qui ne meurt pas
+   avec lui sous Windows, restait avec son profil. Les outils passent un
+   signal d'abandon à launch() le temps du lancement ; launch() arrête alors
+   Edge et supprime le profil (testé avec un vrai Edge dans
+   vignette.test.mjs). Puis sortie en 130 ou 143. */
+for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
+    test(`main() de capture.mjs : ${signal} pendant le lancement, lancement abandonné, sortie en ${code}`, async () => {
+        const processus = processusFactice();
+        let abandon = null;
+        const lancer = ({ signal: s } = {}) => new Promise((res, rej) => {
+            abandon = s;
+            s?.addEventListener('abort', () => rej(s.reason));
+        });
+        const fini = main(['http://127.0.0.1/', join(tmpdir(), 'jamais.png'), '1440'], { lancer, processus });
+        await tours();
+        assert.ok(abandon, 'launch() lancé sans signal d\'abandon');
+        assert.equal(processus.listenerCount(signal), 1, 'aucun écouteur pendant le lancement');
+        processus.emit(signal);
+        await assert.rejects(fini, /lancement d'Edge interrompu/);
+        assert.equal(abandon.aborted, true);
+        assert.deepEqual(processus.sorties, [code]);
+        assert.equal(processus.listenerCount('SIGINT') + processus.listenerCount('SIGTERM'), 0, 'écouteurs laissés');
+    });
+}
+
+test('main() de capture.mjs : Ctrl+C quand le lancement finissait déjà, Edge fermé, aucune capture, sortie en 130', async () => {
+    const processus = processusFactice(), edge = edgeAFermer();
+    let pret;
+    edge.page = { send: async () => { throw new Error('capture lancée après Ctrl+C'); } };
+    const fini = main(['http://127.0.0.1/', join(tmpdir(), 'jamais.png'), '1440'], { lancer: () => new Promise(r => { pret = r; }), processus });
+    await tours();
+    processus.emit('SIGINT');
+    pret(edge);
+    await assert.rejects(fini, /lancement d'Edge interrompu/);
+    assert.equal(edge.fermetures, 1, 'Edge pas fermé');
+    assert.deepEqual(processus.sorties, [130]);
+    assert.equal(processus.listenerCount('SIGINT') + processus.listenerCount('SIGTERM'), 0, 'écouteurs laissés');
 });
 
 test('main() de capture.mjs : Ctrl+C pendant la capture, Edge fermé et sortie en 130', async () => {

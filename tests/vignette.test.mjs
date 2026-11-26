@@ -9,7 +9,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { Script, createContext } from 'node:vm';
 import { EventEmitter } from 'node:events';
 import { rect16x10, tailleSortie, parseRect, main, ENCODE, MAX_OCTETS } from '../tools/vignette.mjs';
-import { EDGE, attendreSortie, evaluer, launch, processusDe } from '../tools/capture.mjs';
+import { EDGE, attendreSortie, evaluer, launch, launch as lancerEdge, processusDe } from '../tools/capture.mjs';
 import { webpSize } from './helpers/webp.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -483,6 +483,32 @@ test('launch() raté avec Edge en vie : l\'erreur, Edge arrêté, profil supprim
     }
 }));
 
+/* Relecture du 26/11 : Ctrl+C pendant le lancement laissait Edge et son
+   profil (Node tué par défaut, et Edge ne meurt pas avec lui sous Windows).
+   Les outils passent un signal d'abandon à launch(). Abandonné d'avance :
+   rien n'est lancé ni créé. Abandonné Edge lancé (au premier appel de la
+   liste des cibles) : la raison de l'abandon, Edge arrêté, profil supprimé. */
+test('launch() abandonné : la raison, Edge arrêté, profil supprimé', { skip: SANS_EDGE }, () => dansUnDossier(async dir => {
+    // Un launch() qui ignore l'abandon rend un Edge ouvert : fermé tout de
+    // suite, pour que le test échoue au lieu de garder node --test en vie
+    // (vu en rouge le 26/11 contre l'ancien outil).
+    const launch = async options => { const edge = await lancerEdge(options); await edge.close(); return edge; };
+    await assert.rejects(launch({ racine: dir, signal: AbortSignal.abort(new Error('abandonné d\'avance')) }), /abandonné d'avance/);
+    assert.deepEqual(readdirSync(dir), [], 'profil créé malgré l\'abandon');
+    const abandon = new AbortController(), vraiFetch = globalThis.fetch;
+    globalThis.fetch = async (...args) => { abandon.abort(new Error('Ctrl+C simulé')); return vraiFetch(...args); };
+    try {
+        const t = Date.now();
+        await assert.rejects(launch({ racine: dir, signal: abandon.signal }), /Ctrl\+C simulé/);
+        assert.ok(Date.now() - t < 8000, `${Date.now() - t} ms avant l'erreur`);
+        assert.deepEqual(await processusDe(dir), [], 'Edge encore en vie après l\'abandon');
+        assert.deepEqual(readdirSync(dir), [], 'profil resté dans le dossier temporaire');
+    } finally {
+        globalThis.fetch = vraiFetch;
+        await tuer(dir);
+    }
+}));
+
 /* Relevé le 09/10 : un rectangle refusé ferme Edge juste après son démarrage.
    Edge garde alors son profil verrouillé 600 à 650 ms après Browser.close,
    close() n'attendait que 500 ms avant de le supprimer, et l'EBUSY de cette
@@ -579,16 +605,28 @@ test('launch({ racine }) : le profil est créé dans la racine donnée, launch()
 async function avecEdgeDans(dir, fn) {
     const { edge, profil } = await lancerDans(dir);
     const gardes = [];
-    let ferme = false;
+    let ferme = false, echec = false;
     try {
         return await fn({
             edge: { ...edge, close: options => { ferme = true; return edge.close(options); } },
             profil,
             garder: async demarrage => { const p = await demarrage; gardes.push(p); return p; }
         });
+    } catch (e) {
+        echec = true;
+        throw e;
     } finally {
         for (const p of gardes) p.kill();
-        if (!ferme) await edge.close();
+        // Relecture du 26/11 : une erreur de close() ne remplace pas celle
+        // du test (même règle que puisFermer).
+        if (!ferme) {
+            try {
+                await edge.close();
+            } catch (e) {
+                if (!echec) throw e;
+                console.error(`(erreur secondaire, à la fermeture d'Edge : ${e?.message ?? e})`);
+            }
+        }
     }
 }
 

@@ -6,7 +6,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { evaluer, launch, puisFermer } from './capture.mjs';
+import { evaluer, launch, lancerPuisFermer } from './capture.mjs';
 
 export const RATIO = 16 / 10;
 export const MAX_OCTETS = 150 * 1024;
@@ -94,7 +94,7 @@ export async function main([source, cible, ...opts], { lancer = launch, processu
     const type = TYPES[extname(source).toLowerCase()];
     if (!type) throw new Error(`format non pris en charge : ${extname(source)}`);
     const b64 = readFileSync(source).toString('base64');
-    await puisFermer(await lancer(), async edge => {
+    await lancerPuisFermer(lancer, async edge => {
         const [w, h] = await evaluer(edge.page, `(async () => {
             const octets = Uint8Array.from(atob('${b64}'), c => c.charCodeAt(0));
             window.__src = await createImageBitmap(new Blob([octets], { type: '${type}' }));

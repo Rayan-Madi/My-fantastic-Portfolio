@@ -107,7 +107,12 @@ export function connect(wsUrl, { delai = DELAI_REPONSE, delaiConnexion = DELAI_C
     };
     return {
         ready: new Promise((res, rej) => {
-            const timer = minuter(delaiConnexion, () => rej(new Error(`connexion DevTools sans réponse après ${delaiConnexion} ms (${wsUrl})`)));
+            // Au délai, la connexion est refermée : restée en CONNECTING, elle
+            // gardait le processus en vie (relecture du 26/11).
+            const timer = minuter(delaiConnexion, () => {
+                rej(new Error(`connexion DevTools sans réponse après ${delaiConnexion} ms (${wsUrl})`));
+                ws.close();
+            });
             ws.onopen = () => { clearTimeout(timer); res(); };
             // Une Error, pas l'ErrorEvent du WebSocket : l'outil qui la reçoit
             // n'afficherait que « [object ErrorEvent] » (revue de la tâche 1, 25/11).
@@ -230,8 +235,12 @@ export async function attendreValeur(quoi, lire, { limite = 20000, arret = () =>
    `racine` (le dossier temporaire par défaut). Rend la page pilotée, le
    chemin du profil et close(). Les tests passent leur propre racine au
    lieu de changer TEMP autour du lancement (revue finale du lot 2) ;
-   `delai` et `delaiConnexion` vont à connect(). */
-export async function launch({ racine = tmpdir(), delai, delaiConnexion } = {}) {
+   `delai` et `delaiConnexion` vont à connect(). `signal` (AbortSignal) :
+   abandon du lancement, au Ctrl+C des outils ; Edge est arrêté, chaque
+   attente échoue tout de suite, le profil est supprimé, et la raison de
+   l'abandon est l'erreur rendue (relecture du 26/11). */
+export async function launch({ racine = tmpdir(), delai, delaiConnexion, signal } = {}) {
+    signal?.throwIfAborted();
     const profile = mkdtempSync(join(racine, 'capture-'));
     // Attend la sortie de tout ce qui nomme le profil, puis le supprime.
     const effacer = async attente => {
@@ -252,6 +261,8 @@ export async function launch({ racine = tmpdir(), delai, delaiConnexion } = {}) 
     // tout de suite au lieu d'interroger un Edge qui n'est plus là.
     let arret = null;
     let proc = null;
+    const abandonner = () => { arret ??= signal.reason; proc?.kill(); };
+    signal?.addEventListener('abort', abandonner, { once: true });
     try {
         // Edge écrit aussi dans TEMP, hors de son profil, à chaque lancement :
         // extensions intégrées en .tmp de 162 Ko, scoped_dir*, Importer_0_4,
@@ -294,6 +305,9 @@ export async function launch({ racine = tmpdir(), delai, delaiConnexion } = {}) 
         const page = connect(cible.webSocketDebuggerUrl, { delai, delaiConnexion });
         await Promise.all([browser.ready, page.ready]);
         await page.send('Page.enable');
+        // Abandon arrivé pendant le tout dernier envoi : rien n'a échoué.
+        signal?.throwIfAborted();
+        signal?.removeEventListener('abort', abandonner);
         return {
             page,
             profil: profile,
@@ -323,13 +337,15 @@ export async function launch({ racine = tmpdir(), delai, delaiConnexion } = {}) 
         // sur le disque, revue de la tâche 1, 25/11). Un nettoyage qui
         // échoue à son tour ne remplace pas l'erreur du lancement : la
         // sienne part sur stderr (revue finale du lot 2).
+        signal?.removeEventListener('abort', abandonner);
         proc?.kill();
         try {
             await effacer(10000);
         } catch (n) {
             console.error(`(erreur secondaire, au nettoyage du lancement raté : ${n?.message ?? n})`);
         }
-        throw e;
+        // Abandonné, Edge tué fait échouer une attente : la vraie raison est l'abandon.
+        throw signal?.aborted ? signal.reason : e;
     }
 }
 
@@ -359,14 +375,51 @@ export async function puisFermer(edge, fn, { processus = process } = {}) {
         echec = true;
         throw e;
     } finally {
-        retirer();
+        // Écouteurs gardés jusqu'à la fin de la fermeture (jusqu'à 10 s, plus
+        // la suppression du profil) : un Ctrl+C à ce moment-là attend la même
+        // fermeture puis sort, au lieu de tuer Node et de laisser Edge
+        // (relecture du 26/11).
         try {
             await fermer();
         } catch (e) {
             if (!echec) throw e;
             console.error(`(erreur secondaire, à la fermeture d'Edge : ${e?.message ?? e})`);
+        } finally {
+            retirer();
         }
     }
+}
+
+/* Lance Edge par `lancer`, puis joue puisFermer. Ctrl+C (SIGINT) ou SIGTERM
+   pendant le lancement (jusqu'à 20 s d'attente de DevTools) tuait Node par
+   défaut ; l'Edge lancé, qui ne meurt pas avec lui sous Windows, restait
+   avec son profil (relecture du 26/11). Le lancement reçoit un signal
+   d'abandon, que launch() traite ; puis sortie en 130 ou 143. Un signal
+   reçu quand le lancement finissait : Edge fermé, `fn` pas joué. */
+export async function lancerPuisFermer(lancer, fn, { processus = process } = {}) {
+    const abandon = new AbortController();
+    let recu = null;
+    const interrompu = () => new Error(`lancement d'Edge interrompu (${recu})`);
+    const ecoutes = Object.fromEntries(Object.keys(SORTIES).map(signal => [signal, () => {
+        recu ??= signal;
+        abandon.abort(interrompu());
+    }]));
+    for (const [signal, f] of Object.entries(ecoutes)) processus.on(signal, f);
+    let edge;
+    try {
+        edge = await lancer({ signal: abandon.signal });
+    } catch (e) {
+        if (recu) processus.exit(SORTIES[recu]);
+        throw e;
+    } finally {
+        for (const [signal, f] of Object.entries(ecoutes)) processus.off(signal, f);
+    }
+    if (recu) {
+        await edge.close().catch(e => console.error(`(erreur à la fermeture d'Edge, après ${recu} : ${e?.message ?? e})`));
+        processus.exit(SORTIES[recu]);
+        throw interrompu();
+    }
+    return puisFermer(edge, fn, { processus });
 }
 
 /** Valeur d'une expression évaluée dans la page (promesse attendue) ;
@@ -436,7 +489,7 @@ export function lireArguments(args) {
 // `lancer` remplace launch, `processus` remplace process (tests).
 export async function main(args, { lancer = launch, processus = process } = {}) {
     const a = lireArguments(args);
-    await puisFermer(await lancer(), async edge => {
+    await lancerPuisFermer(lancer, async edge => {
         if (a.serie) {
             mkdirSync(a.dir, { recursive: true });
             for (const [name, path] of PAGES) {

@@ -527,11 +527,11 @@ for (const [name, sheet, change] of TOUCH_SAME) {
    lot 2 (Edge, ?nojs) : à l'accueil, la bande restait un cadre bordé vide
    de 240 px à 375 et 768 px, et un trou de 369 à 460 px à 1024 et
    1440 px ; sur Projets, un cadre bordé de 150 px sous la ligne de
-   comptage. Sans la classe js sur <html>, la bande (ou un de ses
+   comptage ; sur Contact, le même sous 820 px. Sans la classe js sur <html>, la bande (ou un de ses
    ancêtres) est en display: none ; avec, ni elle ni ses ancêtres ne le
    sont. Cascade de la page, à chaque largeur où elle peut changer.
    `replace` : texte d'une page ou d'une feuille liée (témoins). */
-const BANDES = [['index.html', 'scene-band'], ['mesprojets.html', 'scene']];
+const BANDES = [['index.html', 'scene-band'], ['mesprojets.html', 'scene'], ['contact.html', 'scene']];
 export function bandesSansJs(replace = {}) {
     const out = [];
     for (const [page, id] of BANDES) {
@@ -552,7 +552,7 @@ export function bandesSansJs(replace = {}) {
     return out;
 }
 
-test('sans JavaScript, la bande de la scène n\'est pas affichée (accueil, Projets) ; avec, elle l\'est', () => {
+test('sans JavaScript, la bande de la scène n\'est pas affichée (accueil, Projets, Contact) ; avec, elle l\'est', () => {
     assert.deepEqual(bandesSansJs(), []);
 });
 
