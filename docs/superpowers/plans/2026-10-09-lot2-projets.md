@@ -41,7 +41,7 @@
 
 L'ordre compte : la page Projets (tâche 3) crée `#aithan` et `#toutnight` avant que l'accueil (tâche 4) n'y renvoie, sinon le test des liens tombe entre les deux.
 | `tests/projects-coherence.test.mjs` | badge Démo, comptage, vidéos | 5 |
-| `assets/img/sniper.webp` | vignette Sniper (capture de Rayan) | 6 |
+| `assets/img/sniper.webp` | vignette Sniper (tournage de la bande-annonce, plans refilmés le 25/11 ; spec 4.4) | 6 |
 
 ---
 

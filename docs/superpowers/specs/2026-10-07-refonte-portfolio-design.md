@@ -59,6 +59,7 @@ Dans toute la spec, le **premier écran** désigne ces conteneurs : `.hero`
 | 09/10 | Médias : Rayan fait lui-même la capture en jeu de Sniper (1920×1080) ; AITHAN prend en attendant son clip la vignette de repli sur la sphère, sans aucun texte (enregistrement du 07/10 à 1:07) ; Tout Night est capturé dans sa version publiée (dernier commit), pas dans la refonte locale non commitée. Remplacé le 24/11, voir plus bas. |
 | 24/11 | Médias : la démo AITHAN est montée à partir de l'enregistrement du 27/08 fourni par Rayan (4.4) ; Sniper prend ses images (boucle muette et vignette) dans le tournage de la bande-annonce (session Motion-Design), au lieu d'une capture de Rayan. La fiche Sniper est confirmée exacte par la session du jeu (24/11). Les sur-titres trop petits et trop pâles des fiches seront corrigés au lot 3, avec tous les autres textes (5.4), plutôt que deux fois. |
 | 25/11 | Médias : la session Motion-Design refilme les plans bruts sur le jeu du lot 3 (nouvelle cible du tir, balle suivie). La boucle Sniper est refaite avant son intégration (21,2 s, le tir coupé 0,6 s après la chute puis fondu au noir) ; la vignette vient du plan du marché (homme en costume, repère de cible, de jour). |
+| 26/11 | Revue finale du lot 2. Titre de la démo Sniper : « Sniper, plans tournés dans le jeu » (« moteur » contredisait la fiche, « sans moteur de jeu ») ; celui de Battle of Roles reste « partie en ligne ». Démo d'AITHAN annoncée « avec le son » et sous-titrée par une piste WebVTT. Pastilles posées sur les images opaques à 97 %, sans flou. Dans une vignette étroite, le bouton dit « DÉMO ». Sans JavaScript, ni bande de galaxie ni boutons de démo (accepté : les fiches gardent leurs liens). Détails en 4.3 et 4.4. |
 
 Ordre de livraison : **lot 1** (bugs et hygiène) → **lot 2** (projets) →
 **lot 3** (premier écran et lisibilité) → **lot 4** (Dédale et motion design).
@@ -298,6 +299,13 @@ par Rayan avant publication.
   « développement et maintenance »). La pastille de traduction devient
   GTranslate, conforme au site en ligne (Polylang retiré).
 
+Une fiche sur deux a l'image à droite sur ordinateur. Ces fiches-là (AITHAN,
+Battle of Roles) ont le texte avant l'image dans le HTML, pour que Tab suive
+l'écran (26/11). Sur téléphone, l'image repasse au-dessus du texte
+(`order: -1`) et `reading-flow: grid-order` rend à Tab l'ordre de l'écran dans
+Chrome et Edge ; dans Safari et Firefox, Tab y atteint le texte avant le bouton
+de démo, ordre qui reste sensé (accepté).
+
 ### 4.4 Médias
 
 - Vignettes en 16:10, WebP, 150 Ko au plus, sans texte coupé (la vignette FEMED
@@ -307,6 +315,17 @@ par Rayan avant publication.
   **Exception AITHAN** : c'est un assistant vocal, la démo garde son son (AAC
   mono, 64 kb/s environ) ; elle ne se lit qu'au clic, dans la lightbox, et
   l'aperçu au survol (7.2) reste muet (`muted`). Le plafond de 2 Mo s'applique.
+  **Exception Battle of Roles** : sa démo, déjà sur le site avant la refonte,
+  est gardée telle quelle (14,3 s, 1000×890, 0,2 Mo).
+- Pastilles posées sur une image (« DÉMO », « DÉMO VIDÉO », « EN LIGNE ») :
+  fond `rgba(20, 23, 28, .97)`, qui tient 4,5:1 même sur du blanc (à .85, le
+  rose de « DÉMO » tombait à 3,15:1), sans `backdrop-filter`. Dans une vignette
+  de moins de 430 px de large (`@container`), le bouton dit « DÉMO » et se
+  place comme le badge de l'accueil : « DÉMO VIDÉO » recouvrait « Roles » dans
+  l'image de Battle of Roles (mesuré dans Edge de 320 à 1600 px, 26/11). Son
+  nom accessible ne change pas.
+- Sans JavaScript, les boutons de démo sont masqués : rien ne les relie au
+  lecteur (accepté le 26/11).
 - Conversion sans téléchargement : les composants vidéo intégrés à Windows
   (WinRT `Windows.Media.Editing`, appelés depuis PowerShell) lisent les MKV
   d'OBS, coupent, passent en 720p et encodent en mp4 H.264 (lecture du MKV et
@@ -325,12 +344,21 @@ par Rayan avant publication.
   la réflexion est accélérée ×2 et le dit à l'écran, des sous-titres propres
   remplacent ceux de l'application. 27 s, son gardé, 1,9 Mo. La vignette et
   l'affiche sont tirées du même enregistrement (outil `recall_memory` visible,
-  aucun curseur, aucun texte privé).
+  aucun curseur, aucun texte privé). Sur téléphone, les sous-titres incrustés
+  font 5 px de haut et les commandes du lecteur les couvrent : la démo a aussi
+  une piste WebVTT, `assets/video/aithan.vtt` (six repères, temps relevés
+  image par image), désignée par `data-captions` sur le bouton comme la vidéo
+  par `data-video`. La lightbox la pose à l'ouverture
+  (`<track kind="captions" srclang="fr" label="Français">`, sans `default`) et
+  la retire à la fermeture. Le nom du bouton annonce le son : « Voir la démo
+  vidéo d'AITHAN, avec le son ».
 - **Sniper** (décision du 24/11) : la démo est une boucle muette de 21,2 s
-  montée à partir des plans bruts filmés dans le moteur par la session
-  Motion-Design pour la bande-annonce, refilmés le 25/11 sur le jeu du lot 3 : quatre missions,
-  l'enquête, puis le tir, sans texte ni son. Titre de la lightbox : « plans
-  filmés dans le moteur du jeu » (caméra de bande-annonce ; du jeu, seuls la lunette et le repère de cible restent à l'image).
+  montée à partir des plans bruts tournés dans le jeu par la session
+  Motion-Design pour la bande-annonce, refilmés le 25/11 sur le jeu du lot 3 :
+  quatre missions, l'enquête, puis le tir, sans texte ajouté ni son. Titre de
+  la lightbox : « Sniper, plans tournés dans le jeu » (26/11). Caméra de
+  bande-annonce : du jeu, seuls la lunette et le repère de cible restent à
+  l'image.
   La vignette est une image propre du même tournage (mission 1, le marché, de jour),
   1280×800. Règles de Rayan respectées : aucun corps de la femme ni de la fille,
   pas de calque « CIBLE NEUTRALISÉE ».
@@ -340,9 +368,8 @@ par Rayan avant publication.
   `populate_data.py`, donc sans téléchargement (à confirmer au lancement).
 - **Médias reçus le 24/11** : il n'y a plus rien à attendre pour le lot 2.
   Trois fiches ont une démo (Sniper, AITHAN, Battle of Roles) ; la vignette
-  d'AITHAN sur l'accueil porte donc le badge « Démo ». La boucle Sniper sera
-  refaite quand le jeu aura ses nouvelles cinématiques (la session
-  Motion-Design préviendra).
+  d'AITHAN sur l'accueil porte donc le badge « Démo ». La boucle Sniper a été
+  refaite le 25/11 sur les plans refilmés (section 2).
 
 ## 5. Lot 3 — Premier écran et lisibilité
 
@@ -395,6 +422,10 @@ par Rayan avant publication.
   `contact.css:48`, `projets.css:22, 67, 92, 102, 191` (dont le HUD et les
   étiquettes de nœuds). Les tailles d'icônes (`accueil.css:197`,
   `.badge .icon`) ne sont pas concernées.
+- À 375 px, le nœud SNIPER de la galaxie (x -235, en ligne depuis juillet)
+  sort du cadre pendant 28 % du tour (relevé le 26/11). Le test de cadre du
+  lot 2 l'excepte nommément : il tombera quand SNIPER rentrera dans le cadre,
+  et l'exception sera alors retirée.
 
 ### 5.5 Partage
 
@@ -740,10 +771,13 @@ Rayan), désactivation de GitHub Pages (à faire par Rayan s'il le souhaite).
 
 | Point | Qui | Bloque |
 |---|---|---|
-| Clip d'AITHAN réenregistré (4.4) | Rayan | démo d'AITHAN ; sa vignette au lot 2 a un repli |
-| Vidéo de Sniper refaite | Rayan | rien (ajout ultérieur, 4.4) |
-| Téléchargement de `three.module.min.js` r169 | accord de Rayan | lot 1 (3.8) |
 | Validation visuelle de chaque lot (8.3), puis mise en ligne (push sur `main`) | accord de Rayan | chaque livraison |
+| Disponibilité affichée (pastille du menu, Parcours, meta) : à mettre à jour | Rayan | lot 3 (5.1) |
+| Voix d'AITHAN : la synthèse par défaut (edge-TTS) est un service en ligne. « Pile vocale locale » (fiche validée) et « 100 % local » (Dédale, étape 5) à confirmer ou reformuler | Rayan | rien au lot 2 ; lot 4 (6.7) |
+| Dédale, étape 4 : « Son projet le plus ambitieux » contredit la décision du 09/10 sur Sniper | Rayan | lot 4 (6.7) |
+
+Réglés : clip d'AITHAN (24/11), boucle Sniper (25/11), téléchargement de
+`three.module.min.js` r169 (lot 1).
 
 Points tranchés le 07/10 (nom du guide, FEMED, part de Rayan dans Tout Night,
 accroche, captures) : voir la section 2.
