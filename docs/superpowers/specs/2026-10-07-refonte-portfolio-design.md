@@ -60,10 +60,17 @@ Dans toute la spec, le **premier écran** désigne ces conteneurs : `.hero`
 | 24/11 | Médias : la démo AITHAN est montée à partir de l'enregistrement du 27/08 fourni par Rayan (4.4) ; Sniper prend ses images (boucle muette et vignette) dans le tournage de la bande-annonce (session Motion-Design), au lieu d'une capture de Rayan. La fiche Sniper est confirmée exacte par la session du jeu (24/11). Les sur-titres trop petits et trop pâles des fiches seront corrigés au lot 3, avec tous les autres textes (5.4), plutôt que deux fois. |
 | 25/11 | Médias : la session Motion-Design refilme les plans bruts sur le jeu du lot 3 (nouvelle cible du tir, balle suivie). La boucle Sniper est refaite avant son intégration (21,2 s, le tir coupé 0,6 s après la chute puis fondu au noir) ; la vignette vient du plan du marché (homme en costume, repère de cible, de jour). |
 | 26/11 | Revue finale du lot 2. Titre de la démo Sniper : « Sniper, plans tournés dans le jeu » (« moteur » contredisait la fiche, « sans moteur de jeu ») ; celui de Battle of Roles reste « partie en ligne ». Démo d'AITHAN annoncée « avec le son » et sous-titrée par une piste WebVTT. Pastilles posées sur les images opaques à 97 %, sans flou. Dans une vignette étroite, le bouton dit « DÉMO ». Sans JavaScript, ni bande de galaxie ni boutons de démo (accepté : les fiches gardent leurs liens). Détails en 4.3 et 4.4. |
+| 26/11 | Lots 1 et 2 mis en ligne (accord de Rayan, `main` en 1b6a8e7). |
+| 26/11 | Rayan est en alternance chez Maestro Media depuis septembre 2026 : le portfolio devient une **vitrine**, sans appel à l'embauche. Pastille du menu « En alternance · Maestro Media » avec un point orange (occupé, en poste), ligne Maestro Media en tête du Parcours, plus aucun « en recherche d'alternance » ni « disponible immédiatement » (5.7). Texte de la ligne validé, sans Python (pile réelle : Next.js, React, Twilio, Supabase). |
+| 26/11 | AITHAN est dit « assistant vocal à IA locale » partout : le cerveau (Ollama) et l'écoute (Whisper) sont locaux, la voix par défaut (edge-TTS) ne l'est pas. Plus de « 100 % local ». |
+| 26/11 | Le jeu Sniper s'appelle **Line** (décision de Rayan relayée par la session Motion-Design, conception `Motion-Design/sniper-trailer/docs/2026-11-26-line-design.md` 3.6) : « LINE » dans les titres et l'étiquette de galaxie, « Line » dans le texte courant (5.8). |
+| 26/11 | Lots 3 et 4 construits en parallèle (Dédale vit dans ses propres fichiers), mis en ligne l'un après l'autre, chacun après l'accord de Rayan. Textes de Dédale mis à jour (6.7). Plus aucun tiret cadratin dans les textes du site (5.9). |
 
 Ordre de livraison : **lot 1** (bugs et hygiène) → **lot 2** (projets) →
 **lot 3** (premier écran et lisibilité) → **lot 4** (Dédale et motion design).
 Chaque lot est livrable seul. Le lot 4 suppose les `id` créés aux lots 2 et 3.
+Depuis le 26/11, les lots 3 et 4 sont construits en parallèle (Dédale vit dans
+ses propres fichiers) et mis en ligne l'un après l'autre : le lot 3 d'abord.
 
 ## 3. Lot 1 — Bugs et hygiène
 
@@ -383,19 +390,18 @@ de démo, ordre qui reste sensé (accepté).
   « Je développe des applications web complètes, du front au back : interfaces,
   API, bases de données, mise en production. Parmi mes derniers projets : un
   jeu 3D multijoueur écrit sans moteur, le site d'une ONG présente dans 13
-  pays, un assistant vocal IA 100 % local et un jeu de cartes en ligne avec sa
-  base de données. »
-- Sous le paragraphe, une ligne de disponibilité visible à toutes les largeurs,
-  qui mène à la page Contact : « Alternance 2026-2027 · 3 semaines entreprise /
-  1 semaine école · Paris et Île-de-France · disponible immédiatement ».
-  Cette information existe déjà dans la pastille de la section Parcours, mais
-  elle est absente du premier écran.
+  pays, un assistant vocal à IA locale et un jeu de cartes en ligne avec sa
+  base de données. » (« à IA locale » au lieu de « IA 100 % local », 26/11)
+- Sous le paragraphe, une ligne visible à toutes les largeurs, qui mène au
+  Parcours (`index.html#parcours`) : « En alternance chez Maestro Media ·
+  Paris » (26/11 ; elle remplace la ligne de disponibilité prévue le 07/10).
 - Boutons inchangés : « Voir les projets » et « Télécharger mon CV ».
-- Pastille de la barre : « Disponible — alternance 2026-27 ».
+- Pastille de la barre : voir 5.7.
 
 ### 5.2 Carte profil
 
-- Ligne « PARIS · ALTERNANCE 2026 » portée à 11 px au moins.
+- Ligne « PARIS · ALTERNANCE 2026 », qui devient « PARIS · EN ALTERNANCE »
+  (26/11), portée à 11 px au moins.
 - Pastilles alignées sur ce que les projets prouvent : Unreal sort (aucun projet
   ne le montre) ; Django et Docker entrent (Tout Night, projet solo).
 
@@ -431,11 +437,70 @@ de démo, ordre qui reste sensé (accepté).
 
 - `og-banner.png` (1200×630) et `favicon.svg` refaits avec l'identité actuelle
   (accent rose, fond sombre ; ils gardent l'ancienne identité violette).
-- `og:description` mentionne la recherche d'alternance.
+- `og:description` et `description` de l'accueil disent « en alternance chez
+  Maestro Media » (26/11 ; elles disaient « en recherche d'alternance »).
 
 ### 5.6 Ancre du Parcours
 
 La section Parcours (`index.html:163`) reçoit `id="parcours"` (utilisé par Dédale).
+
+### 5.7 L'alternance chez Maestro Media (26/11)
+
+Le portfolio est une vitrine : il montre ce que Rayan fait, sans appel à
+l'embauche. Partout, « en recherche d'alternance », « Disponible » et
+« disponible immédiatement » disparaissent.
+
+- **Parcours** : en tête de la frise, avant le Bachelor :
+  - date : « Sept. 2026 – 2027 » ;
+  - titre : « Développeur full-stack · Maestro Media », étiquette
+    « ALTERNANCE · EN COURS » ;
+  - texte : « Développement de MaestroCall, l'outil d'appels interne de
+    l'équipe commerciale (Next.js, React, Twilio, PostgreSQL via Supabase).
+    Rythme 3 semaines entreprise / 1 semaine école. »
+  La pastille « EN RECHERCHE D'ALTERNANCE 2026-2027 · 3 SEMAINES ENTREPRISE /
+  1 SEMAINE ÉCOLE » est retirée : la ligne Maestro Media dit déjà tout.
+- **Pastille de la barre** (les trois pages) : « En alternance · Maestro
+  Media », précédée d'un point orange (au lieu du point vert « disponible »),
+  décoratif (`aria-hidden`) : le texte porte seul le sens. Elle mène au
+  Parcours (`index.html#parcours`) au lieu de Contact. Contraste du texte
+  inchangé ; le point, ≥ 3:1 sur le fond de la barre.
+- **Contact** : accroche et `og:description` « Un projet, une question
+  technique, ou juste envie d'échanger. » ; le bloc « En recherche /
+  Alternance 2026 — 2027 / rythme » devient « En alternance » / « Maestro
+  Media, 2026-2027 » / « 3 semaines entreprise, 1 semaine école » ;
+  `description` : « Contacter Rayan Madi, développeur full-stack à Paris, en
+  alternance chez Maestro Media. »
+- **CV** : le bouton et le fichier restent (Rayan régénère lui-même le PDF ;
+  son nom de fichier ne change pas, les liens existants restent bons).
+- **Test** : aucune page ne contient plus « recherche d'alternance »,
+  « En recherche », « Disponible — » ni « disponible immédiatement » (texte
+  visible, `meta`, `title`), et la frise commence par la ligne Maestro Media.
+
+### 5.8 Line (26/11)
+
+Le jeu Sniper s'appelle Line. Graphie : « LINE » en capitales dans les
+titres (`h2` de la fiche, `h3` de la vignette de l'accueil, étiquette du nœud
+de la galaxie), « Line » dans le texte courant (`data-title` : « Line, plans
+tournés dans le jeu » ; `aria-label` : « Voir la démo vidéo de Line » ; `alt` :
+« Line, jeu de tir 3D en Three.js » ; textes de Dédale).
+
+- **Ne changent pas** : les identifiants `#sniper` et `data-project="sniper"`,
+  les noms des fichiers (`sniper.webp`, `sniper.mp4`, `sniper-poster.webp`) et
+  le lien vers le dépôt GitHub `Sniper-Game`, qui n'est pas renommé.
+- **Hors périmètre** : le CV en PDF (Rayan) et la description du dépôt GitHub
+  (publication, avec son accord).
+- L'étiquette « LINE », plus courte que « SNIPER », peut rentrer dans le cadre à
+  375 px (5.4) : mesuré ; si elle y rentre, l'exception nommée du test de cadre
+  est retirée.
+
+### 5.9 Tirets cadratins (26/11)
+
+Plus aucun tiret cadratin (—) dans les textes du site (texte visible,
+`title`, `meta`, `alt`, `aria-label`) : « – » dans les intervalles de dates
+(« Sept. 2026 – 2027 », « Mars – Mai 2026 »), « · » entre un poste et son
+entreprise (« Développeur web · FEMED ») et dans les `title`
+(« Rayan Madi · Développeur full-stack »), deux-points ou virgule ailleurs
+(« École IMIE Paris : conception… »). Un test le garde sur les quatre pages.
 
 ## 6. Lot 4 — Dédale, le guide
 
@@ -577,27 +642,32 @@ repos ──clic──▶ menu ──« Visite guidée »──▶ visite 1…7 
 
 | # | Page | Cible | Texte | Actions |
 |---|---|---|---|---|
-| 1 | Accueil | `.profile-card` | Voici Rayan, développeur full-stack en 3ᵉ année de Bachelor à Paris. Il cherche une alternance 2026-2027, en rythme 3 semaines entreprise / 1 semaine école. | Suivant |
-| 2 | Accueil | `#scene-band` | Cette galaxie, il l'a codée à la main en Three.js. Chaque point est un projet. Essayez de la faire tourner. | Suivant |
-| 3 | Accueil | `#parcours` | Diplômé concepteur développeur web et mobile, avec deux stages, dont la refonte du site d'une ONG présente dans 13 pays. | Voir ses projets → (page Projets) |
-| 4 | Projets | `#sniper` | Son projet le plus ambitieux : un jeu de tir 3D multijoueur, sans moteur de jeu. | Voir la démo · Suivant |
-| 5 | Projets | `#aithan` | Un assistant vocal 100 % local. Il a repris un projet open source et en a remplacé tout le cerveau. | Voir la démo · Suivant |
+| 1 | Accueil | `.profile-card` | Voici Rayan, développeur full-stack en alternance chez Maestro Media et en 3ᵉ année de Bachelor à Paris. | Suivant |
+| 2 | Accueil | `#scene-band` | Cette galaxie est codée en Three.js. Chaque point est un projet. Essayez de la faire tourner. | Suivant |
+| 3 | Accueil | `#parcours` | Diplômé concepteur développeur web et mobile. Avant Maestro Media, deux stages, dont la refonte du site d'une ONG présente dans 13 pays. | Voir ses projets → (page Projets) |
+| 4 | Projets | `#sniper` | Line : un jeu de tir 3D multijoueur, écrit sans moteur de jeu. | Voir la démo · Suivant |
+| 5 | Projets | `#aithan` | Un assistant vocal dont l'IA tourne en local. Il a repris un projet open source et en a remplacé tout le cerveau. | Voir la démo · Suivant |
 | 6 | Projets | `#toutnight` | Le plus proche de votre quotidien : une API Django, du temps réel en Node.js, React et Docker. | Suivant → (page Contact) |
 | 7 | Contact | `.contact-form-card` | Quête finale : lui écrire. Formulaire, mail ou LinkedIn, comme vous préférez. | Télécharger le CV (+1 XP) · Terminer |
 
 - La fin affiche « Quête accomplie ! » et un bouton « Fermer ».
 - Les textes des étapes 3 et 6 et la réponse sur les technos sont confirmés
   (FEMED en « refonte complète », Tout Night en solo).
+- Mis à jour le 26/11, validés par Rayan : étapes 1 à 5 et les trois
+  premières questions (alternance chez Maestro Media, Line, « à IA locale » ;
+  l'étape 2 ne dit plus « codée à la main », qui contredisait la mention
+  « développement assisté par IA » du 09/10, ni l'étape 4 « le plus
+  ambitieux »).
 - « Voir la démo » n'apparaît que si la fiche a un `data-video` (4.4).
 
 **Questions précises**
 
 | Question | Réponse | Action |
 |---|---|---|
-| Que cherche-t-il exactement ? | Une alternance 2026-2027, 3 semaines entreprise / 1 semaine école, à Paris ou en Île-de-France. Il est disponible immédiatement. | Le contacter |
-| Son projet le plus technique ? | Sniper : rendu 3D, IA des personnages et multijoueur, tout écrit à la main, sans moteur. | Voir le projet |
-| Quelles technos maîtrise-t-il ? | React et Django (Tout Night), PHP et WordPress (FEMED, en production), Three.js (Sniper), Python et IA locale (AITHAN). | Voir les projets |
-| A-t-il déjà travaillé en entreprise ? | Oui : deux stages, chez FEMED (site en production) et chez LDLC. | Voir le parcours |
+| Que fait-il en ce moment ? | En alternance chez Maestro Media pour 2026-2027, il y développe MaestroCall, l'outil d'appels de l'équipe commerciale. | Voir le parcours |
+| Son projet le plus technique ? | Line : rendu 3D, IA des personnages et multijoueur, sans moteur de jeu. | Voir le projet |
+| Quelles technos maîtrise-t-il ? | React et Django (Tout Night), PHP et WordPress (FEMED, en production), Three.js (Line), Python et IA locale (AITHAN), Next.js et Supabase chez Maestro Media. | Voir les projets |
+| A-t-il déjà travaillé en entreprise ? | Oui : il est en alternance chez Maestro Media, après deux stages, chez FEMED (site en production) et chez LDLC. | Voir le parcours |
 | Je peux voir son code ? | Tout est sur GitHub. | Ouvrir GitHub |
 | Je veux son CV | Le voici. | Télécharger le CV (+1 XP) |
 
@@ -772,12 +842,13 @@ Rayan), désactivation de GitHub Pages (à faire par Rayan s'il le souhaite).
 | Point | Qui | Bloque |
 |---|---|---|
 | Validation visuelle de chaque lot (8.3), puis mise en ligne (push sur `main`) | accord de Rayan | chaque livraison |
-| Disponibilité affichée (pastille du menu, Parcours, meta) : à mettre à jour | Rayan | lot 3 (5.1) |
-| Voix d'AITHAN : la synthèse par défaut (edge-TTS) est un service en ligne. « Pile vocale locale » (fiche validée) et « 100 % local » (Dédale, étape 5) à confirmer ou reformuler | Rayan | rien au lot 2 ; lot 4 (6.7) |
-| Dédale, étape 4 : « Son projet le plus ambitieux » contredit la décision du 09/10 sur Sniper | Rayan | lot 4 (6.7) |
+| Secrets publiés dans les dépôts publics Tout-Night-Version-Docker- (`backend/.env.docker`) et Battle-Of-Roles (`.env`, `admin123`) : clés à changer si elles servent ailleurs, fichiers à retirer | Rayan | rien (le portfolio n'y touche pas) |
+| Branche distante `origin/refonte-2026-10` (ancien historique, avec le trailer) : la mettre à jour demande un force-push | accord de Rayan | rien |
 
 Réglés : clip d'AITHAN (24/11), boucle Sniper (25/11), téléchargement de
-`three.module.min.js` r169 (lot 1).
+`three.module.min.js` r169 (lot 1), disponibilité affichée (5.7, 26/11),
+voix d'AITHAN (« à IA locale », 26/11 ; la fiche validée, qui ne cite
+qu'Ollama et Whisper, reste juste), étape 4 de Dédale (6.7, 26/11).
 
 Points tranchés le 07/10 (nom du guide, FEMED, part de Rayan dans Tout Night,
 accroche, captures) : voir la section 2.
