@@ -68,7 +68,7 @@
     letter-spacing: .06em;
     color: var(--accent);
     border: 1px solid var(--accent);
-    background: rgba(20, 23, 28, .62);
+    background: rgba(20, 23, 28, .97);   /* sur l'image : 4,5:1 même sur du blanc */
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
     cursor: pointer;
@@ -93,7 +93,7 @@
     letter-spacing: .06em;
     color: var(--green);
     border: 1px solid var(--green);
-    background: rgba(20, 23, 28, .62);
+    background: rgba(20, 23, 28, .97);   /* sur l'image : 4,5:1 même sur du blanc */
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
 }

@@ -471,3 +471,74 @@ for (const [nom, edit] of SANS_EFFET) {
         assert.deepEqual([...problemesLisibilite(doc, rules), ...problemesMiseEnPage(doc, rules)], []);
     });
 }
+
+/* ─── Pastilles posées sur une image ───────────────────────
+   DÉMO et EN LIGNE (accueil), DÉMO VIDÉO et EN LIGNE (Projets) sont posées
+   sur la vignette du projet, et ce qu'il y a sous elles change d'une image
+   à l'autre. Relevé à la revue finale du lot 2 : sur la carte claire de
+   FEMED, « EN LIGNE » (#7ddb92 sur rgba(20, 23, 28, .62)) tombait sous
+   4,5:1. Pire cas : du blanc pur sous la pastille. Son fond, composé sur ce
+   blanc, doit tenir 4,5:1 avec chaque couleur de texte qu'elle porte, à
+   chaque largeur. Aucune image n'est décodée. */
+const PASTILLES = {
+    'index.html': { cadre: 'project-cover', classes: ['badge'] },
+    'mesprojets.html': { cadre: 'project-media', classes: ['play-demo', 'badge-live'] }
+};
+const BLANC = [255, 255, 255];
+
+// Couleur en [r, g, b, a] : formes de rgb(), ou rgba() ; null sinon.
+function rgba(c) {
+    const opaque = rgb(c);
+    if (opaque) return [...opaque, 1];
+    const m = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d*\.?\d+)\s*\)$/i.exec(c);
+    return m ? [...m.slice(1, 4).map(Number), Number(m[4])] : null;
+}
+const composer = ([r, g, b, a], dessous) => [r, g, b].map((c, i) => c * a + dessous[i] * (1 - a));
+const projetDe = n => { while (n && !n.attrs['data-project'] && !hasClass(n, 'project-section')) n = n.parent; return n?.attrs['data-project'] ?? n?.attrs.id; };
+
+export function problemesPastilles(page, doc = loadPage(page), rules = pageRules(doc)) {
+    const { cadre, classes } = PASTILLES[page];
+    const pastilles = byClass(doc, cadre).flatMap(c => all(c, n => classes.some(k => hasClass(n, k))));
+    if (!pastilles.length) return [`${page} : aucune pastille`];
+    const out = new Set();
+    for (const width of LARGEURS) {
+        for (const el of pastilles) {
+            const ici = `${page}, ${projetDe(el)} « ${norm(text(el))} »`;
+            const [court, long] = ['background', 'background-color'].map(p => cascaded(rules, el, p, { width }));
+            const fond = court !== undefined && long !== undefined ? null : rgba(resoudre(rules, el, court ?? long ?? 'transparent', width));
+            if (!fond) { out.add(`${ici} : fond non géré (${court} / ${long})`); continue; }
+            const c = herite(rules, el, 'color', width);
+            const couleur = c ? rgb(resoudre(rules, c.el, c.v, width)) : [0, 0, 0];
+            if (!couleur) { out.add(`${ici} : couleur non gérée (${c.v})`); continue; }
+            const r = contraste(couleur, composer(fond, BLANC));
+            if (r < SEUIL) out.add(`${ici} : contraste ${r.toFixed(2)}:1 sur blanc`);
+        }
+    }
+    return [...out];
+}
+
+for (const page of Object.keys(PASTILLES)) {
+    test(`${page} : pastilles posées sur une image, 4,5:1 même sur du blanc`, () => {
+        assert.deepEqual(problemesPastilles(page), []);
+    });
+}
+
+test('témoin : composition sur blanc (pastille verte de FEMED avec l\'ancien fond)', () => {
+    const fond = composer(rgba('rgba(20, 23, 28, .62)'), BLANC);
+    assert.equal(contraste(rgb('#7ddb92'), fond).toFixed(2), '2.97');
+    assert.deepEqual(composer([20, 23, 28, 1], BLANC), [20, 23, 28]);
+});
+
+// Témoins : l'ancien fond (.62) remis dans une feuille, chaque pastille signalée.
+const DEFAUTS_PASTILLES = [
+    ['accueil, ancien fond', 'index.html', 'assets/css/accueil.css', ['index.html, femed « EN LIGNE »', 'index.html, sniper « DÉMO »']],
+    ['Projets, ancien fond', 'mesprojets.html', 'assets/css/projets.css', ['mesprojets.html, femed « EN LIGNE »', 'mesprojets.html, aithan « DÉMO VIDÉO »']]
+];
+for (const [nom, page, feuille, attendus] of DEFAUTS_PASTILLES) {
+    test(`témoin des pastilles : ${nom}, est signalé`, () => {
+        const src = readText(feuille), css = src.replace(/(\.(?:badge|play-demo|badge-live) \{[^}]*?background: )rgba\(20, 23, 28, [.\d]+\)/g, '$1rgba(20, 23, 28, .62)');
+        assert.notEqual(css, src, 'le défaut doit modifier la feuille');
+        const doc = loadPage(page), signale = problemesPastilles(page, doc, pageRules(doc, { [feuille]: css }));
+        for (const a of attendus) assert.ok(signale.some(p => p.startsWith(`${a} : contraste`)), `attendu « ${a} », signalé : ${JSON.stringify(signale)}`);
+    });
+}
