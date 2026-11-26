@@ -6,7 +6,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { launch, puisFermer } from './capture.mjs';
+import { evaluer, launch, puisFermer } from './capture.mjs';
 
 export const RATIO = 16 / 10;
 export const MAX_OCTETS = 150 * 1024;
@@ -89,19 +89,14 @@ export async function main([source, cible, ...opts], { lancer = launch } = {}) {
     if (!type) throw new Error(`format non pris en charge : ${extname(source)}`);
     const b64 = readFileSync(source).toString('base64');
     await puisFermer(await lancer(), async edge => {
-        const evaluer = async expression => {
-            const { result, exceptionDetails } = await edge.page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
-            if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
-            return result.value;
-        };
-        const [w, h] = await evaluer(`(async () => {
+        const [w, h] = await evaluer(edge.page, `(async () => {
             const octets = Uint8Array.from(atob('${b64}'), c => c.charCodeAt(0));
             window.__src = await createImageBitmap(new Blob([octets], { type: '${type}' }));
             return [__src.width, __src.height];
         })()`);
         const r = rect16x10(w, h, options.rect);
         const out = tailleSortie(r.l, options.largeur);
-        const res = await evaluer(`(${ENCODE})(${JSON.stringify(r)}, ${JSON.stringify(out)}, ${MAX_OCTETS}, ${JSON.stringify(QUALITES)})`);
+        const res = await evaluer(edge.page, `(${ENCODE})(${JSON.stringify(r)}, ${JSON.stringify(out)}, ${MAX_OCTETS}, ${JSON.stringify(QUALITES)})`);
         if (res.erreur) throw new Error(res.erreur);
         writeFileSync(cible, Buffer.from(res.b64, 'base64'));
         console.log(`${cible} : ${out.largeur}x${out.hauteur}, ${res.octets} octets, qualité ${res.quality}, source ${w}x${h}, rectangle ${r.x},${r.y},${r.l},${r.h}`);

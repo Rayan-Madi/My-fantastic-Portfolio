@@ -254,6 +254,12 @@ export async function launch() {
                 // suppression attend cette sortie, pas la réponse. Tué s'il
                 // traîne. Le garde-fou est armé d'abord : un Edge mort ou figé ne
                 // répond jamais à Browser.close (revue de la tâche 1, 24/11).
+                // Ce que les tests vérifient vraiment, c'est effacer() :
+                // attendreSortie y attend tout processus qui nomme le profil,
+                // Edge principal compris, et l'arrête au bout de l'attente.
+                // L'attente de `exited` ci-dessous en est un cas particulier,
+                // gardé comme documentation (revue finale du lot 2 : la
+                // retirer ne fait tomber aucun test).
                 const timer = setTimeout(() => proc.kill(), attente);
                 browser.send('Browser.close').catch(() => {});
                 await exited;
@@ -297,6 +303,14 @@ export async function puisFermer(edge, fn) {
             console.error(`(erreur secondaire, à la fermeture d'Edge : ${e?.message ?? e})`);
         }
     }
+}
+
+/** Valeur d'une expression évaluée dans la page (promesse attendue) ;
+    une exception levée dans la page devient une erreur ici. */
+export async function evaluer(page, expression) {
+    const { result, exceptionDetails } = await page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
 }
 
 // `wait` remplace les pauses (tests). Rend la liste des fichiers écrits.

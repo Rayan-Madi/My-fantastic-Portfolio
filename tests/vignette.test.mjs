@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
 import { rect16x10, tailleSortie, parseRect, main } from '../tools/vignette.mjs';
-import { attendreSortie, launch, processusDe } from '../tools/capture.mjs';
+import { attendreSortie, evaluer, launch, processusDe } from '../tools/capture.mjs';
 import { webpSize } from './helpers/webp.mjs';
 
 const EDGE = process.env.EDGE ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
@@ -94,15 +94,9 @@ function avecEdge(fn) {
     });
 }
 
-async function evaluer(edge, expression) {
-    const { result, exceptionDetails } = await edge.page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
-    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
-    return result.value;
-}
-
 /* Couleurs de quelques pixels d'un WebP, décodé par Edge (Node n'a pas de
    décodeur WebP). */
-const lire = (edge, webp, points) => evaluer(edge, `(async () => {
+const lire = (edge, webp, points) => evaluer(edge.page, `(async () => {
     const octets = Uint8Array.from(atob('${webp.toString('base64')}'), c => c.charCodeAt(0));
     const image = await createImageBitmap(new Blob([octets], { type: 'image/webp' }));
     const g = new OffscreenCanvas(image.width, image.height).getContext('2d');
@@ -114,7 +108,7 @@ const pixels = (webp, points) => avecEdge(edge => lire(edge, webp, points));
 /* Une image PNG réencodée par Edge au format `type` (qualité 0,95) : Node
    n'a d'encodeur ni JPEG ni WebP. */
 async function encoder(edge, image, type) {
-    return Buffer.from(await evaluer(edge, `(async () => {
+    return Buffer.from(await evaluer(edge.page, `(async () => {
         const octets = Uint8Array.from(atob('${image.toString('base64')}'), c => c.charCodeAt(0));
         const bitmap = await createImageBitmap(new Blob([octets], { type: 'image/png' }));
         const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
@@ -212,6 +206,9 @@ test('encodage réel par Edge : WebP 16:10 de 150 Ko au plus', { skip: SANS_EDGE
     const buf = readFileSync(out);
     assert.deepEqual(webpSize(buf), { width: 1008, height: 630 });
     assert.ok(buf.length <= PLAFOND, `${buf.length} octets`);
+    // 24 Ko dès la première qualité : c'est elle qui doit être gardée (la
+    // plus haute qui passe ; des qualités rangées à l'envers donneraient 0,5).
+    assert.match(r.stdout, /qualité 0\.9,/);
 }));
 
 /* Relevé le 09/10 : la source du test précédent fait 24 Ko, elle passe sous
@@ -401,18 +398,31 @@ test('format refusé : l\'erreur, rien n\'est écrit, Edge n\'est pas lancé', (
    (--remote-debugging-port=0) et l'écrit dans <profil>/DevToolsActivePort,
    que launch() lit : le point est à cet Edge par construction.
    Vérifié sur Edge lui-même : edge://version, ouvert dans la page pilotée,
-   montre la ligne de commande et le profil du navigateur qui la porte. */
-test('launch() : Edge choisit son port DevTools, et la page pilotée est dans l\'Edge de ce profil', { skip: SANS_EDGE }, () => dansUnDossier(async dir => {
+   montre la ligne de commande et le profil du navigateur qui la porte.
+   La même ligne porte les deux --disable-* de launch() (mise à jour des
+   composants, réseau de fond). Enfin close() d'un Edge sain : Edge est
+   prié de se fermer (Browser.close) et sort de lui-même, bien avant
+   l'attente de 30 s passée ici ; sans la demande, close() attendrait les
+   30 s puis l'arrêterait. */
+test('launch() : Edge choisit son port DevTools, et la page pilotée est dans l\'Edge de ce profil', { skip: SANS_EDGE, timeout: 90000 }, () => dansUnDossier(async dir => {
     const { edge, profil } = await lancerDans(dir);
+    let ferme = false;
     try {
         const charge = edge.page.once('Page.loadEventFired');
         await edge.page.send('Page.navigate', { url: 'edge://version' });
         assert.ok(await aTemps(charge, 10000), 'edge://version pas chargé en 10 s');
-        const texte = await evaluer(edge, 'document.body.innerText');
+        const texte = await evaluer(edge.page, 'document.body.innerText');
         assert.ok(texte.includes(profil), `la page pilotée n'est pas dans l'Edge du profil ${basename(profil)}`);
         assert.match(texte, /--remote-debugging-port=0(\s|$)/, 'port DevTools choisi par launch(), pas par Edge');
+        for (const option of ['--disable-component-update', '--disable-background-networking']) {
+            assert.ok(texte.includes(option), `${option} absent de la ligne de commande d'Edge`);
+        }
+        const t = Date.now();
+        ferme = true;
+        await edge.close({ attente: 30000 });
+        assert.ok(Date.now() - t < 15000, `close() d'un Edge sain a mis ${Date.now() - t} ms : Edge pas prié de se fermer`);
     } finally {
-        await edge.close();
+        if (!ferme) await edge.close();
     }
     assert.deepEqual(readdirSync(dir), [], 'resté dans le dossier temporaire');
 }));
@@ -532,12 +542,16 @@ const vivant = pid => { try { process.kill(pid, 0); return true; } catch (e) { r
 
 test('close() : un processus du profil qui survit à Edge est attendu, puis le profil supprimé', { skip: SANS_EDGE || SANS_WINDOWS }, () => dansUnDossier(async dir => {
     const { edge, profil } = await lancerDans(dir);
-    // 8 s : plus que les 5,5 s de réessais de la suppression (24/11). Un
-    // close() qui n'attendrait pas le survivant échouerait encore en EBUSY.
+    // 8 s : plus que les 5,5 s de réessais de la suppression (24/11).
     const p = await survivant(join(profil, 'tenu.lock'), 8000);
+    // Attendu, pas arrêté : sorti de lui-même, en code 0. Un close() qui
+    // arrêterait les processus du profil tout de suite libérerait aussi le
+    // fichier ; seul ce code le distingue (process.kill donne 1 sous Windows).
+    const sortie = new Promise(res => p.once('exit', res));
     try {
         await edge.close();
         assert.ok(!vivant(p.pid), 'close() a rendu la main, le survivant tourne encore');
+        assert.equal(await sortie, 0, 'survivant arrêté au lieu d\'être attendu');
         assert.ok(!existsSync(profil), 'profil resté');
         assert.deepEqual(readdirSync(dir), [], 'resté dans le dossier temporaire');
     } finally {
