@@ -108,15 +108,16 @@ test('aucun tiret cadratin dans les fiches ni les balises meta', () => {
 });
 
 /* Ce qui a quitté le site n'y laisse rien : ni le fichier, ni une
-   mention dans les deux pages qui montraient les projets ou dans le
-   prototype de l'accueil. Le site vitrine (tâche 3), puis l'ancienne
-   vignette de Sniper, remplacée par sniper.webp (tâche 6). `existe` et
-   `lire` laissent les témoins jouer un dépôt modifié. */
+   mention dans les deux pages qui montraient les projets ou dans les
+   deux prototypes, celui de l'accueil et celui du héros 3D (sa galaxie
+   gardait un nœud SITE VITRINE). Le site vitrine (tâche 3), puis
+   l'ancienne vignette de Sniper, remplacée par sniper.webp (tâche 6).
+   `existe` et `lire` laissent les témoins jouer un dépôt modifié. */
 const TRACES = [
     ['site vitrine', 'assets/img/site-vitrine.webp', /vitrine/i],
     ['l\'ancienne vignette de Sniper (sniper.jpg)', 'assets/img/sniper.jpg', /sniper\.jpg/i]
 ];
-const LIEUX = ['index.html', 'mesprojets.html', 'proto/accueil.html'];
+const LIEUX = ['index.html', 'mesprojets.html', 'proto/accueil.html', 'proto/hero-3d.html'];
 export function traces(fichier, motif, { existe = fileExists, lire = readText } = {}) {
     return [...(existe(fichier) ? [`${fichier} existe encore`] : []), ...LIEUX.filter(f => motif.test(lire(f))).map(f => `${f} le cite`)];
 }
