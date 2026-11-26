@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { statSync } from 'node:fs';
-import { ROOT, loadPage, parseHTML, byClass, hasClass, all, text, norm, readText } from './helpers/html.mjs';
+import { PAGES, ROOT, loadPage, parseHTML, localRefs, byClass, hasClass, all, text, norm, readText } from './helpers/html.mjs';
 
 const aUneDemo = fiche => all(fiche, n => hasClass(n, 'play-demo') && !!n.attrs['data-video']).length > 0;
 const enLigne = fiche => byClass(fiche, 'badge-live').length > 0;
@@ -14,7 +14,8 @@ export function ecartsBadges(accueil, projets) {
         const id = carte.attrs['data-project'];
         const fiche = fiches[id];
         if (!fiche) { ecarts.push(`${id} : pas de fiche`); continue; }
-        const badges = byClass(carte, 'badge');
+        // Un badge caché, ni vu ni lu, ne compte pas.
+        const badges = byClass(carte, 'badge').filter(b => !('hidden' in b.attrs) && b.attrs['aria-hidden'] !== 'true');
         if (badges.some(b => !hasClass(b, 'live')) !== aUneDemo(fiche)) ecarts.push(`${id} : badge DÉMO ≠ data-video`);
         if (badges.some(b => hasClass(b, 'live')) !== enLigne(fiche)) ecarts.push(`${id} : badge EN LIGNE ≠ fiche`);
     }
@@ -23,15 +24,41 @@ export function ecartsBadges(accueil, projets) {
 
 export function ligneAttendue(projets) {
     const fiches = byClass(projets, 'project-section');
-    const d = fiches.filter(aUneDemo).length;
-    return `${fiches.length} PROJETS · ${d} DÉMO${d > 1 ? 'S' : ''} VIDÉO · ${fiches.filter(enLigne).length} EN PRODUCTION`;
+    const n = fiches.length, d = fiches.filter(aUneDemo).length;
+    // Pluriel au-delà de 1, comme en français (0 DÉMO, 1 PROJET).
+    return `${n} PROJET${n > 1 ? 'S' : ''} · ${d} DÉMO${d > 1 ? 'S' : ''} VIDÉO · ${fiches.filter(enLigne).length} EN PRODUCTION`;
 }
 
-test('témoin : une vidéo ajoutée sans badge est détectée, la ligne suit les fiches', () => {
-    const accueil = parseHTML('<a class="project-card" data-project="x"><div class="project-cover"></div></a>');
-    const projets = parseHTML('<article class="project-section" id="x"><button class="play-demo" data-video="v.mp4"></button></article>');
-    assert.deepEqual(ecartsBadges(accueil, projets), ['x : badge DÉMO ≠ data-video']);
-    assert.equal(ligneAttendue(projets), '1 PROJETS · 1 DÉMO VIDÉO · 0 EN PRODUCTION');
+/* Témoins en mémoire : chaque écart que ecartsBadges sait voir, un par
+   ligne, avec son message exact, et une paire cohérente qui n'en donne
+   aucun. Un badge caché (hidden, ou aria-hidden : ni vu ni lu) ne compte
+   pas. */
+const carte = (id, badges = '') => `<a class="project-card" data-project="${id}"><div class="project-cover">${badges}</div></a>`;
+const fiche = (id, corps = '') => `<article class="project-section" id="${id}"><div class="project-media">${corps}</div></article>`;
+const DEMO = '<span class="badge">DÉMO</span>', LIVE = '<span class="badge live">EN LIGNE</span>';
+const VIDEO = '<button type="button" class="play-demo" data-video="v.mp4">DÉMO VIDÉO</button>';
+const FICHE_LIVE = '<span class="badge-live">EN LIGNE</span>';
+const ECARTS = [
+    ['vidéo sans badge DÉMO', carte('x'), fiche('x', VIDEO), ['x : badge DÉMO ≠ data-video']],
+    ['badge DÉMO sur une carte dont la fiche n\'a pas de data-video', carte('x', DEMO), fiche('x'), ['x : badge DÉMO ≠ data-video']],
+    ['EN LIGNE sur la carte et pas sur la fiche', carte('x', LIVE), fiche('x'), ['x : badge EN LIGNE ≠ fiche']],
+    ['EN LIGNE sur la fiche et pas sur la carte', carte('x'), fiche('x', FICHE_LIVE), ['x : badge EN LIGNE ≠ fiche']],
+    ['carte sans fiche', carte('y') + carte('x'), fiche('x'), ['y : pas de fiche']],
+    ['badge DÉMO caché (hidden)', carte('x', '<span class="badge" hidden>DÉMO</span>'), fiche('x', VIDEO), ['x : badge DÉMO ≠ data-video']],
+    ['badge EN LIGNE caché (aria-hidden)', carte('x', '<span class="badge live" aria-hidden="true">EN LIGNE</span>'), fiche('x', FICHE_LIVE), ['x : badge EN LIGNE ≠ fiche']],
+    ['paire cohérente', carte('x', DEMO + LIVE), fiche('x', VIDEO + FICHE_LIVE), []]
+];
+for (const [nom, accueil, projets, attendu] of ECARTS) {
+    test(`témoin des badges : ${nom}`, () => {
+        assert.deepEqual(ecartsBadges(parseHTML(accueil), parseHTML(projets)), attendu);
+    });
+}
+
+test('témoin : la ligne de comptage suit les fiches, nombre et accord', () => {
+    const fiches = (...corps) => parseHTML(corps.map((c, i) => fiche(`f${i}`, c)).join(''));
+    assert.equal(ligneAttendue(fiches(VIDEO)), '1 PROJET · 1 DÉMO VIDÉO · 0 EN PRODUCTION');
+    assert.equal(ligneAttendue(fiches('', FICHE_LIVE)), '2 PROJETS · 0 DÉMO VIDÉO · 1 EN PRODUCTION');
+    assert.equal(ligneAttendue(fiches(VIDEO, VIDEO + FICHE_LIVE, '')), '3 PROJETS · 2 DÉMOS VIDÉO · 1 EN PRODUCTION');
 });
 
 test('badges des vignettes = démos et sites en ligne des fiches', () => {
@@ -43,12 +70,33 @@ test('ligne de comptage calculée depuis les fiches', () => {
     assert.equal(norm(text(byClass(projets, 'count')[0])), ligneAttendue(projets));
 });
 
+// Écart d'une vidéo de démo (spec 4.4 : mp4 de 2 Mo au plus), null si aucun.
+// `taille` remplace la taille lue sur le disque (témoins).
+export function ecartVideo(chemin, taille = statSync(new URL(chemin.replace(/^\//, ''), ROOT)).size) {
+    if (!/\.mp4$/.test(chemin)) return `${chemin} : pas un mp4`;
+    return taille <= 2 * 1024 * 1024 ? null : `${chemin} : ${taille} octets (> 2 Mo)`;
+}
+
+/* Toutes les vidéos que les pages citent (data-video des boutons, mais
+   aussi un <video src> ou un <source> d'aperçu futur, spec 7) : chaque
+   référence locale qui finit en extension vidéo ou vise assets/video/.
+   Une référence depuis la racine (« /assets/… ») se lit comme fileExists. */
+const VIDEO_REF = /\.(mp4|webm|ogv|mov|m4v)$|^\/?assets\/video\//i;
+const videosDesPages = () => [...new Set(PAGES.flatMap(p => localRefs(loadPage(p)))
+    .map(r => r.value.split(/[?#]/)[0]).filter(v => VIDEO_REF.test(v)))];
+
 test('vidéos de démo : mp4 de 2 Mo au plus', () => {
-    for (const b of all(loadPage('mesprojets.html'), n => hasClass(n, 'play-demo'))) {
-        const v = b.attrs['data-video'];
-        assert.match(v, /\.mp4$/);
-        assert.ok(statSync(new URL(v, ROOT)).size <= 2 * 1024 * 1024, v);
-    }
+    const videos = videosDesPages();
+    assert.ok(videos.length > 0, 'aucune vidéo citée par les pages');
+    assert.deepEqual(videos.map(v => ecartVideo(v)).filter(Boolean), []);
+});
+
+test('témoin : vidéo de 2 Mo plus un octet ou en .webm signalée, 2 Mo pile et chemin depuis la racine acceptés', () => {
+    const DEUX_MO = 2 * 1024 * 1024;
+    assert.equal(ecartVideo('assets/video/x.mp4', DEUX_MO + 1), `assets/video/x.mp4 : ${DEUX_MO + 1} octets (> 2 Mo)`);
+    assert.equal(ecartVideo('assets/video/x.mp4', DEUX_MO), null);
+    assert.equal(ecartVideo('assets/video/x.webm', 10), 'assets/video/x.webm : pas un mp4');
+    assert.equal(ecartVideo('/assets/video/sniper.mp4'), null);
 });
 
 /* ─── Badges et boutons de démo : place et forme ───────────
@@ -84,6 +132,8 @@ export function ecartsSuperpositions(doc, { cadre, formes }) {
                 && use.length === 1 && use[0].tag === 'use' && use[0].attrs.href === SPRITE + icone;
             if (!iconeOk) out.push(`${id} : ${mot} sans l'icône ${icone} décorative seule`);
             if (norm(text(n)) !== mot) out.push(`${id} : ${mot} écrit « ${norm(text(n))} »`);
+            // Un bouton sans type est un bouton d'envoi : type="button" exigé.
+            if (n.tag === 'button' && n.attrs.type !== 'button') out.push(`${id} : ${mot} sans type="button"`);
         }
     }
     return out;
@@ -111,6 +161,9 @@ const DEFAUTS_SUPERPOSITIONS = [
     ['bouton de démo d\'AITHAN après l\'image', 'mesprojets.html',
         s => s.replace(/(<button type="button" class="play-demo"\s+data-video="assets\/video\/aithan\.mp4"(?:(?!<\/button>)[\s\S])*<\/button>)(\s*)(<img [^>]*>)/, '$3$2$1'),
         'aithan : DÉMO VIDÉO pas en tête'],
+    ['bouton de démo d\'AITHAN sans type', 'mesprojets.html',
+        s => s.replace(/<button type="button"(\s+class="play-demo"\s+data-video="assets\/video\/aithan\.mp4")/, '<button$1'),
+        'aithan : DÉMO VIDÉO sans type="button"'],
     ['icône du bouton de démo d\'AITHAN montrée aux lecteurs d\'écran', 'mesprojets.html',
         s => s.replace(/(data-video="assets\/video\/aithan\.mp4"[^>]*>\s*<svg class="icon") aria-hidden="true"/, '$1'),
         'aithan : DÉMO VIDÉO sans l\'icône i-play']
