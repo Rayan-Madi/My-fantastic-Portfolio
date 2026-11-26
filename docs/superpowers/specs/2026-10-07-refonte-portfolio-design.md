@@ -330,7 +330,7 @@ par Rayan avant publication.
   montée à partir des plans bruts filmés dans le moteur par la session
   Motion-Design pour la bande-annonce, refilmés le 25/11 sur le jeu du lot 3 : quatre missions,
   l'enquête, puis le tir, sans texte ni son. Titre de la lightbox : « plans
-  filmés dans le moteur du jeu » (caméra de bande-annonce, interface cachée).
+  filmés dans le moteur du jeu » (caméra de bande-annonce ; du jeu, seuls la lunette et le repère de cible restent à l'image).
   La vignette est une image propre du même tournage (mission 1, le marché, de jour),
   1280×800. Règles de Rayan respectées : aucun corps de la femme ni de la fille,
   pas de calque « CIBLE NEUTRALISÉE ».
