@@ -875,7 +875,8 @@ function fitProblems(replace = {}) {
         const maxI = getI('max-height') === 'none' ? Infinity : px(getI('max-height'), ch, view) - (borderBox ? chromeY : 0);
         // Titre : une ligne de font-size × line-height, plus ses marges
         const fontSize = px(getT('font-size'), 16, view);
-        const lh = getT('line-height') ?? /\/\s*(\S+)/.exec(getT('font') ?? '')?.[1];
+        // Le raccourci font est lu par la cascade (fontParts) : une seule lecture.
+        const lh = getT('line-height');
         const lineH = /^\d*\.?\d+$/.test(lh ?? '') ? Number(lh) * fontSize : px(lh, fontSize, view);
         const titleBlock = px(getT('margin-top'), icw, view) + lineH + px(getT('margin-bottom'), icw, view);
         for (const clip of clips) {
@@ -949,4 +950,39 @@ test('mise en page de la lightbox : vidéo plafonnée en dvh, largeur auto, sans
     const variant = brokenRule('.video-lightbox video', swap('width: 100%; min-height: 0;',
         'width: auto; max-width: 100%; max-height: calc(100dvh - 44px - 34px - 22.5px); margin: 0 auto;'), inner[PROJETS_CSS]);
     assert.deepEqual(fitProblems(variant), []);
+});
+
+/* ─── Sans JavaScript ──────────────────────────────────────
+   Seul video-lightbox.js relie les boutons « DÉMO VIDÉO » au lecteur : sans
+   JavaScript, ils restaient visibles et ne faisaient rien (revue finale du
+   lot 2), alors que le site doit rester utilisable sans lui. Ils sont
+   masqués tant que html n'a pas la classe js (posée en tête de page), et
+   visibles avec. */
+export function ecartsSansJs(doc, rules = pageRules(doc)) {
+    const out = [], html = byTag(doc, 'html')[0], avant = html.attrs.class;
+    try {
+        for (const js of [false, true]) {
+            html.attrs.class = js ? 'js' : '';
+            for (const b of byClass(doc, 'play-demo')) {
+                for (const width of [375, 1440]) {
+                    const d = cascaded(rules, b, 'display', { width }) ?? 'inline';
+                    if (js === (d === 'none')) out.push(`${js ? 'avec' : 'sans'} JS, ${width} px, ${b.attrs['data-video']} : display ${d}`);
+                }
+            }
+        }
+    } finally {
+        html.attrs.class = avant;
+    }
+    return out;
+}
+
+test('Projets : boutons de démo masqués sans JavaScript, visibles avec', () => {
+    const doc = loadPage(PAGE);
+    assert.ok(byClass(doc, 'play-demo').length > 0, 'aucun bouton de démo');
+    assert.deepEqual(ecartsSansJs(doc), []);
+});
+
+test('témoin : boutons de démo masqués aussi avec JavaScript, signalés', () => {
+    const doc = loadPage(PAGE), css = `${readText(PROJETS_CSS)}\n.play-demo { display: none; }\n`;
+    assert.ok(ecartsSansJs(doc, pageRules(doc, { [PROJETS_CSS]: css })).some(e => e.startsWith('avec JS, 1440 px, assets/video/aithan.mp4 : display none')));
 });

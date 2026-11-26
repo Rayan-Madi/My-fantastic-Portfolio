@@ -74,6 +74,8 @@
     cursor: pointer;
     transition: box-shadow .3s var(--ease), transform .25s var(--ease);
 }
+/* Sans JavaScript, rien ne relie le bouton au lecteur : masqué. */
+html:not(.js) .play-demo { display: none; }
 .play-demo:hover, .play-demo:focus-visible {
     box-shadow: 0 0 0 3px rgba(244, 63, 110, .16);
     transform: translateY(-1px);

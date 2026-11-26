@@ -1,12 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
-import { loadPage, parseHTML, all, byClass, byTag, byId, descendants, text, norm, readText, idsIn } from './helpers/html.mjs';
+import { loadPage, parseHTML, all, byClass, byTag, byId, descendants, text, norm, readText } from './helpers/html.mjs';
 import { matches } from './helpers/cascade.mjs';
 import { SCENE, pageModule, runPageModule, runScene } from './helpers/scene.mjs';
 
 export const ACCUEIL = ['sniper', 'aithan', 'femed', 'battle'];
 const COULEURS = { sniper: '#35d6e8', aithan: '#9a58eb', femed: '#f5436f', battle: '#35d6e8' };
+// Ligne des technologies de chaque vignette, et technologies de chaque nœud (brief de la tâche 4).
+const TECHNOS = { sniper: 'THREE.JS · WEBGL', aithan: 'PYTHON · OLLAMA', femed: 'PHP · WORDPRESS', battle: 'PYTHON · FLASK' };
+const PILES = { sniper: 'Three.js, WebGL, multijoueur', aithan: 'Python, Ollama, IA locale', femed: 'PHP, WordPress, en ligne', battle: 'Python, Flask, MySQL' };
 
 const moduleAccueil = () => pageModule('index.html');
 
@@ -21,19 +24,38 @@ function selecteur(sel) {
     return n => matches(n, sel);
 }
 
-// Élément doublé : dataset tiré des data-*, écouteurs notés, declencher(ev) les appelle.
+// Élément doublé : dataset tiré des data-*, attributs lus comme dans le
+// navigateur (getAttribute, hasAttribute), écouteurs notés, declencher(ev)
+// les appelle.
 function elementFactice(n) {
     const ecouteurs = {};
     const dataset = Object.fromEntries(Object.entries(n.attrs).filter(([k]) => k.startsWith('data-'))
         .map(([k, v]) => [k.slice(5).replace(/-(\w)/g, (_, c) => c.toUpperCase()), v]));
-    return { dataset, addEventListener: (ev, fn) => { (ecouteurs[ev] ??= []).push(fn); }, declencher: ev => (ecouteurs[ev] ?? []).forEach(f => f()) };
+    return {
+        dataset,
+        getAttribute: k => n.attrs[k] ?? null,
+        hasAttribute: k => k in n.attrs,
+        addEventListener: (ev, fn) => { (ecouteurs[ev] ??= []).push(fn); },
+        declencher: ev => (ecouteurs[ev] ?? []).forEach(f => f())
+    };
 }
+
+/* NodeList, comme querySelectorAll la rend dans le navigateur : length,
+   item(i), accès par indice, forEach et itération, mais ni map ni filter.
+   Un vrai tableau laissait passer un survol réécrit en .map(), qui lève une
+   TypeError dans le navigateur (revue finale du lot 2). */
+const NODELIST = {
+    item(i) { return this[i] ?? null; },
+    forEach(fn, ctx) { for (let i = 0; i < this.length; i++) fn.call(ctx, this[i], i, this); },
+    *[Symbol.iterator]() { for (let i = 0; i < this.length; i++) yield this[i]; }
+};
+const listeDeNoeuds = elements => Object.assign(Object.create(NODELIST), elements, { length: elements.length });
 
 // Un même élément de la page rend toujours la même doublure.
 function documentFactice(doc) {
     const doublures = new Map();
     const doubler = n => { if (!doublures.has(n)) doublures.set(n, elementFactice(n)); return doublures.get(n); };
-    return { doubler, document: { getElementById: id => ({ id }), querySelectorAll: sel => all(doc, selecteur(sel)).map(doubler) } };
+    return { doubler, document: { getElementById: id => ({ id }), querySelectorAll: sel => listeDeNoeuds(all(doc, selecteur(sel)).map(doubler)) } };
 }
 
 // Options que le module de l'accueil passe à initScene (runPageModule,
@@ -60,8 +82,9 @@ function ecartsVignettes(accueil, projets) {
     return byClass(accueil, 'project-card').flatMap(carte => {
         const id = carte.attrs['data-project'], fiche = id ? byId(projets, id) : null, out = [];
         if (!fiche) return [`${id} : fiche absente`];
-        const vue = { titre: titreDe(byTag(carte, 'h3')[0]), ...imageDe(carte) };
-        const attendue = { titre: titreDe(byTag(fiche, 'h2')[0]), ...imageDe(byClass(fiche, 'project-media')[0] ?? fiche) };
+        const technos = n => n ? norm(text(n)) : null;
+        const vue = { titre: titreDe(byTag(carte, 'h3')[0]), ...imageDe(carte), technos: technos(byTag(byClass(carte, 'project-title')[0] ?? carte, 'p')[0]) };
+        const attendue = { titre: titreDe(byTag(fiche, 'h2')[0]), ...imageDe(byClass(fiche, 'project-media')[0] ?? fiche), technos: TECHNOS[id] ?? null };
         if (!isDeepStrictEqual(vue, attendue)) out.push(`${id} : ${JSON.stringify(vue)}, fiche ${JSON.stringify(attendue)}`);
         const lus = [text(carte), ...[...descendants(carte)].flatMap(n => LUS.map(a => n.attrs[a] ?? ''))];
         if (lus.some(s => s.includes('—'))) out.push(`${id} : tiret cadratin`);
@@ -77,7 +100,8 @@ const DEFAUTS_VIGNETTES = [
     ['ancien texte de remplacement de FEMED', s => s.replace('alt="FEMED, carte des associations membres"', 'alt="FEMED, site d\'une ONG internationale"')],
     ['vignette AITHAN avec l\'image de Sniper', s => s.replace('src="assets/img/aithan.webp"', 'src="assets/img/sniper.webp"')],
     ['tiret cadratin dans un texte de remplacement', s => s.replace('alt="Battle of Roles, jeu', 'alt="Battle of Roles — jeu')],
-    ['tiret cadratin dans la ligne des technologies', s => s.replace('<p>PYTHON · OLLAMA</p>', '<p>PYTHON — OLLAMA</p>')]
+    ['tiret cadratin dans la ligne des technologies', s => s.replace('<p>PYTHON · OLLAMA</p>', '<p>PYTHON — OLLAMA</p>')],
+    ['mauvaise pile dans la ligne des technologies d\'AITHAN', s => s.replace('<p>PYTHON · OLLAMA</p>', '<p>PYTHON · FLASK</p>')]
 ];
 for (const [nom, defaut] of DEFAUTS_VIGNETTES) {
     test(`témoin des vignettes : ${nom} est signalé`, () => {
@@ -87,19 +111,41 @@ for (const [nom, defaut] of DEFAUTS_VIGNETTES) {
     });
 }
 
-test('nœuds de galaxie : mêmes identifiants, liens vers les fiches, couleur par catégorie', () => {
+/* Nœuds : identifiant, lien, couleur, nom (le titre de la fiche en
+   capitales) et technologies, par identifiant. */
+export function ecartsNoeuds(nodes, projets = loadPage('mesprojets.html')) {
+    const out = [];
+    for (const n of nodes) {
+        const fiche = byId(projets, n.id), titre = fiche ? titreDe(byTag(fiche, 'h2')[0]) : null;
+        if (!fiche) { out.push(`${n.id} : fiche absente`); continue; }
+        if (n.url !== `mesprojets.html#${n.id}`) out.push(`${n.id} : url ${n.url}`);
+        if (n.color !== COULEURS[n.id]) out.push(`${n.id} : couleur ${n.color}`);
+        if (n.name !== titre?.toUpperCase()) out.push(`${n.id} : nom ${n.name}, fiche ${titre}`);
+        if (n.stack !== PILES[n.id]) out.push(`${n.id} : technologies ${n.stack}`);
+        if (/—/.test(`${n.name} ${n.stack}`)) out.push(`${n.id} : tiret cadratin`);
+    }
+    return out;
+}
+
+test('nœuds de galaxie : mêmes identifiants, liens vers les fiches, couleur par catégorie, nom et technologies', () => {
     const appel = optionsAccueil();
     // Array.from : le tableau du module vient du contexte vm (autre Array.prototype),
     // deepEqual le refuserait même à contenu égal.
     assert.deepEqual(Array.from(appel.nodes, n => n.id), ACCUEIL);
-    const fiches = idsIn(readText('mesprojets.html'));
-    for (const n of appel.nodes) {
-        assert.equal(n.url, `mesprojets.html#${n.id}`);
-        assert.ok(fiches.has(n.id), `fiche #${n.id} absente`);
-        assert.equal(n.color, COULEURS[n.id], n.id);
-        assert.doesNotMatch(`${n.name} ${n.stack}`, /—/);
-    }
+    assert.deepEqual(ecartsNoeuds(appel.nodes), []);
 });
+
+const DEFAUTS_NOEUDS = [
+    ['AITHAN renommé JARVIS', "name: 'AITHAN',", "name: 'JARVIS',", 'aithan : nom JARVIS, fiche AITHAN'],
+    ['mauvaise pile pour AITHAN', "stack: 'Python, Ollama, IA locale',", "stack: 'Python, Flask, MySQL',", 'aithan : technologies Python, Flask, MySQL']
+];
+for (const [nom, de, vers, attendu] of DEFAUTS_NOEUDS) {
+    test(`témoin des nœuds : ${nom}, est signalé`, () => {
+        const src = moduleAccueil(), casse = src.replace(de, vers);
+        assert.notEqual(casse, src, 'le défaut doit modifier le module de l\'accueil');
+        assert.deepEqual(ecartsNoeuds(optionsAccueil(casse).nodes), [attendu]);
+    });
+}
 
 /* ─── Survol : scène factice rangée à l'envers des vignettes ──
    Les nœuds factices sont dans l'ordre inverse des vignettes de la page :
@@ -128,19 +174,35 @@ test('survol d\'une vignette : allume le nœud de même identifiant, quel que so
     assert.deepEqual(survol(), ATTENDU);
 });
 
+// Le survol joué ; un module qui plante (comme il planterait dans le navigateur) rend « plante : … ».
+const survolOuErreur = src => { try { return survol(src); } catch (e) { return `plante : ${e.message}`; } };
+
 const DEFAUTS_SURVOL = [
     ['lien par position (galaxy.objs[i])', s => s.replace('.forEach(card => {', '.forEach((card, i) => {').replace(/galaxy\.objs\.find\([^;]+;/, 'galaxy.objs[i];')],
     ['faute dans le sélecteur des vignettes', s => s.replace("'.project-card[data-project]'", "'.project-card[data-projet]'")],
     ['blur retiré', s => s.replace("['mouseleave', 'blur']", "['mouseleave']")],
-    ['mouseleave retiré', s => s.replace("['mouseleave', 'blur']", "['blur']")]
+    ['mouseleave retiré', s => s.replace("['mouseleave', 'blur']", "['blur']")],
+    ['méthode de tableau sur la NodeList (.map)', s => s.replace('.forEach(card => {', '.map(card => {')],
+    ['méthode de tableau sur la NodeList (.filter)', s => s.replace('.forEach(card => {', '.filter(Boolean).forEach(card => {')]
 ];
 for (const [nom, defaut] of DEFAUTS_SURVOL) {
     test(`témoin du survol : ${nom} est signalé`, () => {
         const src = moduleAccueil(), casse = defaut(src);
         assert.notEqual(casse, src, 'le défaut doit modifier le module de l\'accueil');
-        assert.notDeepEqual(survol(casse), ATTENDU);
+        assert.notDeepEqual(survolOuErreur(casse), ATTENDU);
     });
 }
+
+// Même comportement dans le navigateur : la doublure doit le juger pareil.
+test('survol : identifiant lu par getAttribute, ou cartes parcourues par for…of, même résultat', () => {
+    const src = moduleAccueil();
+    for (const autre of [src.replace('card.dataset.project', 'card.getAttribute(\'data-project\')'),
+        src.replace(/document\.querySelectorAll\('\.project-card\[data-project\]'\)\.forEach\(card => \{([\s\S]*?)\n(\s*)\}\);/, 'for (const card of document.querySelectorAll(\'.project-card[data-project]\')) {$1\n$2}')
+            .replace('if (!node) return;', 'if (!node) continue;')]) {
+        assert.notEqual(autre, src, 'le module doit changer');
+        assert.deepEqual(survol(autre), ATTENDU);
+    }
+});
 
 /* La doublure lit le sélecteur du module avec matches, le moteur de
    sélecteurs partagé des tests (helpers/cascade.mjs) : une écriture
@@ -203,7 +265,9 @@ for (const [nom, remplacement] of DEFAUTS_ETIQUETTE) {
 /* Halos : deux halos qui se chevauchent se fondent en une seule tache et
    l'on ne voit plus qu'un nœud. Rayon d'un halo : la moitié de la taille
    du sprite que scene.js pose (scale.setScalar) ; distance mesurée au sol
-   (x, z). */
+   (x, z) seulement. La caméra tourne et la vue est en perspective : deux
+   nœuds éloignés au sol peuvent encore se recouvrir à l'écran quand ils
+   s'alignent avec elle, ce que ce test ne mesure pas. */
 function chevauchements(src = moduleAccueil()) {
     const appel = optionsAccueil(src);
     const halos = runScene(appel).halos();
@@ -216,7 +280,7 @@ function chevauchements(src = moduleAccueil()) {
     return out;
 }
 
-test('nœuds de galaxie, scène exécutée : un halo par nœud, aucun ne chevauche un autre', () => {
+test('nœuds de galaxie, scène exécutée : un halo par nœud, aucun ne chevauche un autre au sol (x, z)', () => {
     assert.deepEqual(chevauchements(), []);
 });
 

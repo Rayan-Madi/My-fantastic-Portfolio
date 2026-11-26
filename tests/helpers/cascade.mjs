@@ -202,8 +202,13 @@ const EASING = /^(?:ease(?:-in|-out|-in-out)?|linear|step-start|step-end|normal|
 const eachTransition = (v, pick) => splitList(v).map(item => pick(tokens(item))).join(', ');
 
 // font : [style || variante || graisse || étirement]? taille [/ hauteur de
-// ligne]? famille. Ce que le raccourci ne nomme pas revient à normal ; un
-// mot-clé système (caption, menu…) n'est pas géré.
+// ligne]? famille. Seules quatre propriétés longues en sont tirées
+// (font-size, font-weight, line-height, font-family, voir SHORTHANDS) :
+// pour elles, ce que le raccourci ne nomme pas revient à normal.
+// font-style, font-variant et font-stretch n'en sont pas tirés : un font
+// posé après eux ne les remet pas à normal ici, comme il le ferait dans le
+// navigateur (aucun test ne les lit). Un mot-clé système (caption, menu…)
+// n'est pas géré.
 const WEIGHT = /^(bold|bolder|lighter|[1-9]\d{0,2}|1000)$/i;
 function fontParts(v) {
     const t = tokens(v), i = t.findIndex(x => SIZE.test(x));

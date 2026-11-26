@@ -410,5 +410,8 @@ test('module de page exécuté : import de la scène retiré, options reçues, s
     runPageModule(page, { galaxy: { objs: [1, 2] }, document: { getElementById: id => ({ id }), querySelectorAll: () => cartes } });
     assert.equal(cartes[0].vu, 2);
     assert.throws(() => runPageModule('initScene({});'), /import de initScene introuvable/);
-    assert.throws(() => runPageModule(`${SCENE_LINE}\nimport { x } from './y.js';`), /Cannot use import statement/);
+    // Refusé parce que vm le lit comme une erreur de syntaxe : le type est
+    // vérifié, pas le texte de V8. Par son nom : l'erreur vient du contexte
+    // vm, une autre SyntaxError que celle d'ici.
+    assert.throws(() => runPageModule(`${SCENE_LINE}\nimport { x } from './y.js';`), e => e?.name === 'SyntaxError');
 });

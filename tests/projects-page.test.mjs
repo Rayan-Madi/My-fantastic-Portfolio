@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { loadPage, byClass, byTag, byId, all, hasClass, text, norm, parseHTML, fileExists, readText } from './helpers/html.mjs';
-import { pageRules } from './helpers/css.mjs';
+import { loadCSS, pageRules } from './helpers/css.mjs';
 import { cascaded } from './helpers/cascade.mjs';
 
 export const FICHES = ['sniper', 'aithan', 'femed', 'battle', 'toutnight'];
@@ -39,6 +39,9 @@ export function problemesFiche(fiche) {
     const e = entrees(fiche);
     if (!e) return ['pas de dl.project-facts'];
     if (JSON.stringify(e.dt) !== JSON.stringify(LIBELLES)) p.push(`libellés ${e.dt.join(' / ')}`);
+    // Chaque libellé suivi de son entrée : dt, dd, dt, dd, dt, dd.
+    const ordre = byClass(fiche, 'project-facts')[0].children.filter(n => !n.tag.startsWith('#')).map(n => n.tag).join(' ');
+    if (ordre !== 'dt dd dt dd dt dd') p.push(`libellés et entrées pas en paires (${ordre})`);
     for (const d of e.dd) if ([...d].length > 140 || !d) p.push(`entrée de ${[...d].length} caractères`);
     if (!byClass(fiche, 'project-kicker').length || !byTag(fiche, 'h2').length) p.push('sur-titre ou titre absent');
     return p;
@@ -49,6 +52,9 @@ test('témoin : une fiche à pavé ou trop longue est refusée', () => {
     const long = 'x'.repeat(141);
     const doc = parseHTML(`<article><p class="project-kicker">A</p><h2>B</h2><dl class="project-facts"><dt>Contexte</dt><dd>${long}</dd><dt>Mon rôle</dt><dd>a</dd><dt>Résultat</dt><dd>b</dd></dl></article>`);
     assert.match(problemesFiche(doc).join(), /141 caractères/);
+    // Libellés et entrées justes, mais mal appariés : « Contexte » sans entrée.
+    const desordre = parseHTML('<article><p class="project-kicker">A</p><h2>B</h2><dl class="project-facts"><dt>Contexte</dt><dt>Mon rôle</dt><dd>a</dd><dd>b</dd><dt>Résultat</dt><dd>c</dd></dl></article>');
+    assert.deepEqual(problemesFiche(desordre), ['libellés et entrées pas en paires (dt dt dd dd dt dd)']);
 });
 
 test('cinq fiches dans l\'ordre, Sniper en tête sans reveal', () => {
@@ -67,10 +73,23 @@ for (const id of FICHES) {
     });
 }
 
+export const lienDocker = doc => {
+    const a = byTag(byId(doc, 'toutnight'), 'a').find(a => a.attrs.href === 'https://github.com/Rayan-Madi/Tout-Night-Version-Docker-');
+    return a ? { texte: norm(text(a)), target: a.attrs.target, rel: a.attrs.rel } : null;
+};
+
 test('Tout Night : lien vers la version Docker', () => {
     const liens = byTag(byId(page(), 'toutnight'), 'a').map(a => a.attrs.href);
     assert.ok(liens.includes('https://github.com/Rayan-Madi/Tout-Night-'));
-    assert.ok(liens.includes('https://github.com/Rayan-Madi/Tout-Night-Version-Docker-'));
+    // Brief, étape 8 : le lien « VERSION DOCKER », dans un nouvel onglet comme les autres.
+    assert.deepEqual(lienDocker(page()), { texte: 'VERSION DOCKER', target: '_blank', rel: 'noopener' });
+});
+
+test('témoin : lien Docker renommé GITHUB et ouvert sur place, signalé', () => {
+    const src = readText('mesprojets.html');
+    const casse = src.replace(/(Tout-Night-Version-Docker-") target="_blank" rel="noopener"(>[\s\S]*?)VERSION DOCKER/, '$1$2GITHUB');
+    assert.notEqual(casse, src, 'le défaut doit modifier la page');
+    assert.deepEqual(lienDocker(parseHTML(casse)), { texte: 'GITHUB', target: undefined, rel: undefined });
 });
 
 test('phrase sur l\'IA sous le titre, dans le premier écran', () => {
@@ -107,6 +126,11 @@ for (const [nom, fichier, motif] of TRACES) {
         assert.deepEqual(traces(fichier, motif), []);
     });
 }
+
+// Le pavé .desc a quitté les fiches (tâche 3) : ses règles aussi.
+test('plus aucune trace : règles .desc dans projets.css', () => {
+    assert.deepEqual(loadCSS('assets/css/projets.css').flatMap(r => r.selectors).filter(s => /\.desc(?![\w-])/.test(s)), []);
+});
 
 test('témoin : sniper.jpg remis dans le dossier, ou cité par le prototype, signalé', () => {
     assert.deepEqual(traces('assets/img/sniper.jpg', /sniper\.jpg/i, { existe: () => true }), ['assets/img/sniper.jpg existe encore']);
@@ -360,14 +384,23 @@ const MISE_EN_PAGE = [
     ['dt', 'color', 'var(--muted)', 'var(--muted)'],
     ['dd', 'margin-left', '0', '0'],
     ['dd', 'margin-bottom', '0', '10px'],
+    ['dd', 'font-size', '13.5px', '13.5px'],
+    ['dd', 'line-height', '1.65', '1.65'],
+    ['dd', 'color', '#a8b2c0', '#a8b2c0'],
+    ['.project-facts', 'margin-bottom', '16px', '16px'],
+    ['.page-intro', 'font-size', '13.5px', '13.5px'],
+    ['.page-intro', 'line-height', '1.6', '1.6'],
+    ['.page-intro', 'color', '#a8b2c0', '#a8b2c0'],
     ['.page-intro', 'max-width', '60ch', '60ch'],
     ['.page-intro', 'margin-top', '0', '0'],
     ['.page-intro', 'margin-bottom', '10px', '10px']
 ];
 
 // Propriétés héritées : un libellé sans règle prend la police, la taille et
-// la couleur du body, comme dans le navigateur.
-const HERITEES = new Set(['font-family', 'font-weight', 'font-size', 'line-height', 'letter-spacing', 'text-transform', 'color']);
+// la couleur du body, comme dans le navigateur. Pas letter-spacing : en em,
+// il hérite en longueur calculée sur l'ancêtre ; le brief le pose sur le
+// libellé lui-même, il est donc lu là.
+const HERITEES = new Set(['font-family', 'font-weight', 'font-size', 'line-height', 'text-transform', 'color']);
 
 // Valeur comparable : var() résolues, couleur ramenée à rgb().
 function forme(rules, el, v, width) {
@@ -403,7 +436,7 @@ test('CSS : libellés, entrées et phrase sur l\'IA à 11 px au moins et contras
     assert.deepEqual(problemesLisibilite(page()), []);
 });
 
-test('CSS : libellés à gauche sur ordinateur, au-dessus du texte sur téléphone, entrées sans retrait', () => {
+test('CSS : libellés à gauche sur ordinateur, au-dessus du texte sur téléphone, entrées sans retrait ; libellés, entrées et phrase sur l\'IA dans le style du brief', () => {
     assert.deepEqual(problemesMiseEnPage(page()), []);
 });
 
@@ -457,7 +490,30 @@ const DEFAUTS_CSS = [
     ['libellés dans la couleur du texte (contrastée, mais pas celle du brief)', remplace(/(\.project-facts dt \{[^}]*?)color: var\(--muted\);/, '$1color: var(--text);'), place,
         ['1440 px, dt : color = var(--text), attendu var(--muted)'], []],
     ['libellés dans la police du texte', remplace(/(\.project-facts dt \{[^}]*?)var\(--mono\)/, '$1var(--sans)'), place,
-        ['1440 px, dt : font-family = var(--sans), attendu var(--mono)'], []]
+        ['1440 px, dt : font-family = var(--sans), attendu var(--mono)'], []],
+    ['libellés en graisse 400', remplace('font: 600 11px/1.9 var(--mono);', 'font: 400 11px/1.9 var(--mono);'), place,
+        ['1440 px, dt : font-weight = 400, attendu 600'], []],
+    ['libellés en interligne 1.5', remplace('font: 600 11px/1.9 var(--mono);', 'font: 600 11px/1.5 var(--mono);'), place,
+        ['1440 px, dt : line-height = 1.5, attendu 1.9'], []],
+    ['libellés sans espacement des lettres', remplace(/(\.project-facts dt \{[^}]*?)\s*letter-spacing: \.1em;/, '$1'), place,
+        ['1440 px, dt : letter-spacing = undefined, attendu .1em'], []],
+    // En em, l'espacement hérité est une longueur calculée sur l'ancêtre :
+    // 1,5 px depuis .project-body (15 px) au lieu de 1,1 px sur le libellé.
+    ['espacement des lettres posé sur un ancêtre',
+        src => ajoute('.project-body { letter-spacing: .1em; }')(src.replace(/(\.project-facts dt \{[^}]*?)\s*letter-spacing: \.1em;/, '$1')), place,
+        ['1440 px, dt : letter-spacing = undefined, attendu .1em'], []],
+    ['entrées en interligne 1.72 (l\'ancien .desc)', remplace(/(\.project-facts dd \{[^}]*?)line-height: 1\.65;/, '$1line-height: 1.72;'), place,
+        ['1440 px, dd : line-height = 1.72, attendu 1.65'], []],
+    ['entrées à 12 px', remplace(/(\.project-facts dd \{[^}]*?)font-size: 13\.5px;/, '$1font-size: 12px;'), place,
+        ['1440 px, dd : font-size = 12px, attendu 13.5px'], []],
+    ['entrées dans la couleur du texte (contrastée, mais pas celle du brief)', remplace(/(\.project-facts dd \{[^}]*?)color: #a8b2c0;/, '$1color: var(--text);'), place,
+        ['1440 px, dd : color = var(--text), attendu #a8b2c0'], []],
+    ['phrase sur l\'IA en 12px/1.3', remplace(/(\.page-head \.page-intro \{[^}]*?)font-size: 13\.5px;\s*line-height: 1\.6;/, '$1font-size: 12px;\n    line-height: 1.3;'), place,
+        ['1440 px, .page-intro : font-size = 12px, attendu 13.5px', '1440 px, .page-intro : line-height = 1.3, attendu 1.6'], []],
+    ['phrase sur l\'IA dans la couleur du texte', remplace(/(\.page-head \.page-intro \{[^}]*?)color: #a8b2c0;/, '$1color: var(--text);'), place,
+        ['1440 px, .page-intro : color = var(--text), attendu #a8b2c0'], []],
+    ['fiches sans marge basse', remplace(/(\.project-facts \{[^}]*?)margin: 0 0 16px;/, '$1margin: 0;'), place,
+        ['1440 px, .project-facts : margin-bottom = 0, attendu 16px'], []]
 ];
 
 for (const [nom, edit, controle, attendus, absents] of DEFAUTS_CSS) {
