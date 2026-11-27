@@ -467,7 +467,7 @@ l'embauche. Partout, « en recherche d'alternance », « Disponible » et
 - **Contact** : accroche et `og:description` « Un projet, une question
   technique, ou juste envie d'échanger. » ; le bloc « En recherche /
   Alternance 2026 — 2027 / rythme » devient « En alternance » / « Maestro
-  Media, 2026-2027 » / « 3 semaines entreprise, 1 semaine école » ;
+  Media, 2026-2027 » / « 3 semaines entreprise / 1 semaine école » ;
   `description` : « Contacter Rayan Madi, développeur full-stack à Paris, en
   alternance chez Maestro Media. »
 - **CV** : le bouton et le fichier restent (Rayan régénère lui-même le PDF ;
