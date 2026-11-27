@@ -231,11 +231,15 @@ test('visite lancée depuis Projets ou Contact : « On commence par l\'accueil �
 });
 
 test('rechargement : la visite reprend à son étape', () => {
-    const session = stockage({ [CLES.visite]: { step: 1, page: 'accueil', saut: 0 } });
-    const { m } = machine({ session });
-    m.reprendre();
-    assert.deepEqual(m.etat, { nom: 'visite', etape: 1 });
-    assert.equal(m.vue().cible, '#scene-band');
+    // saut absent : il vaut 0 (choix 2).
+    for (const memo of [{ step: 1, page: 'accueil', saut: 0 }, { step: 1, page: 'accueil' }]) {
+        const session = stockage({ [CLES.visite]: memo });
+        const { m } = machine({ session });
+        m.reprendre();
+        assert.deepEqual(m.etat, { nom: 'visite', etape: 1 }, JSON.stringify(memo));
+        assert.equal(m.vue().cible, '#scene-band');
+        assert.equal(m.vue().compteur, '2 / 7', `${JSON.stringify(memo)} : compteur`);
+    }
 });
 
 test('page qui ne correspond pas à l\'étape mémorisée (Précédent, menu) : la visite s\'arrête', () => {
@@ -259,6 +263,24 @@ test('page gardée dans le cache d\'historique : au retour, l\'état est relu et
     assert.deepEqual(m.reprendre(), []);
     assert.equal(m.etat.nom, 'repos');
     assert.equal(session.lu(CLES.visite), null);
+    // En visite (étape 2), lien Projets de la barre : Projets arrête la visite, puis Précédent.
+    const local = stockage(), s = stockage();
+    const a = creerMachine({ scenario, page: 'accueil', local, session: s });
+    ouvrirVisite(a);
+    avancer(a);
+    assert.deepEqual(a.etat, { nom: 'visite', etape: 1 });
+    creerMachine({ scenario, page: 'projets', local, session: s }).reprendre();
+    assert.equal(s.lu(CLES.visite), null, 'visite arrêtée sur Projets');
+    assert.deepEqual(a.reprendre(), []);
+    assert.deepEqual([a.etat.nom, a.vue()], ['repos', null], 'visite arrêtée ailleurs : plus de bulle de visite au retour');
+    // « Quête accomplie ! » laissée ouverte : refermée au retour, sans poser dismissed.
+    const c = machine({ page: 'contact', session: stockage({ [CLES.visite]: { step: 6, page: 'contact', saut: 0 } }) });
+    c.m.reprendre();
+    avancer(c.m);
+    assert.equal(c.m.etat.nom, 'fin');
+    assert.deepEqual(c.m.reprendre(), []);
+    assert.deepEqual([c.m.etat.nom, c.m.vue(), c.m.marqueur()], ['repos', null, '?'], 'fin : retour au repos');
+    assert.equal(c.local.lu(CLES.prefs)?.dismissed, false, 'fin : dismissed non posé par la reprise');
 });
 
 test('cache d\'historique : le masquage choisi sur une autre page est repris au retour, la bulle ouverte gardée sinon (6.4, 6.5)', () => {
