@@ -13,7 +13,8 @@ import { rgb, rgba, composer, contraste } from './helpers/couleurs.mjs';
    « En alternance · Maestro Media », vers le Parcours, précédée d'un point
    orange décoratif (span aria-hidden, sans texte) à 3:1 au moins sur le
    fond de la barre (fond du header composé sur --bg) ; texte à 4,5:1. Plus
-   de point vert dessiné par .nav-status::before. La pastille est masquée
+   de point vert dessiné par .nav-status::before. Le point, de 6 px et rond,
+   précède le texte et reste fixe : ni pulsation ni halo. La pastille est masquée
    sous 980 px : elle est lue à 1024 et 1440 px. */
 const PASTILLE = 'En alternance · Maestro Media';
 const PARCOURS = 'index.html#parcours';
@@ -47,6 +48,7 @@ export function ecartsPastille(page, doc = loadPage(page), rules = pageRules(doc
     else {
         if (point.attrs['aria-hidden'] !== 'true') out.push(`${page} : point sans aria-hidden="true"`);
         if (norm(text(point))) out.push(`${page} : point avec du texte`);
+        if (a.children.find(n => n.tag !== '#text' || norm(n.text)) !== point) out.push(`${page} : le point doit précéder le texte`);
     }
     if (rules.some(r => r.selectors.some(s => /\.nav-status::?before/.test(s)))) out.push(`${page} : .nav-status::before encore là (ancien point vert)`);
     const [header] = byTag(doc, 'header');
@@ -55,8 +57,23 @@ export function ecartsPastille(page, doc = loadPage(page), rules = pageRules(doc
         const texte = rgb(resoudre(rules, doc, cascaded(rules, a, 'color', { width }), width));
         if (contraste(texte, barre) < 4.5) out.push(`${page}, ${width} px : texte à ${contraste(texte, barre).toFixed(2)}:1`);
         if (!point) continue;
-        const c = rgb(resoudre(rules, doc, fondDe(rules, point, width) ?? 'transparent', width));
-        if (!c) { out.push(`${page}, ${width} px : point sans couleur de fond opaque`); continue; }
+        // Point visible, de 6 px, rond et fixe : ni pulsation ni halo (un
+        // point qui pulse dirait « joignable tout de suite »).
+        const du = prop => { const v = cascaded(rules, point, prop, { width }); return v === undefined ? undefined : resoudre(rules, doc, v, width); };
+        if (du('display') === 'none') out.push(`${page}, ${width} px : point masqué (display: none)`);
+        const [large, haut] = [du('width') ?? 'auto', du('height') ?? 'auto'];
+        if (large !== '6px' || haut !== '6px') out.push(`${page}, ${width} px : point de ${large} × ${haut}, 6 × 6 px attendus`);
+        if (du('border-radius') !== '50%') out.push(`${page}, ${width} px : point pas rond (border-radius: ${du('border-radius') ?? 'aucun'})`);
+        for (const prop of ['animation', 'animation-name']) {
+            if (![undefined, 'none'].includes(du(prop))) out.push(`${page}, ${width} px : point animé (${prop}: ${du(prop)})`);
+        }
+        if (![undefined, 'none'].includes(du('box-shadow'))) out.push(`${page}, ${width} px : point avec un halo (box-shadow: ${du('box-shadow')})`);
+        const fond = rgb(resoudre(rules, doc, fondDe(rules, point, width) ?? 'transparent', width));
+        if (!fond) { out.push(`${page}, ${width} px : point sans couleur de fond opaque`); continue; }
+        // Couleur vue : le fond, estompé par l'opacité du point, sur la barre.
+        const o = du('opacity') ?? '1', opacite = /%$/.test(o) ? parseFloat(o) / 100 : Number(o);
+        if (!(opacite >= 0 && opacite <= 1)) throw new Error(`opacité du point non gérée : ${o}`);
+        const c = composer([...fond, opacite], barre);
         if (contraste(c, barre) < 3) out.push(`${page}, ${width} px : point à ${contraste(c, barre).toFixed(2)}:1 sur la barre`);
         const h = teinte(c);
         if (h < 20 || h > 45) out.push(`${page}, ${width} px : point en teinte ${Math.round(h)}°, pas orange`);
@@ -80,16 +97,32 @@ const avecPage = (edit, page = 'index.html') => {
     return ecartsPastille(page, parseHTML(casse));
 };
 
-test('témoin : point vert (ancien « disponible »), signalé ; point en --line, trop pâle, signalé', () => {
+// Les deux largeurs lues, pour un même écart.
+const auxDeux = e => LARGES.map(w => `index.html, ${w} px : ${e}`);
+
+test('témoin : point vert (ancien « disponible »), trop pâle, estompé, masqué, sans taille, carré, qui pulse avec son halo : signalés', () => {
     assert.deepEqual(avecCss(s => `${s}\n.status-dot { background: var(--green); }\n`),
         ['index.html, 1024 px : point en teinte 133°, pas orange', 'index.html, 1440 px : point en teinte 133°, pas orange']);
     assert.deepEqual(avecCss(s => `${s}\n.status-dot { background: var(--line); }\n`).filter(e => e.includes(':1')),
         ['index.html, 1024 px : point à 1.35:1 sur la barre', 'index.html, 1440 px : point à 1.35:1 sur la barre']);
+    // Revue de la tâche 3 : ces défauts passaient. L'ancien halo et sa
+    // pulsation, remis sur le point orange :
+    assert.deepEqual(avecCss(s => `${s}\n.status-dot { box-shadow: 0 0 0 0 rgba(245, 165, 36, .55); animation: pulse 2.6s ease-out infinite; }\n`
+        + '@keyframes pulse { 70% { box-shadow: 0 0 0 7px rgba(245, 165, 36, 0); } }\n'),
+        LARGES.flatMap(w => [`index.html, ${w} px : point animé (animation: pulse 2.6s ease-out infinite)`,
+            `index.html, ${w} px : point avec un halo (box-shadow: 0 0 0 0 rgba(245, 165, 36, .55))`]));
+    assert.deepEqual(avecCss(s => `${s}\n.status-dot { animation-name: pulse; animation-duration: 2.6s; }\n`), auxDeux('point animé (animation-name: pulse)'));
+    assert.deepEqual(avecCss(s => `${s}\n.status-dot { opacity: .2; }\n`), auxDeux('point à 1.47:1 sur la barre'));
+    assert.deepEqual(avecCss(s => `${s}\n.status-dot { display: none; }\n`), auxDeux('point masqué (display: none)'));
+    assert.deepEqual(avecCss(s => s.replace('width: 6px; height: 6px;', '')), auxDeux('point de auto × auto, 6 × 6 px attendus'));
+    assert.deepEqual(avecCss(s => `${s}\n.status-dot { border-radius: 0; }\n`), auxDeux('point pas rond (border-radius: 0)'));
 });
 
-test('témoin : point montré aux lecteurs d\'écran, pastille vers Contact, signalés', () => {
+test('témoin : point montré aux lecteurs d\'écran, point après le texte, pastille vers Contact, signalés', () => {
     assert.deepEqual(avecPage(s => s.replace('<span class="status-dot" aria-hidden="true"></span>En alternance · Maestro Media',
         '<span class="status-dot"></span>En alternance · Maestro Media')), ['index.html : point sans aria-hidden="true"']);
+    assert.deepEqual(avecPage(s => s.replace('<span class="status-dot" aria-hidden="true"></span>En alternance · Maestro Media',
+        'En alternance · Maestro Media<span class="status-dot" aria-hidden="true"></span>')), ['index.html : le point doit précéder le texte']);
     assert.deepEqual(avecPage(s => s.replace('class="nav-status" href="index.html#parcours"', 'class="nav-status" href="contact.html"')),
         ['index.html : mène à contact.html']);
 });
