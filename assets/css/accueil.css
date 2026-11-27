@@ -212,20 +212,6 @@ section { padding: 54px 0; }
 }
 
 /* ─── Parcours ─────────────────────────────────────────── */
-.alternance-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font: 600 10.5px/1 var(--mono);
-    letter-spacing: .08em;
-    color: var(--accent);
-    border: 1px solid rgba(244, 63, 110, .4);
-    background: rgba(244, 63, 110, .07);
-    border-radius: 999px;
-    padding: 8px 14px;
-    margin: 0 0 24px;
-}
-
 .timeline { border-left: 1px solid var(--line); padding-left: 22px; }
 .timeline-item { position: relative; margin-bottom: 24px; }
 .timeline-item:last-child { margin-bottom: 0; }
