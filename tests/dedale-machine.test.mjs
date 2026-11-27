@@ -19,17 +19,25 @@ const bloque = () => ({
     setItem() { throw new Error('SecurityError'); },
     removeItem() { throw new Error('SecurityError'); }
 });
-function machine({ page = 'accueil', local = stockage(), session = stockage(), utilisable } = {}) {
+// utilisable() comme dans dedale.js : la cible d'une autre page est absente, donc inutilisable.
+const surPage = (page, sauf = []) => sel => scenario.visite.some(e => e.page === page && e.cible === sel) && !sauf.includes(sel);
+function machine({ page = 'accueil', local = stockage(), session = stockage(), utilisable = surPage(page) } = {}) {
     return { m: creerMachine({ scenario, page, local, session, utilisable }), local, session };
 }
 const libelles = v => v?.boutons.map(b => b.label);
+// Le bouton de la bulle (choix ou pied) qui porte ce libellé, cliqué : dedale.js envoie son ev.
+const cliquer = (m, label) => {
+    const v = m.vue(), b = [...(v?.boutons ?? []), v?.pied].filter(x => x?.label === label);
+    assert.equal(b.length, 1, `un bouton « ${label} » attendu (état ${m.etat.nom})`);
+    return m.envoyer(b[0].ev);
+};
 // Le bouton qui fait avancer (next ou finish), cliqué.
 const avancer = m => {
     const b = m.vue()?.boutons.find(x => x.type === 'next' || x.type === 'finish');
     assert.ok(b, `aucun bouton pour avancer (état ${m.etat.nom})`);
     return m.envoyer(b.ev);
 };
-const ouvrirVisite = m => { m.envoyer({ type: 'ouvrir' }); return m.envoyer({ type: 'visite' }); };
+const ouvrirVisite = m => { m.envoyer({ type: 'ouvrir' }); return cliquer(m, 'Visite guidée (1 min)'); };
 const DEFAUT = { v: 1, dismissed: false, done: false, hidden: false };
 
 /* ─── Préférences, marqueur, stockage protégé ─────────── */
@@ -72,11 +80,12 @@ test('repos → clic → menu : texte, trois choix, Masquer le guide', () => {
 });
 
 test('menu → Non merci, Échap ou × : repos, dismissed posé et mémorisé, plus de marqueur', () => {
-    for (const ev of [{ type: 'fermer' }, { type: 'echap' }]) {
+    const cas = { 'Non merci': m => cliquer(m, 'Non merci'), 'Échap': m => m.envoyer({ type: 'echap' }), '×': m => m.envoyer({ type: 'fermer' }) };
+    for (const [nom, fermer] of Object.entries(cas)) {
         const { m, local } = machine();
         m.envoyer({ type: 'ouvrir' });
-        assert.deepEqual(m.envoyer(ev), []);
-        assert.equal(m.etat.nom, 'repos', ev.type);
+        assert.deepEqual(fermer(m), [], nom);
+        assert.equal(m.etat.nom, 'repos', nom);
         assert.equal(m.marqueur(), '');
         assert.deepEqual(local.lu(CLES.prefs), { ...DEFAUT, dismissed: true });
         assert.equal(creerMachine({ scenario, page: 'projets', local, session: stockage() }).marqueur(), '', 'mémorisé d\'une page à l\'autre');
@@ -86,23 +95,31 @@ test('menu → Non merci, Échap ou × : repos, dismissed posé et mémorisé, p
 test('menu → questions → réponse → Retour → questions → Retour → menu', () => {
     const { m } = machine();
     m.envoyer({ type: 'ouvrir' });
-    m.envoyer({ type: 'questions' });
+    cliquer(m, 'Une question précise');
     assert.equal(m.etat.nom, 'questions');
     assert.equal(m.vue().texte, '');
     assert.deepEqual(libelles(m.vue()), [...scenario.questions.map(q => q.question), 'Retour']);
     assert.equal(m.vue().pied?.label, 'Masquer le guide', 'questions : Masquer le guide');
-    m.envoyer({ type: 'question', i: 1 });
+    // Chaque question ouvre sa propre réponse ; Retour ramène aux questions.
+    scenario.questions.forEach((q, i) => {
+        cliquer(m, q.question);
+        assert.deepEqual(m.etat, { nom: 'reponse', i }, q.question);
+        assert.equal(m.vue().texte, q.reponse, q.question);
+        cliquer(m, 'Retour');
+        assert.equal(m.etat.nom, 'questions', `${q.question} : Retour`);
+    });
+    cliquer(m, 'Son projet le plus technique ?');
     assert.deepEqual(m.etat, { nom: 'reponse', i: 1 });
     assert.equal(m.vue().texte, 'Line : rendu 3D, IA des personnages et multijoueur, sans moteur de jeu.');
     assert.deepEqual(libelles(m.vue()), ['Voir le projet', 'Retour']);
     assert.equal(m.vue().pied?.label, 'Masquer le guide', 'réponse : Masquer le guide');
-    m.envoyer({ type: 'retour' });
+    cliquer(m, 'Retour');
     assert.equal(m.etat.nom, 'questions');
-    m.envoyer({ type: 'retour' });
+    cliquer(m, 'Retour');
     assert.equal(m.etat.nom, 'menu');
     m.envoyer({ type: 'question', i: 99 });
     assert.equal(m.etat.nom, 'menu', 'question hors liste : ignorée');
-    m.envoyer({ type: 'questions' });
+    cliquer(m, 'Une question précise');
     m.envoyer({ type: 'question', i: 99 });
     assert.equal(m.etat.nom, 'questions', 'question hors liste, depuis les questions : ignorée');
 });
@@ -216,7 +233,7 @@ test('visite complète sur les trois pages : « Quête accomplie ! », done pos�
     assert.equal(m.vue().pied?.label, 'Masquer le guide', 'fin : Masquer le guide');
     assert.equal(local.lu(CLES.prefs)?.done, true, 'done posé à l\'affichage de « Quête accomplie ! »');
     assert.equal(session.lu(CLES.visite), null);
-    m.envoyer({ type: 'fermer' });
+    assert.deepEqual(cliquer(m, 'Fermer'), []);
     assert.deepEqual([m.etat.nom, m.marqueur()], ['repos', '?']);
     assert.equal(local.lu(CLES.prefs)?.dismissed, false, 'fermer après la fin ne pose pas dismissed');
 });
@@ -309,8 +326,12 @@ test('cache d\'historique : le masquage choisi sur une autre page est repris au 
 });
 
 test('étape sautée (cible inutilisable) : compteur ajusté, y compris sur la page suivante', () => {
-    const local = stockage(), session = stockage(), sauf = sel => s => s !== sel;
-    const m = creerMachine({ scenario, page: 'accueil', local, session, utilisable: sauf('#scene-band') });
+    // Les cibles des autres pages sont inutilisables ici : seules celles de la page comptent.
+    const tout = creerMachine({ scenario, page: 'accueil', local: stockage(), session: stockage(), utilisable: surPage('accueil') });
+    ouvrirVisite(tout);
+    assert.equal(tout.vue().compteur, '1 / 7', 'tout est utilisable sur l\'accueil');
+    const local = stockage(), session = stockage();
+    const m = creerMachine({ scenario, page: 'accueil', local, session, utilisable: surPage('accueil', ['#scene-band']) });
     ouvrirVisite(m);
     assert.equal(m.vue().compteur, '1 / 6');
     avancer(m);
@@ -318,13 +339,13 @@ test('étape sautée (cible inutilisable) : compteur ajusté, y compris sur la p
     assert.equal(m.vue().compteur, '2 / 6');
     assert.deepEqual(avancer(m), [{ type: 'naviguer', page: 'projets' }]);
     assert.deepEqual(session.lu(CLES.visite), { step: 3, page: 'projets', saut: 1 });
-    const p = creerMachine({ scenario, page: 'projets', local, session });
+    const p = creerMachine({ scenario, page: 'projets', local, session, utilisable: surPage('projets') });
     p.reprendre();
     assert.equal(p.vue()?.compteur, '3 / 6');
-    const premiere = creerMachine({ scenario, page: 'accueil', local: stockage(), session: stockage(), utilisable: sauf('.profile-card') });
+    const premiere = creerMachine({ scenario, page: 'accueil', local: stockage(), session: stockage(), utilisable: surPage('accueil', ['.profile-card']) });
     ouvrirVisite(premiere);
     assert.deepEqual([premiere.etat.etape, premiere.vue().compteur], [1, '1 / 6']);
-    const relance = creerMachine({ scenario, page: 'accueil', local: stockage(), session: stockage(), utilisable: sauf('#scene-band') });
+    const relance = creerMachine({ scenario, page: 'accueil', local: stockage(), session: stockage(), utilisable: surPage('accueil', ['#scene-band']) });
     ouvrirVisite(relance);
     avancer(relance);
     relance.envoyer({ type: 'quitter' });
@@ -341,11 +362,12 @@ test('dernière étape inutilisable : la visite finit tout de suite', () => {
 });
 
 test('Quitter la visite, Échap ou × : repos, dismissed, visite effacée', () => {
-    for (const ev of [{ type: 'quitter' }, { type: 'echap' }, { type: 'fermer' }]) {
+    const cas = { 'Quitter la visite': m => cliquer(m, 'Quitter la visite'), 'Échap': m => m.envoyer({ type: 'echap' }), '×': m => m.envoyer({ type: 'fermer' }) };
+    for (const [nom, quitter] of Object.entries(cas)) {
         const { m, local, session } = machine();
         ouvrirVisite(m);
-        m.envoyer(ev);
-        assert.equal(m.etat.nom, 'repos', ev.type);
+        assert.deepEqual(quitter(m), [], nom);
+        assert.equal(m.etat.nom, 'repos', nom);
         assert.equal(session.lu(CLES.visite), null);
         assert.equal(local.lu(CLES.prefs)?.dismissed, true);
     }
@@ -378,15 +400,17 @@ test('clic sur Dédale bulle ouverte, pendant une visite comme ailleurs : rien n
     assert.deepEqual([c.m.etat.nom, c.m.vue()?.texte], ['fin', 'Quête accomplie !'], 'fin : le clic ne rouvre pas le menu');
 });
 
-test('Échap à la fin : retour au repos, « ? » gardé, dismissed non posé (choix 7)', () => {
-    const { m, local, session } = machine({ page: 'contact', session: stockage({ [CLES.visite]: { step: 6, page: 'contact', saut: 0 } }) });
-    m.reprendre();
-    avancer(m);
-    assert.equal(m.etat.nom, 'fin');
-    assert.deepEqual(m.envoyer({ type: 'echap' }), []);
-    assert.deepEqual([m.etat.nom, m.vue(), m.marqueur()], ['repos', null, '?']);
-    assert.deepEqual(local.lu(CLES.prefs), { ...DEFAUT, done: true }, 'done gardé, dismissed non posé');
-    assert.equal(session.lu(CLES.visite), null);
+test('Échap à la fin, ou × : retour au repos, « ? » gardé, dismissed non posé (choix 7)', () => {
+    for (const ev of [{ type: 'echap' }, { type: 'fermer' }]) {
+        const { m, local, session } = machine({ page: 'contact', session: stockage({ [CLES.visite]: { step: 6, page: 'contact', saut: 0 } }) });
+        m.reprendre();
+        avancer(m);
+        assert.equal(m.etat.nom, 'fin');
+        assert.deepEqual(m.envoyer(ev), [], ev.type);
+        assert.deepEqual([m.etat.nom, m.vue(), m.marqueur()], ['repos', null, '?'], ev.type);
+        assert.deepEqual(local.lu(CLES.prefs), { ...DEFAUT, done: true }, `${ev.type} : done gardé, dismissed non posé`);
+        assert.equal(session.lu(CLES.visite), null);
+    }
 });
 
 test('→ (suivant) : étape suivante en visite, fin à la dernière, rien ailleurs', () => {
@@ -413,17 +437,20 @@ test('stockage de session indisponible : la bulle dit où est la suite, et la vi
     assert.equal(v.texte, `${scenario.visite[2].texte}\nLa suite de la visite est sur la page Projets`);
     assert.deepEqual(libelles(v), ['Fermer']);
     assert.deepEqual(m.envoyer({ type: 'suivant' }), [], '→ ne part pas');
-    m.envoyer(v.boutons[0].ev);
+    assert.deepEqual(cliquer(m, 'Fermer'), []);
     assert.equal(m.etat.nom, 'repos');
     const p = machine({ page: 'projets', session: bloque() }).m;
     assert.deepEqual(ouvrirVisite(p), []);
     assert.deepEqual(p.vue(), { texte: 'La suite de la visite est sur la page Accueil', boutons: [{ label: 'Fermer', ev: { type: 'fermer' } }] });
-    const sansParcours = machine({ session: bloque(), utilisable: s => s !== '#parcours' }).m;
+    const sansParcours = machine({ session: bloque(), utilisable: surPage('accueil', ['#parcours']) }).m;
     ouvrirVisite(sansParcours);
     avancer(sansParcours);
     const w = sansParcours.vue();
     assert.equal(w?.texte, `${scenario.visite[1].texte}\nLa suite de la visite est sur la page Projets`, 'dernière étape de la page inutilisable : la suite est annoncée une étape plus tôt');
     assert.deepEqual(libelles(w), ['Fermer']);
+    assert.deepEqual(sansParcours.envoyer({ type: 'suivant' }), [], 'dernière étape de la page inutilisable : → ne part pas');
+    assert.deepEqual(cliquer(sansParcours, 'Fermer'), [], 'Fermer ne part pas');
+    assert.equal(sansParcours.etat.nom, 'repos');
 });
 
 /* ─── Réponses : goto, lien, téléchargement (6.7) ─────── */
