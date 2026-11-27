@@ -489,9 +489,9 @@ tournés dans le jeu » ; `aria-label` : « Voir la démo vidéo de Line » ; `a
   le lien vers le dépôt GitHub `Sniper-Game`, qui n'est pas renommé.
 - **Hors périmètre** : le CV en PDF (Rayan) et la description du dépôt GitHub
   (publication, avec son accord).
-- L'étiquette « LINE », plus courte que « SNIPER », peut rentrer dans le cadre à
-  375 px (5.4) : mesuré ; si elle y rentre, l'exception nommée du test de cadre
-  est retirée.
+- Mesuré le 27/11 : LINE ne rentrait pas à 375 px (texte à 39,5 px hors du
+  bord, nœud compris) ; le nœud est rapproché du centre, de x -235 à x -195, et
+  l'exception du test de cadre est retirée.
 
 ### 5.9 Tirets cadratins (26/11)
 

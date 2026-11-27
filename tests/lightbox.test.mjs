@@ -520,7 +520,7 @@ const LIGHTBOX_WITNESSES = [
         ['× : sous-titres : kind=captions srclang=fr label=Français src=assets/video/aithan.vtt default=']],
     ['piste d\'AITHAN posée sur toutes les démos',
         () => broken(LIGHTBOX_JS, 'setCaptions(captions);', "setCaptions('assets/video/aithan.vtt');"),
-        ['Sniper, plans tournés dans le jeu, fond : sous-titres : kind=captions']],
+        ['Line, plans tournés dans le jeu, fond : sous-titres : kind=captions']],
     ['repli sans <dialog> pris même quand showModal() existe',
         () => broken(LIGHTBOX_JS, "typeof lightbox.showModal !== 'function'", 'true'), ['reste fermé après Entrée', 'la page part vers assets/video/']],
     ['script de la lightbox absent de la page',

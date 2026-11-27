@@ -60,7 +60,7 @@ test('témoin : une fiche à pavé ou trop longue est refusée', () => {
     assert.deepEqual(problemesFiche(desordre), ['libellés et entrées pas en paires (dt dt dd dd dt dd)']);
 });
 
-test('cinq fiches dans l\'ordre, Sniper en tête sans reveal', () => {
+test('cinq fiches dans l\'ordre, Line (#sniper) en tête sans reveal', () => {
     const fiches = byClass(page(), 'project-section');
     assert.deepEqual(fiches.map(f => f.attrs.id), FICHES);
     assert.ok(!(fiches[0].attrs.class ?? '').includes('reveal'));
@@ -164,9 +164,9 @@ const COMPTAGE = '5 PROJETS · 3 DÉMOS VIDÉO · 1 EN PRODUCTION';
 
 const FICHE = {
     sniper: {
-        reveal: false, surTitre: 'JEU 3D · CAMPAGNE ET MULTIJOUEUR 1V1', titre: 'Sniper',
-        image: { src: 'assets/img/sniper.webp', alt: 'Sniper, jeu de tir 3D en Three.js' },
-        demo: { video: 'assets/video/sniper.mp4', titre: 'Sniper, plans tournés dans le jeu', label: 'Voir la démo vidéo de Sniper' },
+        reveal: false, surTitre: 'JEU 3D · CAMPAGNE ET MULTIJOUEUR 1V1', titre: 'LINE',
+        image: { src: 'assets/img/sniper.webp', alt: 'Line, jeu de tir 3D en Three.js' },
+        demo: { video: 'assets/video/sniper.mp4', titre: 'Line, plans tournés dans le jeu', label: 'Voir la démo vidéo de Line' },
         enLigne: false,
         pastilles: ['Three.js', 'WebGL', 'JavaScript', 'Web Audio API', 'Node.js', 'WebSocket', 'Vite'],
         liens: ['https://github.com/Rayan-Madi/Sniper-Game']
@@ -278,7 +278,8 @@ const DEFAUTS_PAGE = [
     ['pastille Polylang revenue (décision du 07/10)', remplace('<span>GTranslate</span>', '<span>Polylang</span>'), 'femed : pastilles'],
     ['vignette d\'AITHAN remplacée', remplace('src="assets/img/aithan.webp"', 'src="assets/img/sniper.webp"'), 'aithan : image'],
     ['ancienne vignette de Sniper (sniper.jpg)', remplace('src="assets/img/sniper.webp"', 'src="assets/img/sniper.jpg"'), 'sniper : image'],
-    ['ancien titre de la démo de Sniper', remplace('data-title="Sniper, plans tournés dans le jeu"', 'data-title="Sniper, plans filmés dans le moteur du jeu"'), 'sniper : demo'],
+    ['ancien titre de la démo (Sniper, « moteur »)', remplace('data-title="Line, plans tournés dans le jeu"', 'data-title="Sniper, plans filmés dans le moteur du jeu"'), 'sniper : demo'],
+    ['ancien nom du jeu dans le titre de la fiche (Sniper, avant le 26/11)', remplace('<h2>LINE</h2>', '<h2>Sniper</h2>'), 'sniper : titre'],
     ['reveal retiré de Tout Night', remplace('class="project-section reveal" id="toutnight"', 'class="project-section" id="toutnight"'), 'toutnight : reveal'],
     ['titre d\'AITHAN remplacé', remplace('<h2>AITHAN</h2>', '<h2>JARVIS</h2>'), 'aithan : titre'],
     ['lien d\'AITHAN vers le dépôt d\'origine', remplace('https://github.com/Rayan-Madi/AITHAN"', 'https://github.com/FatihMakes/Mark-XLIX"'), 'aithan : liens'],

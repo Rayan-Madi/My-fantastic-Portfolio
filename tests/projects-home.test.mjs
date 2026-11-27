@@ -349,13 +349,11 @@ const CADRES = [[375, 329, 238], [768, 696.9, 238], [820, 744.2, 238], [1024, 10
 const CHASSE = 6.9;
 const PAS_PAR_TOUR = Math.ceil(2 * Math.PI / .006);   // pas de 1 px glissé
 
-/* SNIPER (x -235, en ligne depuis juillet) sort du cadre de 329 px à
-   375 px, nœud compris, sur un quart du tour environ : écart antérieur au
-   lot 2 et hors du périmètre de ces finitions, où seul AITHAN bouge. Il
-   est attendu ici pour que tout autre nœud, à toute autre largeur, soit
-   signalé ; le jour où SNIPER rentre dans le cadre, ce test tombe et
-   l'exception part. */
-const HORS_CADRE_CONNU = ['375 px : sniper'];
+/* Le nœud de Line (identifiant sniper) était à x -235 et sortait du
+   cadre de 329 px à 375 px (écart antérieur au lot 2, l'étiquette plus
+   courte n'y suffisait pas). Rapproché du centre le 27/11 (spec 5.8), il
+   y rentre : plus aucune exception, tout nœud hors cadre est signalé. */
+const HORS_CADRE_CONNU = [];
 
 function tourDeCamera(src = moduleAccueil()) {
     const appel = optionsAccueil(src);
@@ -391,7 +389,7 @@ test('étiquettes de la galaxie, scène exécutée sur un tour complet : aucun t
     assert.deepEqual(tourDeCamera().recouvrements, []);
 });
 
-test('nœuds de la galaxie, scène exécutée sur un tour complet : chaque nœud et le texte de son étiquette restent dans le cadre, de 375 à 1440 px (SNIPER à 375 px excepté)', () => {
+test('nœuds de la galaxie, scène exécutée sur un tour complet : chaque nœud et le texte de son étiquette restent dans le cadre, de 375 à 1440 px', () => {
     assert.deepEqual(tourDeCamera().horsCadre, HORS_CADRE_CONNU);
 });
 

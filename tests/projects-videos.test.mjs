@@ -25,14 +25,14 @@ for (const [chemin, { son }] of Object.entries(NOUVELLES)) {
     });
 }
 
-test('fiches Sniper et AITHAN : bouton de démo branché sur ces vidéos et leurs affiches', () => {
+test('fiches Line et AITHAN : bouton de démo branché sur ces vidéos et leurs affiches', () => {
     const boutons = Object.fromEntries(all(loadPage('mesprojets.html'), n => hasClass(n, 'play-demo'))
         .map(b => [b.attrs['data-video'], b.attrs]));
     assert.equal(boutons['assets/video/sniper.mp4']?.['data-poster'], 'assets/img/sniper-poster.webp');
     assert.equal(boutons['assets/video/aithan.mp4']?.['data-poster'], 'assets/img/aithan-poster.webp');
     // Revue finale du lot 2 : « filmés dans le moteur du jeu » contredisait la fiche
     // (« écrit en Three.js sans moteur de jeu »).
-    assert.equal(boutons['assets/video/sniper.mp4']['data-title'], 'Sniper, plans tournés dans le jeu');
+    assert.equal(boutons['assets/video/sniper.mp4']['data-title'], 'Line, plans tournés dans le jeu');
     assert.equal(boutons['assets/video/aithan.mp4']['data-title'], 'AITHAN, deux questions et ses réponses (avec le son)');
 });
 
