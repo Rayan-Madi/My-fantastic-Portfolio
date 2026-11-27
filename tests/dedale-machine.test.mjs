@@ -24,7 +24,11 @@ function machine({ page = 'accueil', local = stockage(), session = stockage(), u
 }
 const libelles = v => v?.boutons.map(b => b.label);
 // Le bouton qui fait avancer (next ou finish), cliqué.
-const avancer = m => m.envoyer(m.vue().boutons.find(b => b.type === 'next' || b.type === 'finish').ev);
+const avancer = m => {
+    const b = m.vue()?.boutons.find(x => x.type === 'next' || x.type === 'finish');
+    assert.ok(b, `aucun bouton pour avancer (état ${m.etat.nom})`);
+    return m.envoyer(b.ev);
+};
 const ouvrirVisite = m => { m.envoyer({ type: 'ouvrir' }); return m.envoyer({ type: 'visite' }); };
 const DEFAUT = { v: 1, dismissed: false, done: false, hidden: false };
 
@@ -36,6 +40,7 @@ test('préférences : valeurs par défaut, version 1 seulement, stockage illisib
     assert.deepEqual(lirePrefs(stockage({ dedale: { v: 2, dismissed: true } })), DEFAUT, 'autre version : ignorée');
     assert.deepEqual(lirePrefs(stockage({ dedale: '{pas du json' })), DEFAUT);
     assert.deepEqual(lirePrefs(stockage({ dedale: { v: 1, done: 'oui' } })), DEFAUT, 'seul true compte');
+    assert.deepEqual(lirePrefs(stockage({ dedale: { v: 1, dismissed: 'oui', hidden: 1 } })), DEFAUT, 'seul true compte, dismissed et hidden aussi');
     assert.deepEqual(lirePrefs(bloque()), DEFAUT);
     assert.equal(lire(bloque(), 'x'), null);
     assert.equal(ecrire(bloque(), 'x', 1), false);
@@ -85,10 +90,12 @@ test('menu → questions → réponse → Retour → questions → Retour → me
     assert.equal(m.etat.nom, 'questions');
     assert.equal(m.vue().texte, '');
     assert.deepEqual(libelles(m.vue()), [...scenario.questions.map(q => q.question), 'Retour']);
+    assert.equal(m.vue().pied?.label, 'Masquer le guide', 'questions : Masquer le guide');
     m.envoyer({ type: 'question', i: 1 });
     assert.deepEqual(m.etat, { nom: 'reponse', i: 1 });
     assert.equal(m.vue().texte, 'Line : rendu 3D, IA des personnages et multijoueur, sans moteur de jeu.');
     assert.deepEqual(libelles(m.vue()), ['Voir le projet', 'Retour']);
+    assert.equal(m.vue().pied?.label, 'Masquer le guide', 'réponse : Masquer le guide');
     m.envoyer({ type: 'retour' });
     assert.equal(m.etat.nom, 'questions');
     m.envoyer({ type: 'retour' });
@@ -109,7 +116,7 @@ test('questions et réponse : Échap ou × ramènent au repos, dismissed posé',
             if (jusqua === 'reponse') m.envoyer({ type: 'question', i: 0 });
             m.envoyer(ev);
             assert.equal(m.etat.nom, 'repos', `${jusqua}, ${ev.type}`);
-            assert.equal(local.lu(CLES.prefs).dismissed, true);
+            assert.equal(local.lu(CLES.prefs)?.dismissed, true);
         }
     }
 });
@@ -128,7 +135,7 @@ test('Masquer le guide : masqué, mémorisé, seule la languette le rappelle', (
     assert.equal(autre.etat.nom, 'masque', 'mémorisé d\'une page à l\'autre');
     autre.envoyer({ type: 'afficher' });
     assert.equal(autre.etat.nom, 'repos');
-    assert.equal(local.lu(CLES.prefs).hidden, false);
+    assert.equal(local.lu(CLES.prefs)?.hidden, false);
 });
 
 test('repos : Échap, Retour, Suivant et Quitter sans effet', () => {
@@ -206,11 +213,12 @@ test('visite complète sur les trois pages : « Quête accomplie ! », done pos�
     assert.equal(m.etat.nom, 'visite', 'le CV ne termine pas la visite');
     assert.deepEqual(m.envoyer(terminer.ev), []);
     assert.deepEqual([m.etat.nom, m.vue().texte, libelles(m.vue())], ['fin', 'Quête accomplie !', ['Fermer']]);
-    assert.equal(local.lu(CLES.prefs).done, true, 'done posé à l\'affichage de « Quête accomplie ! »');
+    assert.equal(m.vue().pied?.label, 'Masquer le guide', 'fin : Masquer le guide');
+    assert.equal(local.lu(CLES.prefs)?.done, true, 'done posé à l\'affichage de « Quête accomplie ! »');
     assert.equal(session.lu(CLES.visite), null);
     m.envoyer({ type: 'fermer' });
     assert.deepEqual([m.etat.nom, m.marqueur()], ['repos', '?']);
-    assert.equal(local.lu(CLES.prefs).dismissed, false, 'fermer après la fin ne pose pas dismissed');
+    assert.equal(local.lu(CLES.prefs)?.dismissed, false, 'fermer après la fin ne pose pas dismissed');
 });
 
 test('visite lancée depuis Projets ou Contact : « On commence par l\'accueil », départ aussitôt', () => {
@@ -237,7 +245,7 @@ test('page qui ne correspond pas à l\'étape mémorisée (Précédent, menu) : 
         assert.deepEqual(m.reprendre(), [], JSON.stringify(memo));
         assert.equal(m.etat.nom, 'repos');
         assert.equal(session.lu(CLES.visite), null);
-        assert.equal(local.lu(CLES.prefs).dismissed, true);
+        assert.equal(local.lu(CLES.prefs)?.dismissed, true);
     }
 });
 
@@ -253,7 +261,7 @@ test('page gardée dans le cache d\'historique : au retour, l\'état est relu et
     assert.equal(session.lu(CLES.visite), null);
 });
 
-test('cache d\'historique : le masquage choisi sur une autre page est repris au retour (6.4, 6.5)', () => {
+test('cache d\'historique : le masquage choisi sur une autre page est repris au retour, la bulle ouverte gardée sinon (6.4, 6.5)', () => {
     const local = stockage();
     const a = creerMachine({ scenario, page: 'accueil', local, session: stockage() });
     const p = creerMachine({ scenario, page: 'projets', local, session: stockage() });
@@ -265,6 +273,14 @@ test('cache d\'historique : le masquage choisi sur une autre page est repris au 
     a.reprendre();
     assert.equal(a.etat.nom, 'repos', 'réaffiché sur Projets : réaffiché au retour');
     a.envoyer({ type: 'ouvrir' });
+    a.reprendre();
+    assert.equal(a.etat.nom, 'menu', 'menu laissé ouvert, guide affiché : gardé au retour');
+    a.envoyer({ type: 'questions' });
+    a.reprendre();
+    assert.equal(a.etat.nom, 'questions', 'questions laissées ouvertes : gardées au retour');
+    a.envoyer({ type: 'question', i: 0 });
+    a.reprendre();
+    assert.deepEqual(a.etat, { nom: 'reponse', i: 0 }, 'réponse laissée ouverte : gardée au retour');
     masquer();
     a.reprendre();
     assert.deepEqual([a.etat.nom, a.vue()], ['masque', null], 'bulle laissée ouverte : masqué aussi');
@@ -282,10 +298,16 @@ test('étape sautée (cible inutilisable) : compteur ajusté, y compris sur la p
     assert.deepEqual(session.lu(CLES.visite), { step: 3, page: 'projets', saut: 1 });
     const p = creerMachine({ scenario, page: 'projets', local, session });
     p.reprendre();
-    assert.equal(p.vue().compteur, '3 / 6');
+    assert.equal(p.vue()?.compteur, '3 / 6');
     const premiere = creerMachine({ scenario, page: 'accueil', local: stockage(), session: stockage(), utilisable: sauf('.profile-card') });
     ouvrirVisite(premiere);
     assert.deepEqual([premiere.etat.etape, premiere.vue().compteur], [1, '1 / 6']);
+    const relance = creerMachine({ scenario, page: 'accueil', local: stockage(), session: stockage(), utilisable: sauf('#scene-band') });
+    ouvrirVisite(relance);
+    avancer(relance);
+    relance.envoyer({ type: 'quitter' });
+    ouvrirVisite(relance);
+    assert.equal(relance.vue()?.compteur, '1 / 6', 'visite quittée puis relancée : les étapes sautées repartent de zéro');
 });
 
 test('dernière étape inutilisable : la visite finit tout de suite', () => {
@@ -293,7 +315,7 @@ test('dernière étape inutilisable : la visite finit tout de suite', () => {
     const m = creerMachine({ scenario, page: 'contact', local, session, utilisable: () => false });
     m.reprendre();
     assert.equal(m.etat.nom, 'fin');
-    assert.equal(local.lu(CLES.prefs).done, true);
+    assert.equal(local.lu(CLES.prefs)?.done, true);
 });
 
 test('Quitter la visite, Échap ou × : repos, dismissed, visite effacée', () => {
@@ -303,8 +325,46 @@ test('Quitter la visite, Échap ou × : repos, dismissed, visite effacée', () =
         m.envoyer(ev);
         assert.equal(m.etat.nom, 'repos', ev.type);
         assert.equal(session.lu(CLES.visite), null);
-        assert.equal(local.lu(CLES.prefs).dismissed, true);
+        assert.equal(local.lu(CLES.prefs)?.dismissed, true);
     }
+});
+
+test('clic sur Dédale bulle ouverte, pendant une visite comme ailleurs : rien ne se ferme ni ne change (choix 7)', () => {
+    const cas = {
+        visite: m => ouvrirVisite(m),
+        'visite, étape 2': m => { ouvrirVisite(m); avancer(m); },
+        menu: m => m.envoyer({ type: 'ouvrir' }),
+        questions: m => { m.envoyer({ type: 'ouvrir' }); m.envoyer({ type: 'questions' }); },
+        reponse: m => { m.envoyer({ type: 'ouvrir' }); m.envoyer({ type: 'questions' }); m.envoyer({ type: 'question', i: 2 }); }
+    };
+    for (const [nom, preparer] of Object.entries(cas)) {
+        const { m, local, session } = machine();
+        preparer(m);
+        const avant = [m.etat, m.vue(), session.lu(CLES.visite)];
+        assert.deepEqual(m.envoyer({ type: 'ouvrir' }), [], nom);
+        assert.deepEqual([m.etat, m.vue(), session.lu(CLES.visite)], avant, `${nom} : le clic ne change rien`);
+        assert.equal(local.lu(CLES.prefs), null, `${nom} : rien de fermé, dismissed non posé`);
+    }
+    const p = machine({ page: 'projets' });
+    ouvrirVisite(p.m);
+    assert.deepEqual(p.m.envoyer({ type: 'ouvrir' }), []);
+    assert.deepEqual([p.m.etat.nom, p.m.vue()?.texte], ['depart', "On commence par l'accueil"], 'départ vers l\'accueil : le clic ne rouvre pas le menu');
+    const c = machine({ page: 'contact', session: stockage({ [CLES.visite]: { step: 6, page: 'contact', saut: 0 } }) });
+    c.m.reprendre();
+    avancer(c.m);
+    assert.deepEqual(c.m.envoyer({ type: 'ouvrir' }), []);
+    assert.deepEqual([c.m.etat.nom, c.m.vue()?.texte], ['fin', 'Quête accomplie !'], 'fin : le clic ne rouvre pas le menu');
+});
+
+test('Échap à la fin : retour au repos, « ? » gardé, dismissed non posé (choix 7)', () => {
+    const { m, local, session } = machine({ page: 'contact', session: stockage({ [CLES.visite]: { step: 6, page: 'contact', saut: 0 } }) });
+    m.reprendre();
+    avancer(m);
+    assert.equal(m.etat.nom, 'fin');
+    assert.deepEqual(m.envoyer({ type: 'echap' }), []);
+    assert.deepEqual([m.etat.nom, m.vue(), m.marqueur()], ['repos', null, '?']);
+    assert.deepEqual(local.lu(CLES.prefs), { ...DEFAUT, done: true }, 'done gardé, dismissed non posé');
+    assert.equal(session.lu(CLES.visite), null);
 });
 
 test('→ (suivant) : étape suivante en visite, fin à la dernière, rien ailleurs', () => {
@@ -336,6 +396,12 @@ test('stockage de session indisponible : la bulle dit où est la suite, et la vi
     const p = machine({ page: 'projets', session: bloque() }).m;
     assert.deepEqual(ouvrirVisite(p), []);
     assert.deepEqual(p.vue(), { texte: 'La suite de la visite est sur la page Accueil', boutons: [{ label: 'Fermer', ev: { type: 'fermer' } }] });
+    const sansParcours = machine({ session: bloque(), utilisable: s => s !== '#parcours' }).m;
+    ouvrirVisite(sansParcours);
+    avancer(sansParcours);
+    const w = sansParcours.vue();
+    assert.equal(w?.texte, `${scenario.visite[1].texte}\nLa suite de la visite est sur la page Projets`, 'dernière étape de la page inutilisable : la suite est annoncée une étape plus tôt');
+    assert.deepEqual(libelles(w), ['Fermer']);
 });
 
 /* ─── Réponses : goto, lien, téléchargement (6.7) ─────── */
@@ -349,7 +415,7 @@ test('goto vers la page courante : défilement vers la cible, Dédale au repos',
     assert.equal(voir.label, 'Voir le parcours');
     assert.deepEqual(m.envoyer(voir.ev), [{ type: 'defiler', cible: '#parcours' }]);
     assert.equal(m.etat.nom, 'repos');
-    assert.equal(local.lu(CLES.prefs).dismissed, true, 'fermeture après une réponse');
+    assert.equal(local.lu(CLES.prefs)?.dismissed, true, 'fermeture après une réponse');
 });
 
 test('goto vers une autre page : dedale-goto écrit, lu une seule fois à l\'arrivée', () => {
