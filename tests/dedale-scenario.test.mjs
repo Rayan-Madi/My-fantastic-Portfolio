@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { scenario } from '../assets/js/bot/scenario.js';
-import { validerScenario, PAGES, TYPES } from '../assets/js/bot/machine.js';
+import { validerScenario, CLES, PAGES, TYPES } from '../assets/js/bot/machine.js';
 import { PAGES_FACTICES, analyser, sondes } from './helpers/dedale.mjs';
 
 // Spec 6.7, textes validés par Rayan le 26/11 : mot pour mot.
@@ -59,6 +59,11 @@ test('pages : clés de data-page, fichiers et noms', () => {
     assert.deepEqual(scenario.noms, { accueil: 'Accueil', projets: 'Projets', contact: 'Contact' });
 });
 
+// Écrites en clair : les tests de la machine ne lisent les clés que par CLES.
+test('clés de stockage de la spec 6.8 : dedale, dedale-tour, dedale-goto', () => {
+    assert.deepEqual(CLES, { prefs: 'dedale', visite: 'dedale-tour', goto: 'dedale-goto' });
+});
+
 test('actions : types de la spec, page suivante portée par next, cibles des réponses', () => {
     assert.deepEqual(TYPES, ['next', 'goto', 'video', 'download', 'link', 'finish']);
     assert.deepEqual(scenario.visite.map(e => e.actions.map(a => a.type)),
@@ -101,6 +106,26 @@ test('témoins : type inconnu, étape sans bouton pour avancer, tiret cadratin, 
     assert.deepEqual(validerScenario(copie(sc => { sc.visite[1].actions = []; }), s), ['étape 2 : une action next attendue']);
     assert.deepEqual(validerScenario(copie(sc => { sc.visite[0].texte += ' \u2014 x'; }), s), ['tiret cadratin dans le scénario']);
     assert.deepEqual(validerScenario(copie(sc => { sc.visite.pop(); }), s), ['visite : 6 étapes au lieu de 7', 'étape 6 : une action finish attendue']);
+});
+
+// structuredClone garde les objets partagés (SUIVANT, CV) : on remplace l'action au lieu de la modifier.
+test('témoins : question en moins, libellé vide, lien en http, CV sans fichier, texte ou question vide', () => {
+    const s = factices();
+    assert.deepEqual(validerScenario(copie(sc => { sc.questions.pop(); }), s), ['questions : 5 au lieu de 6']);
+    assert.deepEqual(validerScenario(copie(sc => { sc.visite[0].actions = [{ type: 'next', label: '' }]; }), s), ['étape 1 : action sans libellé']);
+    assert.deepEqual(validerScenario(copie(sc => { sc.questions[4].action.href = 'http://github.com/Rayan-Madi'; }), s), ['question 5 : lien en https attendu']);
+    assert.deepEqual(validerScenario(copie(sc => { sc.questions[5].action = { ...sc.questions[5].action, href: '' }; }), s), ['question 6 : fichier à télécharger absent']);
+    assert.deepEqual(validerScenario(copie(sc => { sc.visite[2].texte = ''; }), s), ['étape 3 : texte absent']);
+    assert.deepEqual(validerScenario(copie(sc => { sc.questions[0].reponse = ''; sc.questions[1].question = ''; }), s),
+        ['question 1 : question ou réponse absente', 'question 2 : question ou réponse absente']);
+});
+
+test('témoins : fichier ou nom de page manquant, deux actions pour avancer au lieu d\'une', () => {
+    const s = factices();
+    assert.deepEqual(validerScenario(copie(sc => { delete sc.pages.projets; }), s), ['pages : fichier ou nom manquant']);
+    assert.deepEqual(validerScenario(copie(sc => { delete sc.noms.contact; }), s), ['pages : fichier ou nom manquant']);
+    assert.deepEqual(validerScenario(copie(sc => { sc.visite[0].actions.push({ type: 'next', label: 'Suivant' }); }), s), ['étape 1 : une action next attendue']);
+    assert.deepEqual(validerScenario(copie(sc => { sc.visite[6].actions.push({ type: 'finish', label: 'Terminer' }); }), s), ['étape 7 : une action finish attendue']);
 });
 
 test('témoin des sondes : existe et aVideo lisent vraiment la page', () => {
