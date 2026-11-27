@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { ROOT, loadPage, byClass, byTag, byId, all, hasClass, text, norm, parseHTML, fileExists, readText, projetDe } from './helpers/html.mjs';
-import { rgb, contraste } from './helpers/couleurs.mjs';
+import { rgb, rgba, composer, contraste } from './helpers/couleurs.mjs';
 import { loadCSS, pageRules } from './helpers/css.mjs';
 import { cascaded } from './helpers/cascade.mjs';
 
@@ -557,14 +557,7 @@ const PASTILLES = {
 };
 const BLANC = [255, 255, 255];
 
-// Couleur en [r, g, b, a] : formes de rgb(), ou rgba() ; null sinon.
-function rgba(c) {
-    const opaque = rgb(c);
-    if (opaque) return [...opaque, 1];
-    const m = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d*\.?\d+)\s*\)$/i.exec(c);
-    return m ? [...m.slice(1, 4).map(Number), Number(m[4])] : null;
-}
-const composer = ([r, g, b, a], dessous) => [r, g, b].map((c, i) => c * a + dessous[i] * (1 - a));
+// rgba() et composer() : helpers/couleurs.mjs (partagés avec la pastille de la barre).
 
 export function problemesPastilles(page, doc = loadPage(page), rules = pageRules(doc)) {
     const { cadre, classes } = PASTILLES[page];
