@@ -17,7 +17,9 @@ const secondes = v => { const m = /(-?\d*\.?\d+)(m?s)\b/.exec(v ?? ''); return m
 // Les quatre nombres de la courbe d'une transition : cubic-bezier() écrit, ou var(--ease) lu dans base.css.
 const courbe = v => /cubic-bezier\(([^)]+)\)/.exec((v ?? '').replace('var(--ease)', racine['--ease']))?.[1].split(',').map(Number);
 // DOM du contrat réduit à ce que ces tests lisent ; valeur gagnante d'une propriété par la cascade, à une largeur d'écran.
-const contrat = attrs => parseHTML(`<div class="dedale" ${attrs}><div class="dedale-boite"><div class="dedale-bulle"></div><button class="dedale-robot"><svg class="dedale-marqueur"></svg></button></div><p class="dedale-annonce" aria-live="polite"></p></div>`);
+// masque : Dédale masqué, boîte retirée et languette montrée. Sans p.dedale-texte : une de ses règles porte :empty, que le helper
+// de cascade refuse ; ses règles sont lues telles quelles.
+const contrat = (attrs, masque = false) => parseHTML(`<div class="dedale" ${attrs}><div class="dedale-boite"${masque ? ' hidden' : ''}><div class="dedale-bulle"><button class="dedale-x"></button><div class="dedale-choix"><button class="dedale-principal"></button><button></button><a href="#"></a></div><button class="dedale-pied"></button></div><button class="dedale-robot"><svg class="dedale-marqueur"></svg></button></div><button class="dedale-languette"${masque ? '' : ' hidden'}><svg class="dedale-sprite"></svg></button><p class="dedale-annonce" aria-live="polite"></p></div>`);
 const gagne = (doc, classe, prop, width) => cascaded(regles, byClass(doc, classe)[0], prop, { width });
 // Longueur en px (ou 0 sans unité), et rien d'autre : parseFloat seul compterait 14vh ou 14 % pour 14 px dans un calcul.
 const px = (valeur, quoi) => { assert.match(valeur ?? '', /^(0|-?\d+(\.\d+)?px)$/, `${quoi} : « ${valeur} », des px attendus`); return parseFloat(valeur); };
@@ -185,9 +187,30 @@ test('repos : bord droit dans la marge, tiers bas de 600 à 1200 px de haut, en 
     assert.equal(d('.dedale[data-rentre][data-etat="repos"] .dedale-robot:not(:hover):not(:focus-visible)', 'transform'), 'translateX(50%)');
 });
 
-test('languette : 18 px visibles au bord droit, zone de clic de 22 px', () => {
-    assert.deepEqual([d('.dedale-languette', 'right'), d('.dedale-languette', 'width')], ['0', '22px']);
-    assert.equal(d('.dedale-languette::before', 'inset'), '0 0 0 4px', '22 - 4 = 18 px visibles');
+test('languette (masqué, 6.4) : fixe au bord droit, zone de clic de 22 × 64 px, 18 px visibles et peints, sprite centré dessus', () => {
+    // ::before, que le helper de cascade ne lit pas : sa règle, seule à viser un pseudo-élément de la languette, lue telle quelle.
+    // Sans content, pas de boîte ; hors position absolue, inset ne s'applique pas ; sans fond ni bord, rien n'est peint.
+    const avant = regles.filter(r => r.selectors.some(s => /languette.*:(before|after)/.test(s)));
+    assert.deepEqual(avant.map(r => [r.selectors.join(', '), r.at.length]), [['.dedale-languette::before', 0]]);
+    assert.deepEqual(avant[0].decls, { content: '""', position: 'absolute', inset: '0 0 0 4px', background: 'var(--surface)', border: '2px solid var(--line-2)', 'border-right': '0' });
+    const retrait = px(avant[0].decls.inset.split(' ')[3], 'retrait gauche de ::before');
+    for (const width of [1440, 1024, 721, 720, 375]) {
+        const doc = contrat('data-etat="masque"', true), [l] = byClass(doc, 'dedale-languette'), [s] = byClass(l, 'dedale-sprite'), ou = `à ${width} px`;
+        const v = prop => cascaded(regles, l, prop, { width }), w = prop => cascaded(regles, s, prop, { width });
+        // Hors position fixe, le bouton reste dans la racine, en haut à gauche du document, sous la barre. Un left l'emporterait sur right.
+        assert.deepEqual([v('position'), v('right'), v('left'), v('top'), v('bottom')], ['fixed', '0', undefined, undefined, width > 720 ? '14vh' : '8px'], ou);
+        // La feuille ne la retire pas du rendu : seul l'attribut hidden le fait, tant que Dédale n'est pas masqué.
+        assert.deepEqual([v('display'), v('visibility'), gagne(contrat('data-etat="repos"'), 'dedale-languette', 'display', width)], [undefined, undefined, 'none'], ou);
+        // Rien du bouton lui-même ne se voit, ni fond ni bord du navigateur : seul ::before est peint.
+        assert.deepEqual([v('border'), v('background')], ['0', 'none'], ou);
+        const large = px(v('width'), `${ou}, width`), haut = px(v('height'), `${ou}, height`);
+        assert.deepEqual([large, haut, large - retrait], [22, 64, 18], `${ou} : zone de clic de ${large} × ${haut} px, ${large - retrait} px visibles`);
+        // Sprite à l'échelle 1, en position absolue : dans le flux, le bouton centre lui-même son contenu en hauteur (une marge ou un
+        // décalage s'y ajoute), et sans position le fond de la languette le recouvre. Centré dans la partie visible, sans marge.
+        assert.deepEqual([w('position'), w('width'), w('height'), w('right'), w('bottom'), w('margin-left'), w('margin-top')], ['absolute', '14px', '16px', undefined, undefined, undefined, undefined], ou);
+        const x = px(w('left'), `${ou}, left du sprite`), y = px(w('top'), `${ou}, top du sprite`);
+        assert.deepEqual([x - retrait, y], [large - (x + 14), haut - (y + 16)], `${ou} : sprite à (${x}, ${y}), pas au centre des ${large - retrait} × ${haut} px visibles`);
+    }
 });
 
 test('cibles de clic de 44 px au moins dans la bulle', () => {
@@ -262,6 +285,54 @@ test('mouvement réduit : ni animation ni transition dans Dédale, regard figé'
 
 test('contour de la cible en accent', () => {
     assert.equal(d('.dedale-cible', 'outline'), '2px solid var(--accent)');
+});
+
+test('un seul accent, réservé au bouton principal, à l\'antenne, au cœur et au contour de la cible ; les autres boutons restent neutres', () => {
+    // Déclarations de la feuille qui nomment un jeton (dans la valeur, ou en le redéfinissant), images clés et blocs @media compris.
+    const nomment = jeton => regles.flatMap(r => {
+        const p = Object.entries(r.decls).filter(([n, v]) => `${n} ${v}`.includes(jeton));
+        return p.length ? [[[...r.at, r.selectors.join(', ')].join(' '), Object.fromEntries(p)]] : [];
+    });
+    assert.deepEqual(nomment('--accent'), [
+        ['.dd-ant, .dd-coeur', { fill: 'var(--accent)' }],
+        ['.dedale-choix .dedale-principal', { background: 'var(--accent)', 'border-color': 'var(--accent)' }],
+        ['.dedale-cible', { outline: '2px solid var(--accent)' }]
+    ]);
+    // Pas de second accent par une autre voie : le cyan reste aux yeux, et rien n'est écrit en dur hors du jaune du marqueur
+    // et du « +1 XP » (6.3), de l'ombre de la bulle et du texte du bouton principal.
+    assert.deepEqual(nomment('--cyan'), [['.dd-yeux', { fill: 'var(--cyan)' }]]);
+    const enDur = regles.flatMap(r => Object.entries(r.decls).flatMap(([n, v]) =>
+        (v.match(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(/gi) ?? []).map(c => `${r.selectors.join(', ')} { ${n}: ${c} }`)));
+    assert.deepEqual(enDur, ['.dedale-marqueur { fill: #f5c542 }', '.dedale-bulle { box-shadow: #0e1116 }', '.dedale-choix .dedale-principal { color: #14171c }', '.dedale-xp { color: #f5c542 }']);
+    for (const width of [375, 1024]) {
+        const doc = contrat('data-etat="visite" data-mode="bas"'), [principal] = byClass(doc, 'dedale-principal'), v = (el, prop) => cascaded(regles, el, prop, { width }), ou = `à ${width} px`;
+        // Bouton principal : fond et bord d'accent, texte sombre.
+        assert.deepEqual([v(principal, 'background'), v(principal, 'border-color'), v(principal, 'color')], ['var(--accent)', 'var(--accent)', '#14171c'], `${ou}, bouton principal`);
+        // Les autres choix (bouton ou lien), le pied et la croix : ni fond ni bord ni texte d'accent.
+        for (const el of byClass(doc, 'dedale-choix')[0].children.filter(n => n !== principal)) {
+            assert.deepEqual([v(el, 'background'), v(el, 'border'), v(el, 'border-color'), v(el, 'color')], ['var(--bg)', '2px solid var(--line-2)', undefined, 'var(--text)'], `${ou}, choix <${el.tag}>`);
+        }
+        for (const c of ['dedale-pied', 'dedale-x']) assert.deepEqual([gagne(doc, c, 'background', width), gagne(doc, c, 'border', width), gagne(doc, c, 'color', width)], ['none', '0', 'var(--muted)'], `${ou}, ${c}`);
+    }
+    // Texte du bouton principal lisible sur l'accent : 4,5:1 au moins avec la valeur de --accent de base.css.
+    const regle = rulesFor(regles, '.dedale-choix .dedale-principal')[0].decls, lisible = contraste(rgb(regle.color), rgb(racine['--accent']));
+    assert.ok(lisible >= 4.5, `${regle.color} sur ${racine['--accent']} : ${lisible.toFixed(2)}:1`);
+    // Un raccourci border écrit dans cette règle après border-color lui reprendrait le bord.
+    assert.deepEqual(Object.keys(regle), ['background', 'border-color', 'color']);
+    // Au survol, « .dedale-choix > :hover » repeint le bord des choix : la règle du bouton principal l'emporte (à spécificité égale, écrite après).
+    const force = sel => [...specificity(sel), regles.findIndex(r => r.selectors.includes(sel))];
+    const survol = force('.dedale-choix > :hover'), bouton = force('.dedale-choix .dedale-principal'), i = survol.findIndex((n, k) => n !== bouton[k]);
+    assert.ok(bouton[i] > survol[i], `survol ${survol} contre bouton principal ${bouton} (spécificité puis rang dans la feuille)`);
+});
+
+test('texte de la bulle : le retour à la ligne écrit par la machine est rendu (white-space: pre-line), rien d\'autre ne touche aux blancs', () => {
+    // Sans stockage de session, machine.js écrit « texte de l'étape\nLa suite de la visite est sur la page … » (choix 5 du plan,
+    // dedale-machine.test.mjs). normal fondrait ce \n dans la phrase ; pre empêcherait le texte de passer à la ligne dans la bulle.
+    assert.equal(d('.dedale-texte', 'white-space'), 'pre-line');
+    // Le helper de cascade ne lit pas le :empty de ce paragraphe : les règles sont lues telles quelles. Aucune autre ne règle les
+    // blancs, qu'elle nomme le paragraphe ou qu'elle vise plus large (.dedale *, .dedale-bulle p) ; la région d'annonce a la sienne.
+    const blancs = regles.flatMap(r => Object.keys(r.decls).filter(n => /^(white-space|text-wrap)/.test(n)).map(n => `${[...r.at, r.selectors.join(', ')].join(' ')} { ${n}: ${r.decls[n]} }`));
+    assert.deepEqual(blancs, ['.dedale-texte { white-space: pre-line }', '.dedale-annonce { white-space: nowrap }']);
 });
 
 test('région d\'annonce (6.6) : hors de la vue (1 × 1 px, rognée) mais toujours rendue, sinon aria-live reste muet', () => {

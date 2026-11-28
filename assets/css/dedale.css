@@ -123,7 +123,7 @@
 /* Languette : 18 px visibles, clic sur 22 px */
 .dedale-languette { position: fixed; right: 0; bottom: 14vh; width: 22px; height: 64px; padding: 0; border: 0; background: none; cursor: pointer; }
 .dedale-languette::before { content: ""; position: absolute; inset: 0 0 0 4px; background: var(--surface); border: 2px solid var(--line-2); border-right: 0; }
-.dedale-languette .dedale-sprite { position: relative; width: 14px; height: 16px; margin: 24px 0 0 6px; }
+.dedale-languette .dedale-sprite { position: absolute; top: 24px; left: 6px; width: 14px; height: 16px; }
 
 @media (max-width: 720px) {
     .dedale { --s: 42px; --u: 3px; }
