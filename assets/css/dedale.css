@@ -1,0 +1,136 @@
+/* Dédale (6.3) : pixel art seul, steps(), bords nets */
+.dedale { position: absolute; top: 0; left: 0; z-index: 25; --s: 56px; --u: 4px; }
+.dedale [hidden], .dedale[data-efface] { display: none !important; }
+
+.dedale-boite {
+    position: fixed;
+    right: max(0px, calc((var(--marge, 0px) - var(--s)) / 2));
+    bottom: 14vh;
+    width: var(--s);
+    transition: transform .4s var(--ease);
+}
+.dedale[data-mode="cote"] .dedale-boite { position: absolute; right: auto; bottom: auto; }
+.dedale[data-mode="bas"] .dedale-boite { right: 8px; bottom: 8px; }
+.dedale[data-sortie] .dedale-boite { transform: translateX(100vw); transition: transform .2s cubic-bezier(.55, 0, 1, .45); }
+
+.dedale-robot {
+    position: relative;
+    display: block;
+    width: var(--s);
+    height: calc(16 * var(--u));
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    transition: transform .15s var(--ease);
+}
+.dedale[data-rentre][data-etat="repos"] .dedale-robot:not(:hover):not(:focus-visible) { transform: translateX(50%); }
+
+.dedale-sprite { display: block; width: 100%; height: 100%; fill: var(--muted); }
+.dd-v { fill: var(--line); }
+.dd-yeux { fill: var(--cyan); transform-box: fill-box; transform-origin: bottom; animation: dd-cligne 4.2s steps(1, end) infinite; }
+.dd-ant, .dd-coeur { fill: var(--accent); }
+.dd-haut { animation: dd-balance 1.6s steps(1, end) infinite; }
+.dedale[data-marche] .dd-jg { animation: dd-pas .2s steps(1, end) infinite; }
+.dedale[data-marche] .dd-jd { animation: dd-pas .2s steps(1, end) -.1s infinite; }
+.dedale[data-parle] .dd-ant { animation: dd-parle .3s steps(1, end) infinite; }
+@keyframes dd-balance { 50% { transform: translateY(1px); } }
+@keyframes dd-cligne { 96% { transform: scaleY(.5); } }
+@keyframes dd-pas { 50% { transform: translateY(-1px); } }
+@keyframes dd-parle { 50% { fill: var(--line); } }
+
+.dedale-marqueur {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + var(--u));
+    width: calc(4 * var(--u));
+    height: calc(6 * var(--u));
+    transform: translateX(-50%);
+    fill: #f5c542;
+}
+.dedale-marqueur g, .dedale:not([data-etat="repos"]) .dedale-marqueur { display: none; }
+.dedale[data-m="!"] .dd-ex, .dedale[data-m="?"] .dd-qu { display: inline; }
+.dedale[data-rentre][data-etat="repos"] .dedale-robot:not(:hover):not(:focus-visible) .dedale-marqueur { left: 25%; }
+
+.dedale-bulle {
+    position: absolute;
+    right: calc(100% + 12px);
+    top: var(--bulle-y, 0px);
+    width: min(340px, calc(100vw - var(--s) - 48px));
+    max-height: calc(100vh - var(--header-h) - 32px);
+    overflow: auto;
+    padding: 14px 16px 10px;
+    background: var(--surface);
+    border: 2px solid var(--line-2);
+    box-shadow: 4px 4px 0 #0e1116;
+    color: var(--text);
+    font: 400 14px/1.55 var(--sans);
+}
+.dedale[data-mode="bas"] .dedale-bulle { top: auto; right: 0; bottom: calc(100% + 12px); }
+.dedale-x {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: 400 22px/1 var(--sans);
+    cursor: pointer;
+}
+/* Anneau rentré : la bulle couperait celui du site */
+.dedale-x:focus-visible { outline-offset: -4px; }
+.dedale-compteur { margin: 0 36px 6px 0; font: 600 11px/1.4 var(--mono); letter-spacing: .1em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.dedale-texte { margin: 0 36px 12px 0; white-space: pre-line; }
+.dedale-compteur:empty, .dedale-texte:empty { display: none; }
+.dedale-choix { display: grid; gap: 6px; }
+/* Questions, sans texte : premier choix sous la croix */
+.dedale-texte:empty + .dedale-choix { margin-top: 30px; }
+.dedale-choix > * {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 2px solid var(--line-2);
+    background: var(--bg);
+    color: var(--text);
+    font: 600 13px/1.3 var(--sans);
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+}
+.dedale-choix > :hover { border-color: var(--muted); }
+.dedale-choix .dedale-principal { background: var(--accent); border-color: var(--accent); color: #14171c; }
+.dedale-pied {
+    display: block;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: 500 12px/1 var(--sans);
+    text-decoration: underline;
+    cursor: pointer;
+}
+.dedale-xp { position: absolute; left: 0; bottom: calc(100% + 28px); font: 700 13px/1 var(--mono); color: #f5c542; pointer-events: none; animation: dd-xp .8s steps(4, end) forwards; }
+@keyframes dd-xp { to { transform: translateY(-16px); opacity: 0; } }
+.dedale-cible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.dedale-annonce { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Languette : 18 px visibles, clic sur 22 px */
+.dedale-languette { position: fixed; right: 0; bottom: 14vh; width: 22px; height: 64px; padding: 0; border: 0; background: none; cursor: pointer; }
+.dedale-languette::before { content: ""; position: absolute; inset: 0 0 0 4px; background: var(--surface); border: 2px solid var(--line-2); border-right: 0; }
+.dedale-languette .dedale-sprite { position: relative; width: 14px; height: 16px; margin: 24px 0 0 6px; }
+
+@media (max-width: 720px) {
+    .dedale { --s: 42px; --u: 3px; }
+    .dedale-boite, .dedale-languette { bottom: 8px; }
+    .dedale-bulle { top: auto; right: 8px; bottom: calc(100% + 10px); width: calc(100vw - 16px); max-height: calc(100vh - var(--header-h) - 96px); }
+    .dedale[data-mode="bas"] .dedale-bulle { right: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dedale * { animation: none !important; transition: none !important; }
+    .dd-regard { transform: none !important; }
+}
