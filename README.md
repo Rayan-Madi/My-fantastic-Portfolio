@@ -1,7 +1,7 @@
 # Portfolio de Rayan Madi
 
 Site personnel : projets, parcours et contact. Développeur full-stack à Paris,
-en recherche d'alternance 2026-2027.
+en alternance chez Maestro Media.
 
 En ligne : https://madirayanportfolio.netlify.app/
 

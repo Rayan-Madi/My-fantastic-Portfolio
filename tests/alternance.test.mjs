@@ -4,6 +4,7 @@ import { PAGES, loadPage, parseHTML, all, byClass, byTag, hasClass, text, norm, 
 import { pageRules } from './helpers/css.mjs';
 import { cascaded } from './helpers/cascade.mjs';
 import { rgb, rgba, composer, contraste } from './helpers/couleurs.mjs';
+import { textesLus } from './helpers/textes.mjs';
 
 /* Spec 5.7 (26/11) : Rayan est en alternance chez Maestro Media depuis
    septembre 2026. Le portfolio devient une vitrine, sans appel à
@@ -125,4 +126,87 @@ test('témoin : point montré aux lecteurs d\'écran, point après le texte, pas
         'En alternance · Maestro Media<span class="status-dot" aria-hidden="true"></span>')), ['index.html : le point doit précéder le texte']);
     assert.deepEqual(avecPage(s => s.replace('class="nav-status" href="index.html#parcours"', 'class="nav-status" href="contact.html"')),
         ['index.html : mène à contact.html']);
+});
+
+/* ─── Contact et métadonnées ───────────────────────────────
+   Textes de la spec 5.7, mot pour mot ; description et og:description de
+   l'accueil (5.5) : nouvelles, à faire valider par Rayan (tâche 12). */
+const META = {
+    'index.html': {
+        description: 'Rayan Madi, développeur full-stack à Paris, en alternance chez Maestro Media. Applications web complètes, du front au back : interfaces, API, bases de données, mise en production.',
+        'og:description': 'Je construis des applications qui tiennent, du front au back. En alternance chez Maestro Media.'
+    },
+    'contact.html': {
+        description: 'Contacter Rayan Madi, développeur full-stack à Paris, en alternance chez Maestro Media.',
+        'og:description': "Un projet, une question technique, ou juste envie d'échanger."
+    }
+};
+const ACCROCHE = "Un projet, une question technique, ou juste envie d'échanger.";
+const BLOC = ['En alternance', 'Maestro Media, 2026-2027', '3 semaines entreprise / 1 semaine école'];
+
+export function ecartsMeta(page, doc = loadPage(page)) {
+    return Object.entries(META[page]).flatMap(([nom, attendu]) => {
+        const vus = byTag(doc, 'meta').filter(m => (m.attrs.name ?? m.attrs.property) === nom).map(m => m.attrs.content);
+        return vus.length === 1 && vus[0] === attendu ? [] : [`${page}, ${nom} : ${JSON.stringify(vus)}`];
+    });
+}
+
+// Premier bloc de la colonne de Contact : son libellé, puis ses lignes (coupées aux <br>).
+// textesLus rogne chaque texte : l'espace d'un bord (« Media , 2026 ») est repris du texte brut.
+export function blocAlternance(doc = loadPage('contact.html')) {
+    const [carte] = byClass(doc, 'side-card');
+    if (!carte) return null;
+    const [lab, p] = all(carte, n => n.tag === 'p');
+    const lignes = [''];
+    for (const n of p?.children ?? []) {
+        if (n.tag === 'br') { lignes.push(''); continue; }
+        const brut = text(n), lu = textesLus({ tag: '#root', attrs: {}, children: [n] }).map(t => t.texte).join(' ');
+        lignes[lignes.length - 1] += (/^\s/.test(brut) ? ' ' : '') + lu + (/\s$/.test(brut) ? ' ' : '');
+    }
+    return [lab ? norm(text(lab)) : null, ...lignes.map(norm).filter(Boolean)];
+}
+
+for (const page of Object.keys(META)) {
+    test(`${page} : description et og:description disent l'alternance chez Maestro Media`, () => {
+        assert.deepEqual(ecartsMeta(page), []);
+    });
+}
+
+test('Contact : accroche et bloc « En alternance » (spec 5.7, mot pour mot)', () => {
+    const doc = loadPage('contact.html');
+    assert.equal(norm(text(byClass(byClass(doc, 'contact-form-card')[0], 'lead')[0])), ACCROCHE);
+    assert.deepEqual(blocAlternance(doc), BLOC);
+});
+
+/* ─── Plus d'appel à l'embauche, nulle part ────────────────
+   Spec 5.7 : aucune page ne dit plus « recherche d'alternance »,
+   « En recherche », « Disponible » ni « disponible immédiatement », ni dans
+   le texte visible, ni dans un <title>, une <meta> ou un attribut lu.
+   Casse et apostrophe indifférentes. */
+const SITE = [...PAGES, '404.html'];
+const INTERDITS = [/recherche d['’]alternance/i, /\ben recherche\b/i, /\bdisponible/i];
+export const appelsALEmbauche = (pages = SITE.map(p => [p, loadPage(p)])) => pages.flatMap(([page, doc]) =>
+    textesLus(doc).filter(t => INTERDITS.some(m => m.test(t.texte))).map(t => `${page}, ${t.ou} : « ${t.texte} »`));
+
+test('plus aucun appel à l\'embauche sur les quatre pages (texte, title, meta, attributs lus)', () => {
+    assert.deepEqual(appelsALEmbauche(), []);
+});
+
+test('témoin : « Disponible immédiatement » dans une accroche, « EN RECHERCHE D\'ALTERNANCE » en capitales, signalés ; bloc de Contact avec une ligne en trop ou un espace avant la virgule, lu tel quel', () => {
+    const src = readText('contact.html');
+    const casse = src.replace(`<p class="lead">${ACCROCHE}</p>`, '<p class="lead">Disponible immédiatement.</p>')
+        .replace('<title>Contact | Rayan Madi</title>', "<title>EN RECHERCHE D'ALTERNANCE</title>");
+    assert.notEqual(casse, src, 'le défaut doit modifier la page');
+    assert.deepEqual(appelsALEmbauche([['contact.html', parseHTML(casse)]]),
+        ["contact.html, <title> : « EN RECHERCHE D'ALTERNANCE »", 'contact.html, <p.lead> : « Disponible immédiatement. »']);
+    // Le bloc est lu comme le visiteur le lit : la ligne « Paris et
+    // Île-de-France » remise, ou un espace glissé avant la virgule (au bord du
+    // <strong>, là où textesLus rogne), ne passent pas pour le texte validé.
+    const bloc = (de, vers) => {
+        const defaut = src.replace(de, vers);
+        assert.notEqual(defaut, src, 'le défaut doit modifier la page');
+        return blocAlternance(parseHTML(defaut));
+    };
+    assert.deepEqual(bloc('1 semaine école</p>', '1 semaine école<br>Paris et Île-de-France</p>'), [...BLOC, 'Paris et Île-de-France']);
+    assert.deepEqual(bloc('</strong>, 2026-2027', '</strong> , 2026-2027'), [BLOC[0], 'Maestro Media , 2026-2027', BLOC[2]]);
 });
