@@ -1,0 +1,57 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { gzipSync } from 'node:zlib';
+import { randomBytes } from 'node:crypto';
+import { readdirSync } from 'node:fs';
+import { readBytes, readText } from './helpers/html.mjs';
+
+export const FICHIERS = ['assets/js/bot/machine.js', 'assets/js/bot/scenario.js', 'assets/js/bot/dedale.js', 'assets/css/dedale.css'];
+// Spec 6.2 : 12 Ko au plus, écrit en clair (pas tiré d'une constante du code).
+const PLAFOND = 12 * 1024;
+export const poids = buffers => gzipSync(Buffer.concat(buffers), { level: 9 }).length;
+const sansCommentaires = src => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+test('budget : les quatre fichiers de Dédale, concaténés, font 12 Ko au plus en gzip niveau 9', () => {
+    const p = poids(FICHIERS.map(readBytes));
+    assert.ok(p <= PLAFOND, `${p} octets sur ${PLAFOND}`);
+});
+
+test('témoin : 12 Ko incompressibles de plus dépassent le plafond', () => {
+    assert.ok(poids([...FICHIERS.map(readBytes), randomBytes(PLAFOND)]) > PLAFOND);
+});
+
+test('machine.js : logique pure, sans import, sans DOM ni stockage global', () => {
+    const src = sansCommentaires(readText('assets/js/bot/machine.js'));
+    assert.doesNotMatch(src, /^\s*import\b/m);
+    assert.deepEqual([...src.matchAll(/\b(document|window|globalThis|localStorage|sessionStorage|location|navigator)\b/g)].map(m => m[1]), []);
+});
+
+test('scenario.js : du contenu seulement (ni import, ni fonction)', () => {
+    assert.doesNotMatch(sansCommentaires(readText('assets/js/bot/scenario.js')), /\bimport\b|=>|\bfunction\b/);
+});
+
+test('dedale.js : la page vient de data-page, jamais de l\'adresse', () => {
+    const src = sansCommentaires(readText('assets/js/bot/dedale.js'));
+    assert.match(src, /\bd\.body\.dataset\.page\b/);
+    assert.doesNotMatch(src, /location\.(pathname|href|search|hash)/);
+});
+
+test('dedale.js : aucun setInterval, un seul requestAnimationFrame (dans l\'écoute du pointeur)', () => {
+    const src = sansCommentaires(readText('assets/js/bot/dedale.js'));
+    assert.doesNotMatch(src, /setInterval/);
+    assert.equal(src.match(/requestAnimationFrame/g)?.length, 1);
+    assert.match(src, /addEventListener\('pointermove'[\s\S]{0,120}requestAnimationFrame[\s\S]*?\{ passive: true \}/);
+});
+
+// Node 22 : quand un filtre de nom ne garde aucun test d'un fichier, son before
+// est joué mais jamais son after ; Edge et le banc resteraient ouverts et le
+// processus ne finirait pas. beforeEach n'est joué que devant un test qui tourne.
+test('tests Edge de Dédale : Edge ouvert par beforeEach, jamais par before', () => {
+    const fichiers = readdirSync(new URL('./', import.meta.url)).filter(f => f.endsWith('.test.mjs'))
+        .map(f => [f, sansCommentaires(readText(`tests/${f}`))]).filter(([, src]) => /from '\.\/helpers\/dedale-banc\.mjs'/.test(src));
+    assert.ok(fichiers.some(([f]) => f === 'dedale-interface.test.mjs'), 'dedale-interface.test.mjs utilise le banc');
+    for (const [f, src] of fichiers) {
+        assert.doesNotMatch(src, /\bbefore\s*\(/, `${f} : before`);
+        assert.match(src, /\bbeforeEach\(async \(\) => \{[^}]*\?\?= await ouvrirEdge\(\)/, `${f} : Edge ouvert une seule fois, dans beforeEach`);
+    }
+});
