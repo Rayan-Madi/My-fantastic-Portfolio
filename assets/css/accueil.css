@@ -36,6 +36,15 @@ html:not(.js) .scene-band { display: none; }
     display: block;
 }
 
+/* Sur-titre : qui parle, avant ce qu'il fait (spec 5.1, 13 px au moins) */
+.hero-kicker {
+    margin: 0 0 14px;
+    font: 600 13px/1.4 var(--mono);
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
 .hero h1 {
     font-size: clamp(30px, 5.2vw, 60px);
     line-height: 1.05;
@@ -48,9 +57,23 @@ html:not(.js) .scene-band { display: none; }
     font-size: 15.5px;
     line-height: 1.75;
     color: #a8b2c0;
-    margin: 0 0 26px;
+    margin: 0 0 14px;
     max-width: 58ch;
 }
+
+/* Ligne d'état sous l'accroche, à toutes les largeurs (la pastille de la
+   barre disparaît sous 980 px) : mène au Parcours. */
+.hero-status { margin: 0 0 24px; font-size: 13.5px; line-height: 1.5; }
+.hero-status a {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 4px 0;
+    color: var(--muted);
+    text-decoration: none;
+    transition: color .25s var(--ease);
+}
+.hero-status a:hover, .hero-status a:focus-visible { color: var(--text); }
 
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 
@@ -75,7 +98,7 @@ html:not(.js) .scene-band { display: none; }
 .profile-card .nm { margin: 0 0 2px; font-size: 15px; font-weight: 700; }
 .profile-card .rl {
     margin: 0;
-    font: 500 9px/1 var(--mono);
+    font: 500 11px/1.2 var(--mono);
     letter-spacing: .1em;
     color: var(--accent);
 }
