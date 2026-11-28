@@ -263,6 +263,28 @@ test('rechargement : la visite reprend à son étape', () => {
     }
 });
 
+test('rechargement après Suivant : dedale-tour suit l\'étape affichée, la visite reprend là où elle était', () => {
+    // Aller et retour : ce que Suivant écrit est relu par une machine neuve, comme après un rechargement (6.5, 6.8).
+    const local = stockage(), session = stockage(), u = surPage('accueil', ['.profile-card']);
+    const a = creerMachine({ scenario, page: 'accueil', local, session, utilisable: u });
+    ouvrirVisite(a);
+    avancer(a);
+    assert.deepEqual(a.etat, { nom: 'visite', etape: 2 });
+    assert.deepEqual(session.lu(CLES.visite), { step: 2, page: 'accueil', saut: 1 }, 'étape, page et saut écrits par Suivant');
+    const r = creerMachine({ scenario, page: 'accueil', local, session, utilisable: u });
+    r.reprendre();
+    assert.deepEqual([r.etat, r.vue()?.compteur], [{ nom: 'visite', etape: 2 }, '2 / 6'], 'rechargement : même étape, même compteur');
+    // Sur Projets : arrivée à l'étape 4, Suivant, puis rechargement à l'étape 5.
+    const l2 = stockage(), s2 = stockage({ [CLES.visite]: { step: 3, page: 'projets', saut: 0 } });
+    const p = machine({ page: 'projets', local: l2, session: s2 }).m;
+    p.reprendre();
+    avancer(p);
+    assert.deepEqual(s2.lu(CLES.visite), { step: 4, page: 'projets', saut: 0 }, 'Projets : étape 5 écrite');
+    const q = machine({ page: 'projets', local: l2, session: s2 }).m;
+    q.reprendre();
+    assert.deepEqual([q.etat, q.vue()?.compteur], [{ nom: 'visite', etape: 4 }, '5 / 7'], 'Projets, rechargement : étape 5, même compteur');
+});
+
 test('page qui ne correspond pas à l\'étape mémorisée (Précédent, menu) : la visite s\'arrête', () => {
     // Le dernier : la clé dit accueil, mais l'étape 4 est sur Projets.
     for (const memo of [{ step: 3, page: 'projets', saut: 0 }, { step: 0, page: 'projets', saut: 0 }, { step: 99, page: 'accueil' }, { step: 3, page: 'accueil', saut: 0 }]) {
