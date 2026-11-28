@@ -9,17 +9,32 @@ const CSS = 'assets/css/dedale.css';
 const regles = loadCSS(CSS);
 const ETROIT = '(max-width: 720px)', REDUIT = 'prefers-reduced-motion: reduce';
 const d = (sel, prop, media = null) => rulesFor(regles, sel, { media })[0]?.decls[prop];
-const racine = loadCSS('assets/css/base.css').find(r => r.selectors.includes(':root')).decls;
+const base = loadCSS('assets/css/base.css');
+const racine = base.find(r => r.selectors.includes(':root')).decls;
 // Taille en px lue dans font-size ou dans le raccourci font (la graisse n'en est pas une).
 const taillePx = decls => Number((decls['font-size'] ?? decls.font ?? '').match(/(\d+(?:\.\d+)?)px/)?.[1] ?? NaN);
 const secondes = v => { const m = /(-?\d*\.?\d+)(m?s)\b/.exec(v ?? ''); return m ? Number(m[1]) / (m[2] === 'ms' ? 1000 : 1) : NaN; };
 // Les quatre nombres de la courbe d'une transition : cubic-bezier() écrit, ou var(--ease) lu dans base.css.
 const courbe = v => /cubic-bezier\(([^)]+)\)/.exec((v ?? '').replace('var(--ease)', racine['--ease']))?.[1].split(',').map(Number);
-// DOM du contrat réduit à ce que le placement lit ; valeur gagnante d'une propriété par la cascade, à une largeur d'écran.
-const contrat = attrs => parseHTML(`<div class="dedale" ${attrs}><div class="dedale-boite"><div class="dedale-bulle"></div><button class="dedale-robot"><svg class="dedale-marqueur"></svg></button></div></div>`);
+// DOM du contrat réduit à ce que ces tests lisent ; valeur gagnante d'une propriété par la cascade, à une largeur d'écran.
+const contrat = attrs => parseHTML(`<div class="dedale" ${attrs}><div class="dedale-boite"><div class="dedale-bulle"></div><button class="dedale-robot"><svg class="dedale-marqueur"></svg></button></div><p class="dedale-annonce" aria-live="polite"></p></div>`);
 const gagne = (doc, classe, prop, width) => cascaded(regles, byClass(doc, classe)[0], prop, { width });
-// Longueur en px, et rien d'autre : parseFloat seul compterait 14vh ou 14 % pour 14 px dans un calcul.
-const px = (valeur, quoi) => { assert.match(valeur ?? '', /^-?\d+(\.\d+)?px$/, `${quoi} : « ${valeur} », des px attendus`); return parseFloat(valeur); };
+// Longueur en px (ou 0 sans unité), et rien d'autre : parseFloat seul compterait 14vh ou 14 % pour 14 px dans un calcul.
+const px = (valeur, quoi) => { assert.match(valeur ?? '', /^(0|-?\d+(\.\d+)?px)$/, `${quoi} : « ${valeur} », des px attendus`); return parseFloat(valeur); };
+// Retrait droit de la boîte au repos, en px : la moitié de ce que la marge de la page laisse autour du sprite, 0 s'il n'y tient pas.
+// La marge est le --gut de base.css à cette largeur (jusqu'à --wrap de large) : c'est elle que le script pose dans --marge.
+const droiteAuRepos = (doc, width, ou) => {
+    assert.equal(gagne(doc, 'dedale-boite', 'right', width), 'max(0px, calc((var(--marge, 0px) - var(--s)) / 2))', ou);
+    const g = /^clamp\((\d+)px, ([\d.]+)vw, (\d+)px\)$/.exec(racine['--gut'])?.slice(1).map(Number);
+    assert.ok(g, `--gut de base.css : « ${racine['--gut']} », clamp(px, vw, px) attendu`);
+    return Math.max(0, (Math.min(Math.max(g[0], g[1] * width / 100), g[2]) - px(gagne(doc, 'dedale', '--s', width), `${ou}, --s`)) / 2);
+};
+// Largeur de la bulle au-dessus de 720 px, en px à une largeur d'écran : min(plafond, 100vw - sprite - reste).
+const largeurBulle = (doc, width, ou) => {
+    const lu = gagne(doc, 'dedale-bulle', 'width', width), m = /^min\((\d+)px, calc\(100vw - var\(--s\) - (\d+)px\)\)$/.exec(lu ?? '');
+    assert.ok(m, `${ou} : width de la bulle « ${lu} », min(px, calc(100vw - var(--s) - px)) attendu`);
+    return Math.min(Number(m[1]), width - px(gagne(doc, 'dedale', '--s', width), `${ou}, --s`) - Number(m[2]));
+};
 
 test('sprite 14 × 16 : échelle 4 sur ordinateur (56 × 64), 3 sous 720 px (42 × 48)', () => {
     assert.deepEqual([d('.dedale', '--s'), d('.dedale', '--u')], ['56px', '4px']);
@@ -102,12 +117,21 @@ test('rangé en bas de la fenêtre (mode bas, 6.5) : boîte en position fixe, à
     }
 });
 
-test('bulle au-dessus du robot (mode bas, et toujours sous 720 px) : elle reste sous la barre, à 8 px au moins', () => {
+test('bulle au-dessus du robot (mode bas, et toujours sous 720 px) : elle reste sous la barre, à 8 px au moins ; en mode bas, alignée sur le bord droit du robot', () => {
     // Le bas de la bulle est au-dessus du bas de l'écran de : bas de la boîte + robot (16 pixels de sprite) + écart.
     // Sa hauteur est bornée à 100vh - barre - retrait : le retrait doit couvrir cette somme, plus 8 px sous la barre (6.5).
     for (const [mode, width] of [['bas', 1024], ['bas', 721], ['bas', 720], ['bas', 375], ['repos', 375]]) {
         const doc = contrat(`data-etat="visite" data-mode="${mode}"`), v = (classe, prop) => gagne(doc, classe, prop, width), ou = `${mode} à ${width} px`;
         assert.deepEqual([v('dedale-boite', 'position'), v('dedale-bulle', 'top'), v('dedale-bulle', 'overflow')], ['fixed', 'auto', 'auto'], ou);
+        if (mode === 'bas') {
+            // Bord droit sur celui du robot, la bulle part vers l'intérieur ; un left l'emporterait sur right.
+            assert.deepEqual([v('dedale-bulle', 'right'), v('dedale-bulle', 'left')], ['0', undefined], ou);
+            // Au-dessus de 720 px (en dessous : « bulle sous 720 px »), elle tient dans la fenêtre, 8 px restant à gauche.
+            if (width > 720) {
+                const large = px(v('dedale-boite', 'right'), `${ou}, right de la boîte`) + largeurBulle(doc, width, ou) + 8;
+                assert.ok(large <= width, `${ou} : ${large} px à loger dans la fenêtre`);
+            }
+        }
         const ecart = Number(/^calc\(100% \+ (\d+)px\)$/.exec(v('dedale-bulle', 'bottom'))?.[1] ?? NaN);
         const retrait = Number(/^calc\(100vh - var\(--header-h\) - (\d+)px\)$/.exec(v('dedale-bulle', 'max-height'))?.[1] ?? NaN);
         // Somme de px : chaque terme est exigé en px avant d'être compté.
@@ -126,6 +150,28 @@ test('bulle à côté du robot (repos et à côté d\'une cible, au-dessus de 72
         const retrait = Number(/^calc\(100vh - var\(--header-h\) - (\d+)px\)$/.exec(v('max-height'))?.[1] ?? NaN);
         assert.ok(retrait >= 16, `${ou} : max-height ${v('max-height')}`);
         assert.equal(v('overflow'), 'auto', ou);
+        // Robot, écart de 12 px et bulle côte à côte dans la fenêtre, 8 px restant à gauche. À côté d'une cible, le script place la boîte :
+        // elle est comptée contre le bord, c'est le moins que la bulle doive laisser.
+        const large = (mode === 'repos' ? droiteAuRepos(doc, width, ou) : 0) + px(gagne(doc, 'dedale', '--s', width), `${ou}, --s`) + 12 + largeurBulle(doc, width, ou) + 8;
+        assert.ok(large <= width, `${ou} : ${large} px à loger dans la fenêtre`);
+    }
+});
+
+test('bulle sous 720 px, hors visite comme en visite (6.5) : dans la fenêtre, à 8 px de chaque bord', () => {
+    // Bulle en position absolue dans la boîte, elle-même fixe : son bord droit est à (right de la boîte + right de la bulle) du bord droit
+    // de la fenêtre, et sa largeur, 100vw moins un retrait, laisse (retrait - cette somme) à gauche. La boîte étant fixe, une bulle qui
+    // dépasse à gauche n'élargit pas la page : aucun contrôle de défilement horizontal ne la verrait.
+    for (const width of [375, 720]) for (const [etat, mode] of [['menu', 'repos'], ['questions', 'repos'], ['reponse', 'repos'], ['visite', 'bas']]) {
+        // data-rentre : sous 720 px la marge de la page est toujours plus étroite que le sprite.
+        const doc = contrat(`data-etat="${etat}" data-mode="${mode}" data-rentre`), v = (classe, prop) => gagne(doc, classe, prop, width), ou = `${etat} (mode ${mode}) à ${width} px`;
+        // Un left l'emporterait sur right : la boîte ou la bulle partirait vers le bord droit, hors de la fenêtre.
+        assert.deepEqual([v('dedale-boite', 'position'), v('dedale-boite', 'left'), v('dedale-bulle', 'position'), v('dedale-bulle', 'left')], ['fixed', undefined, 'absolute', undefined], ou);
+        // width compte le padding et la bordure (base.css) : sinon la bulle ferait 36 px de plus.
+        assert.equal(cascaded([...base, ...regles], byClass(doc, 'dedale-bulle')[0], 'box-sizing', { width }), 'border-box', ou);
+        const boite = mode === 'bas' ? px(v('dedale-boite', 'right'), `${ou}, right de la boîte`) : droiteAuRepos(doc, width, ou);
+        const droite = boite + px(v('dedale-bulle', 'right'), `${ou}, right de la bulle`);
+        const retrait = Number(/^calc\(100vw - (\d+)px\)$/.exec(v('dedale-bulle', 'width'))?.[1] ?? NaN);
+        assert.deepEqual([droite, retrait - droite], [8, 8], `${ou} : bulle à ${droite} px du bord droit et ${retrait - droite} px du bord gauche (width : ${v('dedale-bulle', 'width')})`);
     }
 });
 
@@ -216,6 +262,18 @@ test('mouvement réduit : ni animation ni transition dans Dédale, regard figé'
 
 test('contour de la cible en accent', () => {
     assert.equal(d('.dedale-cible', 'outline'), '2px solid var(--accent)');
+});
+
+test('région d\'annonce (6.6) : hors de la vue (1 × 1 px, rognée) mais toujours rendue, sinon aria-live reste muet', () => {
+    for (const width of [375, 1024]) for (const attrs of ['data-etat="repos"', 'data-etat="menu"', 'data-etat="visite" data-mode="bas"']) {
+        const doc = contrat(attrs), v = prop => gagne(doc, 'dedale-annonce', prop, width), ou = `${attrs} à ${width} px`;
+        // Retirée du rendu, la région sort de l'arbre d'accessibilité (display, visibility) ou y perd son texte (content-visibility) :
+        // les lecteurs d'écran n'annoncent plus rien. La feuille n'y touche donc pas.
+        assert.deepEqual(['display', 'visibility', 'content-visibility'].map(v), [undefined, undefined, undefined], `${ou} : display, visibility ou content-visibility posé sur la région`);
+        // Sans cette boîte de 1 px rognée, le paragraphe s'afficherait en clair en haut de la page. nowrap : dans 1 px de large,
+        // le texte passerait à la ligne à chaque mot.
+        assert.deepEqual([v('position'), v('width'), v('height'), v('overflow'), v('clip-path'), v('white-space')], ['absolute', '1px', '1px', 'hidden', 'inset(50%)', 'nowrap'], ou);
+    }
 });
 
 test('syntaxe lisible par le helper de cascade : ni :has, ni :is, ni :where, blocs @ connus', () => {
