@@ -4,7 +4,8 @@ import { PAGES, loadPage, parseHTML, all, byClass, byTag, hasClass, text, norm, 
 import { pageRules } from './helpers/css.mjs';
 import { cascaded } from './helpers/cascade.mjs';
 import { rgb, rgba, composer, contraste } from './helpers/couleurs.mjs';
-import { textesLus } from './helpers/textes.mjs';
+import { textesLus, passagesLus } from './helpers/textes.mjs';
+import { parseMarkdown, inline } from './helpers/markdown.mjs';
 
 /* Spec 5.7 (26/11) : Rayan est en alternance chez Maestro Media depuis
    septembre 2026. Le portfolio devient une vitrine, sans appel à
@@ -151,20 +152,18 @@ export function ecartsMeta(page, doc = loadPage(page)) {
     });
 }
 
-// Premier bloc de la colonne de Contact : son libellé, puis ses lignes (coupées aux <br>).
-// textesLus rogne chaque texte : l'espace d'un bord (« Media , 2026 ») est repris du texte brut.
+// Premier bloc de la colonne de Contact, comme le visiteur le lit : son
+// libellé, puis chaque ligne de texte visible de la carte, coupée aux <br> et
+// aux paragraphes (un paragraphe en trop se voit). Un attribut (title…) n'est
+// pas du texte à l'écran. Les espaces au bord d'une balise en ligne sont
+// gardés : « Media , 2026 » n'est pas « Media, 2026 ».
+const carteAlternance = doc => byClass(doc, 'side-card')[0];
 export function blocAlternance(doc = loadPage('contact.html')) {
-    const [carte] = byClass(doc, 'side-card');
-    if (!carte) return null;
-    const [lab, p] = all(carte, n => n.tag === 'p');
-    const lignes = [''];
-    for (const n of p?.children ?? []) {
-        if (n.tag === 'br') { lignes.push(''); continue; }
-        const brut = text(n), lu = textesLus({ tag: '#root', attrs: {}, children: [n] }).map(t => t.texte).join(' ');
-        lignes[lignes.length - 1] += (/^\s/.test(brut) ? ' ' : '') + lu + (/\s$/.test(brut) ? ' ' : '');
-    }
-    return [lab ? norm(text(lab)) : null, ...lignes.map(norm).filter(Boolean)];
+    const carte = carteAlternance(doc);
+    return carte ? passagesLus(carte, { lignes: true }).map(t => t.texte) : null;
 }
+// Ce que le bloc met en gras : l'entreprise, seule.
+const enGras = doc => byTag(carteAlternance(doc), 'strong').map(s => norm(text(s)));
 
 for (const page of Object.keys(META)) {
     test(`${page} : description et og:description disent l'alternance chez Maestro Media`, () => {
@@ -172,41 +171,106 @@ for (const page of Object.keys(META)) {
     });
 }
 
-test('Contact : accroche et bloc « En alternance » (spec 5.7, mot pour mot)', () => {
+test('Contact : accroche et bloc « En alternance » (spec 5.7, mot pour mot), « Maestro Media » en gras', () => {
     const doc = loadPage('contact.html');
     assert.equal(norm(text(byClass(byClass(doc, 'contact-form-card')[0], 'lead')[0])), ACCROCHE);
     assert.deepEqual(blocAlternance(doc), BLOC);
+    assert.deepEqual(enGras(doc), ['Maestro Media']);
 });
 
 /* ─── Plus d'appel à l'embauche, nulle part ────────────────
    Spec 5.7 : aucune page ne dit plus « recherche d'alternance »,
    « En recherche », « Disponible » ni « disponible immédiatement », ni dans
    le texte visible, ni dans un <title>, une <meta> ou un attribut lu.
-   Casse et apostrophe indifférentes. */
+   Casse et apostrophe indifférentes. Chaque page est lue deux fois : morceau
+   par morceau (textesLus : texte, title, meta, attributs) et par passages
+   entiers (passagesLus), pour qu'une balise en ligne ou un <br> ne cache pas
+   une phrase. Un même constat n'est dit qu'une fois. Le README, qui présente
+   le dépôt, suit la même règle et dit l'alternance (plan, tâche 5). */
 const SITE = [...PAGES, '404.html'];
 const INTERDITS = [/recherche d['’]alternance/i, /\ben recherche\b/i, /\bdisponible/i];
+const interdit = t => INTERDITS.some(m => m.test(t));
 export const appelsALEmbauche = (pages = SITE.map(p => [p, loadPage(p)])) => pages.flatMap(([page, doc]) =>
-    textesLus(doc).filter(t => INTERDITS.some(m => m.test(t.texte))).map(t => `${page}, ${t.ou} : « ${t.texte} »`));
+    [...new Set([...textesLus(doc), ...passagesLus(doc)].filter(t => interdit(t.texte)).map(t => `${page}, ${t.ou} : « ${t.texte} »`))]);
 
-test('plus aucun appel à l\'embauche sur les quatre pages (texte, title, meta, attributs lus)', () => {
+const ALTERNANCE = 'en alternance chez Maestro Media';
+// README comme GitHub le rend : titres, paragraphes et puces, hors code ;
+// lignes d'un paragraphe réunies, marques d'emphase retirées (ni un retour à
+// la ligne ni « **recherche** » ne cachent une phrase).
+export function ecartsReadme(md = readText('README.md')) {
+    const lus = parseMarkdown(md).filter(b => b.type !== 'code').map(b => norm(inline(b.text).text.replace(/[*_]/g, '')));
+    const out = lus.filter(interdit).map(t => `README.md : « ${t} »`);
+    if (!lus.some(t => t.includes(ALTERNANCE))) out.push(`README.md : ne dit pas « ${ALTERNANCE} »`);
+    return out;
+}
+
+test('plus aucun appel à l\'embauche sur les quatre pages (texte, title, meta, attributs lus) ni dans le README, qui dit l\'alternance chez Maestro Media', () => {
     assert.deepEqual(appelsALEmbauche(), []);
+    assert.deepEqual(ecartsReadme(), []);
 });
 
-test('témoin : « Disponible immédiatement » dans une accroche, « EN RECHERCHE D\'ALTERNANCE » en capitales, signalés ; bloc de Contact avec une ligne en trop ou un espace avant la virgule, lu tel quel', () => {
+// Défaut posé dans un texte : il doit le modifier, sinon le témoin est périmé.
+const abimer = (src, de, vers) => {
+    const casse = src.replace(de, () => vers);
+    assert.notEqual(casse, src, `témoin périmé : « ${de} » n'est plus dans le texte`);
+    return casse;
+};
+
+test('témoin : appels à l\'embauche (title, meta, attribut ; chaque motif seul, capitales, apostrophe typographique ; phrase coupée par une balise), README, meta et bloc de Contact abîmés : signalés', () => {
     const src = readText('contact.html');
-    const casse = src.replace(`<p class="lead">${ACCROCHE}</p>`, '<p class="lead">Disponible immédiatement.</p>')
-        .replace('<title>Contact | Rayan Madi</title>', "<title>EN RECHERCHE D'ALTERNANCE</title>");
-    assert.notEqual(casse, src, 'le défaut doit modifier la page');
-    assert.deepEqual(appelsALEmbauche([['contact.html', parseHTML(casse)]]),
-        ["contact.html, <title> : « EN RECHERCHE D'ALTERNANCE »", 'contact.html, <p.lead> : « Disponible immédiatement. »']);
-    // Le bloc est lu comme le visiteur le lit : la ligne « Paris et
-    // Île-de-France » remise, ou un espace glissé avant la virgule (au bord du
-    // <strong>, là où textesLus rogne), ne passent pas pour le texte validé.
-    const bloc = (de, vers) => {
-        const defaut = src.replace(de, vers);
-        assert.notEqual(defaut, src, 'le défaut doit modifier la page');
-        return blocAlternance(parseHTML(defaut));
-    };
+    const lead = `<p class="lead">${ACCROCHE}</p>`, og = `<meta property="og:description" content="${ACCROCHE}">`;
+    const appels = casse => appelsALEmbauche([['contact.html', parseHTML(casse)]]);
+    const accroche = html => appels(abimer(src, lead, `<p class="lead">${html}</p>`));
+
+    // Partout où le visiteur lit : <title>, <meta>, texte, attribut.
+    let casse = abimer(src, '<title>Contact | Rayan Madi</title>', "<title>EN RECHERCHE D'ALTERNANCE</title>");
+    casse = abimer(casse, og, '<meta property="og:description" content="En recherche d\'alternance 2026-2027.">');
+    casse = abimer(casse, lead, '<p class="lead">Disponible immédiatement.</p>');
+    casse = abimer(casse, 'placeholder="Votre nom"', 'placeholder="Disponible immédiatement"');
+    assert.deepEqual(appels(casse), ["contact.html, <title> : « EN RECHERCHE D'ALTERNANCE »", "contact.html, meta og:description : « En recherche d'alternance 2026-2027. »",
+        'contact.html, <p.lead> : « Disponible immédiatement. »', 'contact.html, <input> placeholder : « Disponible immédiatement »']);
+
+    // Chaque motif seul (aucun autre ne voit la phrase), dans une casse que la
+    // spec n'écrit pas, avec l'apostrophe droite puis la typographique.
+    for (const phrase of ['Disponible immédiatement.', 'En recherche', "RECHERCHE D'ALTERNANCE 2026-2027", 'recherche d’alternance']) {
+        const vue = INTERDITS.filter(m => m.test(phrase)).length;
+        assert.equal(vue, 1, `« ${phrase} » : vue par ${vue} motif(s), un seul attendu`);
+        assert.deepEqual(accroche(phrase), [`contact.html, <p.lead> : « ${phrase} »`]);
+    }
+
+    // Une balise en ligne, un <br> ou une espace insécable écrite en entité
+    // ne cachent pas une phrase ; deux éléments en ligne collés
+    // (« StageDisponible », lu d'un trait) non plus. Un script n'est pas lu.
+    const coupee = b => accroche(`En <${b}>recherche</${b}> d'alternance.`).join() !== "contact.html, <p.lead> : « En recherche d'alternance. »";
+    assert.deepEqual(['a', 'b', 'em', 'i', 'span', 'strong'].filter(coupee), [], 'balises en ligne qui cachent la phrase');
+    assert.deepEqual(accroche('En<br>recherche'), ['contact.html, <p.lead> : « En recherche »']);
+    assert.deepEqual(accroche('En&nbsp;<strong>recherche</strong>'), ['contact.html, <p.lead> : « En recherche »']);
+    assert.deepEqual(accroche('<span>Stage</span><span>Disponible</span>'), ['contact.html, <span> : « Disponible »']);
+    assert.deepEqual(accroche('Un projet ?<script>const disponible = true;</script>'), []);
+
+    // README : la ligne d'avant la tâche 5 remise, l'alternance retirée, une
+    // phrase coupée par un retour à la ligne, puis par une marque d'emphase.
+    const readme = readText('README.md').replace(/\r\n/g, '\n'), PAS_DIT = `README.md : ne dit pas « ${ALTERNANCE} »`;
+    assert.deepEqual(ecartsReadme(abimer(readme, `${ALTERNANCE}.`, "en recherche d'alternance 2026-2027.")),
+        ["README.md : « Site personnel : projets, parcours et contact. Développeur full-stack à Paris, en recherche d'alternance 2026-2027. »", PAS_DIT]);
+    assert.deepEqual(ecartsReadme(abimer(readme, `,\n${ALTERNANCE}.`, '.')), [PAS_DIT]);
+    assert.deepEqual(ecartsReadme(`${readme}\nToujours en\nrecherche.\n`), ['README.md : « Toujours en recherche. »']);
+    assert.deepEqual(ecartsReadme(`${readme}\nEn **recherche** d'alternance.\n`), ["README.md : « En recherche d'alternance. »"]);
+
+    // Meta : l'alternance retirée de la description, og:description en double, puis absente.
+    const meta = (page, de, vers) => ecartsMeta(page, parseHTML(abimer(readText(page), de, vers)));
+    assert.deepEqual(meta('index.html', `, ${ALTERNANCE}. Applications`, '. Applications'),
+        ['index.html, description : ["Rayan Madi, développeur full-stack à Paris. Applications web complètes, du front au back : interfaces, API, bases de données, mise en production."]']);
+    assert.deepEqual(meta('contact.html', og, og + og), [`contact.html, og:description : ${JSON.stringify([ACCROCHE, ACCROCHE])}`]);
+    assert.deepEqual(meta('contact.html', og, ''), ['contact.html, og:description : []']);
+
+    // Bloc de Contact, lu comme le visiteur le lit : une ligne ou un paragraphe
+    // en trop, un espace glissé avant la virgule (au bord du <strong>), un
+    // texte passé dans un attribut, l'entreprise qui n'est plus en gras.
+    const bloc = (de, vers) => blocAlternance(parseHTML(abimer(src, de, vers)));
     assert.deepEqual(bloc('1 semaine école</p>', '1 semaine école<br>Paris et Île-de-France</p>'), [...BLOC, 'Paris et Île-de-France']);
+    assert.deepEqual(bloc('1 semaine école</p>', '1 semaine école</p><p>Paris et Île-de-France</p>'), [...BLOC, 'Paris et Île-de-France']);
     assert.deepEqual(bloc('</strong>, 2026-2027', '</strong> , 2026-2027'), [BLOC[0], 'Maestro Media , 2026-2027', BLOC[2]]);
+    assert.deepEqual(bloc('<strong>Maestro Media</strong>', '<strong title="Maestro Media"></strong>'), [BLOC[0], ', 2026-2027', BLOC[2]]);
+    assert.deepEqual(enGras(parseHTML(abimer(src, '<strong>Maestro Media</strong>', 'Maestro Media'))), []);
 });
