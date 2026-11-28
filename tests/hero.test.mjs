@@ -4,7 +4,7 @@ import { loadPage, parseHTML, byClass, byTag, hasClass, readText, text } from '.
 import { pageRules, rulesFor } from './helpers/css.mjs';
 import { cascaded } from './helpers/cascade.mjs';
 import { herite, resoudre } from './helpers/valeurs.mjs';
-import { pointDEtat } from './helpers/point.mjs';
+import { pointDEtat, pointEcrase } from './helpers/point.mjs';
 import { rgb, rgba, composer, contraste, luminance } from './helpers/couleurs.mjs';
 import { textesLus } from './helpers/textes.mjs';
 
@@ -140,9 +140,25 @@ export function ecartsHeros(doc = loadPage('index.html'), rules = pageRules(doc)
         for (const js of [true, false]) {
             html.attrs.class = js ? 'js' : '';
             for (const w of LARGEURS) {
-                const ou = `${w} px${js ? '' : ', sans JS'}`, m = masque(rules, a, w), mPoint = !m && point ? masque(rules, point, w) : null;
-                if (m) out.push(`${ou} : ligne d'état masquée (${m})`);
+                const ou = `${w} px${js ? '' : ', sans JS'}`, m = masque(rules, a, w);
+                if (m) { out.push(`${ou} : ligne d'état masquée (${m})`); continue; }
+                // Lisible : un lien ne reçoit pas la couleur de son parent
+                // (sans la sienne, le bleu souligné du navigateur, 1,91:1
+                // sur --bg). Il déclare donc la sienne, à 4,5:1 au moins sur
+                // --bg : pas sur les halos comme le sur-titre, la ligne en
+                // est sortie au chargement (au pire 5,26:1 mesuré dans Edge,
+                // à 320 px, pour 5,92:1 sur --bg).
+                if (cascaded(rules, a, 'color', { width: w }) === undefined) out.push(`${ou} : ligne d'état sans couleur déclarée sur le lien (bleu par défaut du navigateur)`);
+                else {
+                    const r = contraste(couleur(rules, a, w), rgb(resoudre(rules, html, 'var(--bg)', w)));
+                    if (r < 4.5) out.push(`${ou} : ligne d'état à ${r.toFixed(2)}:1 sur --bg`);
+                }
+                if (!point) continue;
+                // Point visible : ni masqué, ni écrasé (son lien, conteneur
+                // flex, lui donne ses 6 px : helpers/point.mjs).
+                const mPoint = masque(rules, point, w), ecrase = mPoint ? null : pointEcrase(rules, point, w, 'le lien');
                 if (mPoint) out.push(`${ou} : point de la ligne d'état masqué (${mPoint})`);
+                if (ecrase) out.push(`${ou} : point de la ligne d'état écrasé (${ecrase})`);
             }
         }
         html.attrs.class = avant;
@@ -162,7 +178,7 @@ export function ecartsCarte(doc = loadPage('index.html'), rules = pageRules(doc)
     return out;
 }
 
-test('héros : sur-titre de 13 px au moins avant le h1, à 4,5:1 sur les halos du fond, accroche validée, ligne d\'état vers le Parcours visible à toutes les largeurs avec son point orange, boutons inchangés', () => {
+test('héros : sur-titre de 13 px au moins avant le h1, à 4,5:1 sur les halos du fond, accroche validée, ligne d\'état vers le Parcours visible à toutes les largeurs, à 4,5:1 sur --bg, avec son point orange de 6 px, boutons inchangés', () => {
     assert.deepEqual(ecartsHeros(), []);
 });
 
@@ -236,4 +252,35 @@ test('témoin : point de la ligne d\'état retiré, montré aux lecteurs d\'écr
 test('témoin : ligne d\'état en opacity: 0, signalée ; avec JS seulement quand la règle vise .js', () => {
     assert.deepEqual(avecCss('.hero-status { opacity: 0; }'), partout('ligne d\'état masquée (opacity: 0 sur <p.hero-status>)'));
     assert.deepEqual(avecCss('.js .hero-status a { opacity: 0; }'), LARGEURS.map(w => `${w} px : ligne d'état masquée (opacity: 0 sur <a>)`));
+});
+
+/* ─── Revue de la tâche 6, troisième passe : ce qui fait apparaître la
+   ligne d'état n'était gardé par rien. Sans `display: inline-flex` sur le
+   lien, le point (un <span> en ligne, qui ignore width et height) passe de
+   6 × 6 px à 0 × 18 px dans Edge ; sans couleur à lui, le lien prend le
+   bleu souligné du navigateur, 1,91:1 sur --bg. ─── */
+const LIEN = /\.hero-status a \{[^}]*\}/;
+// Vraie feuille de l'accueil, modifiée : le défaut doit la changer.
+const avecFeuille = edit => {
+    const doc = loadPage('index.html'), src = readText(ACCUEIL_CSS), casse = edit(src);
+    assert.notEqual(casse, src, 'le défaut doit modifier la feuille');
+    return ecartsHeros(doc, pageRules(doc, { [ACCUEIL_CSS]: casse }));
+};
+const sansDuLien = decl => avecFeuille(s => s.replace(LIEN, regle => regle.replace(decl, '')));
+const ECRASE = display => `point de la ligne d'état écrasé (display: ${display} sur le lien, flex ou inline-flex attendu)`;
+const SANS_COULEUR = 'ligne d\'état sans couleur déclarée sur le lien (bleu par défaut du navigateur)';
+
+test('témoin : lien de la ligne d\'état qui n\'est plus un conteneur flex (point écrasé), sans couleur à lui ou sous 4,5:1 sur --bg, signalés avec et sans JS', () => {
+    assert.deepEqual(avecCss('.hero-status a { display: inline; }'), partout(ECRASE('inline')));
+    assert.deepEqual(sansDuLien('display: inline-flex;'), partout(ECRASE('aucun')));
+    // #5f6b7a : --dim avant la tâche 7, 3,31:1 sur --bg.
+    assert.deepEqual(avecCss('.hero-status a { color: #5f6b7a; }'), partout('ligne d\'état à 3.31:1 sur --bg'));
+    assert.deepEqual(sansDuLien('color: var(--muted);'), partout(SANS_COULEUR));
+    // Couleur demandée au parent (color: inherit) : lue chez lui.
+    assert.deepEqual(avecCss('.hero-status { color: #5f6b7a; } .hero-status a { color: inherit; }'), partout('ligne d\'état à 3.31:1 sur --bg'));
+    // Les trois règles de la ligne retirées : les deux défauts à la fois.
+    const REGLES = /^\.hero-status[^{]*\{[^}]*\}\r?\n/gm;
+    assert.equal(readText(ACCUEIL_CSS).match(REGLES)?.length, 3, 'trois règles .hero-status dans la feuille');
+    assert.deepEqual(avecFeuille(s => s.replace(REGLES, '')),
+        ['', ', sans JS'].flatMap(js => LARGEURS.flatMap(w => [SANS_COULEUR, ECRASE('aucun')].map(e => `${w} px${js} : ${e}`))));
 });

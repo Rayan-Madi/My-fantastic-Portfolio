@@ -4,7 +4,7 @@ import { PAGES, loadPage, parseHTML, byClass, byTag, text, norm, readText } from
 import { pageRules } from './helpers/css.mjs';
 import { cascaded } from './helpers/cascade.mjs';
 import { resoudre } from './helpers/valeurs.mjs';
-import { pointDEtat } from './helpers/point.mjs';
+import { pointDEtat, pointEcrase } from './helpers/point.mjs';
 import { rgb, rgba, composer, contraste } from './helpers/couleurs.mjs';
 import { textesLus, passagesLus } from './helpers/textes.mjs';
 import { parseMarkdown, inline } from './helpers/markdown.mjs';
@@ -17,9 +17,10 @@ import { parseMarkdown, inline } from './helpers/markdown.mjs';
    « En alternance · Maestro Media », vers le Parcours, précédée d'un point
    orange décoratif (span aria-hidden, sans texte) à 3:1 au moins sur le
    fond de la barre (fond du header composé sur --bg) ; texte à 4,5:1. Plus
-   de point vert dessiné par .nav-status::before. Le point, de 6 px et rond,
-   précède le texte et reste fixe : ni pulsation ni halo. La pastille est masquée
-   sous 980 px : elle est lue à 1024 et 1440 px. */
+   de point vert dessiné par .nav-status::before. Le point, de 6 px et rond
+   (la pastille, conteneur flex, lui donne cette taille), précède le texte et
+   reste fixe : ni pulsation ni halo. La pastille est masquée sous 980 px :
+   elle est lue à 1024 et 1440 px. */
 const PASTILLE = 'En alternance · Maestro Media';
 const PARCOURS = 'index.html#parcours';
 const LARGES = [1024, 1440];
@@ -54,6 +55,10 @@ export function ecartsPastille(page, doc = loadPage(page), rules = pageRules(doc
         // point qui pulse dirait « joignable tout de suite »).
         const du = prop => { const v = cascaded(rules, point, prop, { width }); return v === undefined ? undefined : resolue(v, width); };
         if (du('display') === 'none') out.push(`${page}, ${width} px : point masqué (display: none)`);
+        // Un <span> en ligne ignore width et height : le point n'a ses 6 px
+        // que dans le conteneur flex de la pastille (helpers/point.mjs).
+        const ecrase = pointEcrase(rules, point, width, 'la pastille');
+        if (ecrase) out.push(`${page}, ${width} px : point écrasé (${ecrase})`);
         const [large, haut] = [du('width') ?? 'auto', du('height') ?? 'auto'];
         if (large !== '6px' || haut !== '6px') out.push(`${page}, ${width} px : point de ${large} × ${haut}, 6 × 6 px attendus`);
         if (du('border-radius') !== '50%') out.push(`${page}, ${width} px : point pas rond (border-radius: ${du('border-radius') ?? 'aucun'})`);
@@ -109,6 +114,20 @@ test('témoin : point vert (ancien « disponible »), trop pâle, estompé, masq
     assert.deepEqual(avecCss(s => `${s}\n.status-dot { display: none; }\n`), auxDeux('point masqué (display: none)'));
     assert.deepEqual(avecCss(s => s.replace('width: 6px; height: 6px;', '')), auxDeux('point de auto × auto, 6 × 6 px attendus'));
     assert.deepEqual(avecCss(s => `${s}\n.status-dot { border-radius: 0; }\n`), auxDeux('point pas rond (border-radius: 0)'));
+});
+
+// Revue de la tâche 6 : `display: inline-flex` retiré de `.nav-status`
+// laissait tout vert, alors que le point (un <span> en ligne, qui ignore
+// width et height) passe de 6 × 6 px à 0 × 15 px dans Edge.
+test('témoin : pastille qui n\'est plus un conteneur flex, point écrasé signalé', () => {
+    const sansFlex = s => {
+        const casse = s.replace(/(\.nav-status \{[^}]*?)display: inline-flex;/, '$1');
+        assert.notEqual(casse, s, 'le défaut doit modifier la feuille');
+        return casse;
+    };
+    assert.deepEqual(avecCss(sansFlex), auxDeux('point écrasé (display: aucun sur la pastille, flex ou inline-flex attendu)'));
+    assert.deepEqual(avecCss(s => `${s}\n.nav-status { display: inline-block; }\n`),
+        auxDeux('point écrasé (display: inline-block sur la pastille, flex ou inline-flex attendu)'));
 });
 
 test('témoin : point montré aux lecteurs d\'écran, point après le texte, pastille vers Contact, signalés', () => {

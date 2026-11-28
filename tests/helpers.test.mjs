@@ -4,7 +4,7 @@ import { parseHTML, byClass, byTag, byId, text, norm, localRefs, brokenRefs, ids
 import { parseCSS, rulesFor } from './helpers/css.mjs';
 import { matches, specificity, cascaded } from './helpers/cascade.mjs';
 import { herite, resoudre } from './helpers/valeurs.mjs';
-import { pointDEtat } from './helpers/point.mjs';
+import { pointDEtat, pointEcrase } from './helpers/point.mjs';
 import { parseMarkdown, inline, decodeEntities, sectionBlocks, commands } from './helpers/markdown.mjs';
 import { mp4Size, mp4Duree, mp4Pistes, mp4Codecs } from './helpers/mp4.mjs';
 import { webpSize, webpChunks, fauxWebp } from './helpers/webp.mjs';
@@ -328,6 +328,31 @@ test('point d\'état : span.status-dot seul élément du lien, masqué aux lecte
     assert.deepEqual(lire(`<a>En alternance${POINT}</a>`), ['status-dot', ['le point doit précéder le texte']]);
     assert.deepEqual(lire('<a>En <span class="status-dot">•</span></a>'),
         ['status-dot', ['point sans aria-hidden="true"', 'point avec du texte', 'le point doit précéder le texte']]);
+});
+
+test('point d\'état : écrasé hors d\'un conteneur flex, son lien en flex ou inline-flex à la largeur lue', () => {
+    const doc = parseHTML('<a class="l"><span class="status-dot" aria-hidden="true"></span>En alternance</a>');
+    const [point] = byClass(doc, 'status-dot');
+    const lire = (css, width = 1000, lien = 'le lien') => pointEcrase(parseCSS(css), point, width, lien);
+    const POINT = '.status-dot { flex: none; width: 6px; height: 6px; }';
+    assert.equal(lire(`.l { display: inline-flex; } ${POINT}`), null);
+    assert.equal(lire(`.l { display: flex; } ${POINT}`), null);
+    assert.equal(lire(POINT), 'display: aucun sur le lien, flex ou inline-flex attendu', 'un <span> en ligne ignore width et height');
+    assert.equal(lire(`.l { display: inline; } ${POINT}`), 'display: inline sur le lien, flex ou inline-flex attendu');
+    assert.equal(lire(`.l { display: block; } ${POINT}`), 'display: block sur le lien, flex ou inline-flex attendu', 'un lien en bloc ne met pas son point en bloc');
+    assert.equal(lire(`.l { display: inline-block; } ${POINT}`, 1000, 'la pastille'), 'display: inline-block sur la pastille, flex ou inline-flex attendu', 'le lien est nommé par l\'appelant');
+    const etroit = `.l { display: inline-flex; } @media (max-width: 720px) { .l { display: block; } } ${POINT}`;
+    assert.equal(lire(etroit, 721), null);
+    assert.equal(lire(etroit, 720), 'display: block sur le lien, flex ou inline-flex attendu', 'à la largeur lue');
+    // Un point masqué est dit ailleurs (display: none) ; dans un conteneur
+    // flex, son propre display ne change rien à sa taille.
+    assert.equal(lire(`.l { display: inline-flex; } ${POINT} .status-dot { display: none; }`), null);
+    assert.equal(lire(`.l { display: flex; } ${POINT} .status-dot { display: inline; }`), null);
+    assert.equal(lire(`${POINT} .status-dot { display: none; }`), 'display: aucun sur le lien, flex ou inline-flex attendu');
+    assert.equal(lire(`.l { display: none; } ${POINT}`), 'display: none sur le lien, flex ou inline-flex attendu', 'un lien masqué n\'est pas un conteneur flex non plus');
+    // Hors de ce que le modèle sait dire : erreur, pas un verdict au hasard.
+    assert.throws(() => lire(`.l { display: grid; } ${POINT}`), /^Error: display non géré sur le lien : grid$/);
+    assert.throws(() => lire(`${POINT} .status-dot { display: inline-block; }`), /^Error: display du point non géré hors d'un conteneur flex : inline-block$/);
 });
 
 test('Markdown : titres, puces sur plusieurs lignes, code délimité, fins de ligne CRLF', () => {
