@@ -18,6 +18,8 @@ const courbe = v => /cubic-bezier\(([^)]+)\)/.exec((v ?? '').replace('var(--ease
 // DOM du contrat réduit à ce que le placement lit ; valeur gagnante d'une propriété par la cascade, à une largeur d'écran.
 const contrat = attrs => parseHTML(`<div class="dedale" ${attrs}><div class="dedale-boite"><div class="dedale-bulle"></div><button class="dedale-robot"><svg class="dedale-marqueur"></svg></button></div></div>`);
 const gagne = (doc, classe, prop, width) => cascaded(regles, byClass(doc, classe)[0], prop, { width });
+// Longueur en px, et rien d'autre : parseFloat seul compterait 14vh ou 14 % pour 14 px dans un calcul.
+const px = (valeur, quoi) => { assert.match(valeur ?? '', /^-?\d+(\.\d+)?px$/, `${quoi} : « ${valeur} », des px attendus`); return parseFloat(valeur); };
 
 test('sprite 14 × 16 : échelle 4 sur ordinateur (56 × 64), 3 sous 720 px (42 × 48)', () => {
     assert.deepEqual([d('.dedale', '--s'), d('.dedale', '--u')], ['56px', '4px']);
@@ -92,16 +94,38 @@ test('sortie par le bord : à côté d\'une cible, la boîte qui part est rogné
     assert.deepEqual([d('.dedale', 'overflow'), d('.dedale', 'overflow-y'), d('.dedale', 'height')], [undefined, undefined, undefined], 'rien de rogné en hauteur');
 });
 
+test('rangé en bas de la fenêtre (mode bas, 6.5) : boîte en position fixe, à 8 px du bord droit et du bas, à toute largeur', () => {
+    for (const width of [1440, 1024, 721, 720, 375]) {
+        const doc = contrat('data-etat="visite" data-mode="bas"'), v = prop => gagne(doc, 'dedale-boite', prop, width);
+        // left ou top posés en plus : la boîte quitterait le coin bas droit.
+        assert.deepEqual([v('position'), v('right'), v('bottom'), v('left'), v('top')], ['fixed', '8px', '8px', undefined, undefined], `à ${width} px`);
+    }
+});
+
 test('bulle au-dessus du robot (mode bas, et toujours sous 720 px) : elle reste sous la barre, à 8 px au moins', () => {
     // Le bas de la bulle est au-dessus du bas de l'écran de : bas de la boîte + robot (16 pixels de sprite) + écart.
     // Sa hauteur est bornée à 100vh - barre - retrait : le retrait doit couvrir cette somme, plus 8 px sous la barre (6.5).
     for (const [mode, width] of [['bas', 1024], ['bas', 721], ['bas', 720], ['bas', 375], ['repos', 375]]) {
-        const doc = contrat(`data-etat="visite" data-mode="${mode}"`), v = (classe, prop) => gagne(doc, classe, prop, width);
-        assert.deepEqual([v('dedale-boite', 'position'), v('dedale-bulle', 'top'), v('dedale-bulle', 'overflow')], ['fixed', 'auto', 'auto'], `${mode} à ${width} px`);
+        const doc = contrat(`data-etat="visite" data-mode="${mode}"`), v = (classe, prop) => gagne(doc, classe, prop, width), ou = `${mode} à ${width} px`;
+        assert.deepEqual([v('dedale-boite', 'position'), v('dedale-bulle', 'top'), v('dedale-bulle', 'overflow')], ['fixed', 'auto', 'auto'], ou);
         const ecart = Number(/^calc\(100% \+ (\d+)px\)$/.exec(v('dedale-bulle', 'bottom'))?.[1] ?? NaN);
         const retrait = Number(/^calc\(100vh - var\(--header-h\) - (\d+)px\)$/.exec(v('dedale-bulle', 'max-height'))?.[1] ?? NaN);
-        const sous = parseFloat(v('dedale-boite', 'bottom')) + 16 * parseFloat(v('dedale', '--u')) + ecart;
-        assert.ok(retrait >= sous + 8, `${mode} à ${width} px : ${retrait} px retirés à la hauteur pour ${sous} px sous la bulle`);
+        // Somme de px : chaque terme est exigé en px avant d'être compté.
+        const sous = px(v('dedale-boite', 'bottom'), `${ou}, bottom de la boîte`) + 16 * px(v('dedale', '--u'), `${ou}, --u`) + ecart;
+        assert.ok(retrait >= sous + 8, `${ou} : ${retrait} px retirés à la hauteur pour ${sous} px sous la bulle`);
+    }
+});
+
+test('bulle à côté du robot (repos et à côté d\'une cible, au-dessus de 720 px) : vers l\'intérieur, décalée par --bulle-y, bornée entre la barre et le bas de l\'écran', () => {
+    // placerBulle (dedale.js) la tient à 8 px sous la barre et à 8 px du bas de l'écran : sa hauteur doit laisser ces 16 px, le reste défile dedans.
+    for (const [mode, etat, width] of [['repos', 'questions', 1024], ['repos', 'questions', 721], ['cote', 'visite', 1024], ['cote', 'visite', 721]]) {
+        const doc = contrat(`data-etat="${etat}" data-mode="${mode}"`), v = prop => gagne(doc, 'dedale-bulle', prop, width), ou = `${mode} à ${width} px`;
+        // À gauche du robot, lui-même au bord droit : vers l'intérieur. Un left l'emporterait sur right, un bottom étirerait la bulle.
+        assert.deepEqual([v('position'), v('right'), v('left'), v('bottom')], ['absolute', 'calc(100% + 12px)', undefined, undefined], ou);
+        assert.equal(v('top'), 'var(--bulle-y, 0px)', `${ou} : décalage vertical posé par le script`);
+        const retrait = Number(/^calc\(100vh - var\(--header-h\) - (\d+)px\)$/.exec(v('max-height'))?.[1] ?? NaN);
+        assert.ok(retrait >= 16, `${ou} : max-height ${v('max-height')}`);
+        assert.equal(v('overflow'), 'auto', ou);
     }
 });
 
@@ -130,7 +154,7 @@ test('croix : anneau de focus rentré dans le bouton, la bulle (overflow) ne le 
     // La croix touche le coin de la bulle, qui coupe ce qui dépasse : l'anneau du site (base.css) y perdrait deux côtés.
     assert.deepEqual([d('.dedale-bulle', 'overflow'), d('.dedale-x', 'top'), d('.dedale-x', 'right')], ['auto', '0', '0']);
     const anneau = rulesFor(loadCSS('assets/css/base.css'), ':focus-visible', { media: null })[0].decls.outline;
-    const epaisseur = parseFloat(anneau), decalage = parseFloat(d('.dedale-x:focus-visible', 'outline-offset'));
+    const epaisseur = px(anneau.split(' ')[0], 'épaisseur de l\'anneau du site'), decalage = px(d('.dedale-x:focus-visible', 'outline-offset'), 'outline-offset de la croix');
     assert.equal(epaisseur, 2, anneau);
     assert.ok(decalage <= -epaisseur, `outline-offset ${decalage}px pour un anneau de ${epaisseur}px`);
 });
@@ -138,8 +162,8 @@ test('croix : anneau de focus rentré dans le bouton, la bulle (overflow) ne le 
 test('bulle sans compteur ni texte (questions) : le premier choix commence sous la croix', () => {
     // Vides, compteur et texte sont retirés : sans marge, la croix recouvrirait le coin du premier choix et prendrait ses clics.
     assert.deepEqual([d('.dedale-compteur:empty', 'display'), d('.dedale-texte:empty', 'display')], ['none', 'none']);
-    const haut = parseFloat(d('.dedale-bulle', 'padding')), marge = parseFloat(d('.dedale-texte:empty + .dedale-choix', 'margin-top'));
-    assert.ok(haut + marge >= parseFloat(d('.dedale-x', 'height')), `${haut}px de padding + ${marge}px de marge sous une croix de ${d('.dedale-x', 'height')}`);
+    const haut = px(d('.dedale-bulle', 'padding')?.split(' ')[0], 'padding haut de la bulle'), marge = px(d('.dedale-texte:empty + .dedale-choix', 'margin-top'), 'marge du premier choix');
+    assert.ok(haut + marge >= px(d('.dedale-x', 'height'), 'hauteur de la croix'), `${haut}px de padding + ${marge}px de marge sous une croix de ${d('.dedale-x', 'height')}`);
 });
 
 test('pixel art, un seul style : chaque animation en steps(), ni flou ni lueur, ombre dure seulement', () => {
