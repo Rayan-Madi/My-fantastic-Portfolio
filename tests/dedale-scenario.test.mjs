@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { scenario } from '../assets/js/bot/scenario.js';
 import { validerScenario, CLES, PAGES, TYPES } from '../assets/js/bot/machine.js';
 import { PAGES_FACTICES, analyser, sondes } from './helpers/dedale.mjs';
+import { fileExists } from './helpers/html.mjs';
 
 // Spec 6.7, textes validés par Rayan le 26/11 : mot pour mot.
 const VISITE = [
@@ -75,6 +76,13 @@ test('actions : types de la spec, page suivante portée par next, cibles des ré
     assert.equal(scenario.visite[6].actions[0].href, CV);
 });
 
+test('téléchargements : chaque fichier proposé existe dans le dépôt', () => {
+    const hrefs = [...scenario.visite.flatMap(e => e.actions), ...scenario.questions.map(q => q.action)]
+        .filter(a => a.type === 'download').map(a => a.href);
+    assert.equal(hrefs.length, 2, 'étape 7 et « Je veux son CV »');
+    for (const h of hrefs) assert.ok(fileExists(h), `${h} introuvable`);
+});
+
 test('textes : aucun tiret cadratin, vouvoiement, plus de « Sniper » (le jeu s\'appelle Line)', () => {
     const t = textes(scenario).join('\n');
     assert.ok(!t.includes('\u2014'), 'tiret cadratin');
@@ -126,6 +134,25 @@ test('témoins : fichier ou nom de page manquant, deux actions pour avancer au l
     assert.deepEqual(validerScenario(copie(sc => { delete sc.noms.contact; }), s), ['pages : fichier ou nom manquant']);
     assert.deepEqual(validerScenario(copie(sc => { sc.visite[0].actions.push({ type: 'next', label: 'Suivant' }); }), s), ['étape 1 : une action next attendue']);
     assert.deepEqual(validerScenario(copie(sc => { sc.visite[6].actions.push({ type: 'finish', label: 'Terminer' }); }), s), ['étape 7 : une action finish attendue']);
+});
+
+test('témoins : tiret cadratin dans une question, une réponse, un libellé ou un texte d\'interface', () => {
+    const s = factices();
+    const cas = {
+        question: sc => { sc.questions[1].question += ' \u2014 x'; },
+        'réponse': sc => { sc.questions[2].reponse += ' \u2014 x'; },
+        'libellé': sc => { sc.questions[4].action = { ...sc.questions[4].action, label: 'GitHub \u2014 x' }; },
+        interface: sc => { sc.textes.fin += ' \u2014 x'; }
+    };
+    for (const [ou, modifier] of Object.entries(cas)) assert.deepEqual(validerScenario(copie(modifier), s), ['tiret cadratin dans le scénario'], ou);
+});
+
+test('témoins : étape ou réponse sans cible, signalée au lieu de lever une erreur', () => {
+    const s = factices();
+    const valider = sc => { try { return validerScenario(sc, s); } catch (e) { assert.fail(`validerScenario lève : ${e.message}`); } };
+    assert.deepEqual(valider(copie(sc => { delete sc.visite[0].cible; })), ['étape 1 : cible absente']);
+    assert.deepEqual(valider(copie(sc => { sc.questions[2].action = { ...sc.questions[2].action, cible: undefined }; })), ['question 3 : cible absente']);
+    assert.ok(valider(copie(sc => { delete sc.visite[3].cible; })).includes('étape 4 : cible absente'), 'étape avec démo');
 });
 
 test('témoin des sondes : existe et aVideo lisent vraiment la page', () => {

@@ -76,7 +76,7 @@ test('repos → clic → menu : texte, trois choix, Masquer le guide', () => {
     assert.equal(m.etat.nom, 'menu');
     assert.equal(v.texte, 'Bonjour ! Je suis Dédale, le guide de ce portfolio. Je vous fais visiter ?');
     assert.deepEqual(libelles(v), ['Visite guidée (1 min)', 'Une question précise', 'Non merci']);
-    assert.equal(v.pied.label, 'Masquer le guide');
+    assert.equal(v.pied?.label, 'Masquer le guide');
 });
 
 test('menu → Non merci, Échap ou × : repos, dismissed posé et mémorisé, plus de marqueur', () => {
@@ -88,6 +88,10 @@ test('menu → Non merci, Échap ou × : repos, dismissed posé et mémorisé, p
         assert.equal(m.etat.nom, 'repos', nom);
         assert.equal(m.marqueur(), '');
         assert.deepEqual(local.lu(CLES.prefs), { ...DEFAUT, dismissed: true });
+        // prefs (interface du plan) : une copie, la modifier ne change pas Dédale.
+        assert.deepEqual(m.prefs, { ...DEFAUT, dismissed: true }, `${nom} : prefs`);
+        m.prefs.dismissed = false;
+        assert.equal(m.marqueur(), '', `${nom} : prefs est une copie`);
         assert.equal(creerMachine({ scenario, page: 'projets', local, session: stockage() }).marqueur(), '', 'mémorisé d\'une page à l\'autre');
     }
 });
@@ -141,7 +145,7 @@ test('questions et réponse : Échap ou × ramènent au repos, dismissed posé',
 test('Masquer le guide : masqué, mémorisé, seule la languette le rappelle', () => {
     const { m, local } = machine();
     m.envoyer({ type: 'ouvrir' });
-    m.envoyer(m.vue().pied.ev);
+    cliquer(m, 'Masquer le guide');
     assert.deepEqual([m.etat.nom, m.vue()], ['masque', null]);
     assert.deepEqual(local.lu(CLES.prefs), { ...DEFAUT, dismissed: true, hidden: true });
     for (const t of ['ouvrir', 'echap', 'fermer', 'visite', 'suivant']) {
@@ -179,7 +183,7 @@ test('visite depuis l\'accueil : étape 1, compteur, cible, Quitter la visite, m
     assert.deepEqual(ouvrirVisite(m), []);
     assert.deepEqual(m.etat, { nom: 'visite', etape: 0 });
     const v = m.vue();
-    assert.deepEqual([v.texte, v.cible, v.compteur, v.pied.label], [scenario.visite[0].texte, '.profile-card', '1 / 7', 'Quitter la visite']);
+    assert.deepEqual([v.texte, v.cible, v.compteur, v.pied?.label], [scenario.visite[0].texte, '.profile-card', '1 / 7', 'Quitter la visite']);
     assert.deepEqual(libelles(v), ['Suivant']);
     assert.deepEqual(session.lu(CLES.visite), { step: 0, page: 'accueil', saut: 0 });
 });
@@ -260,7 +264,8 @@ test('rechargement : la visite reprend à son étape', () => {
 });
 
 test('page qui ne correspond pas à l\'étape mémorisée (Précédent, menu) : la visite s\'arrête', () => {
-    for (const memo of [{ step: 3, page: 'projets', saut: 0 }, { step: 0, page: 'projets', saut: 0 }, { step: 99, page: 'accueil' }]) {
+    // Le dernier : la clé dit accueil, mais l'étape 4 est sur Projets.
+    for (const memo of [{ step: 3, page: 'projets', saut: 0 }, { step: 0, page: 'projets', saut: 0 }, { step: 99, page: 'accueil' }, { step: 3, page: 'accueil', saut: 0 }]) {
         const session = stockage({ [CLES.visite]: memo });
         const { m, local } = machine({ page: 'accueil', session });
         assert.deepEqual(m.reprendre(), [], JSON.stringify(memo));
@@ -304,7 +309,7 @@ test('cache d\'historique : le masquage choisi sur une autre page est repris au 
     const local = stockage();
     const a = creerMachine({ scenario, page: 'accueil', local, session: stockage() });
     const p = creerMachine({ scenario, page: 'projets', local, session: stockage() });
-    const masquer = () => { p.envoyer({ type: 'ouvrir' }); p.envoyer(p.vue().pied.ev); };
+    const masquer = () => { p.envoyer({ type: 'ouvrir' }); cliquer(p, 'Masquer le guide'); };
     masquer();
     a.reprendre();
     assert.equal(a.etat.nom, 'masque', 'masqué sur Projets : masqué au retour sur l\'accueil');
@@ -370,6 +375,43 @@ test('Quitter la visite, Échap ou × : repos, dismissed, visite effacée', () =
         assert.equal(m.etat.nom, 'repos', nom);
         assert.equal(session.lu(CLES.visite), null);
         assert.equal(local.lu(CLES.prefs)?.dismissed, true);
+    }
+});
+
+test('départ vers une autre page : Échap, × ou Quitter n\'annulent pas la visite en route ; sans stockage de session, Fermer, Échap et × ferment', () => {
+    // dedale.js change de page 200 ms après « Voir ses projets → » : la visite doit arriver.
+    for (const t of ['echap', 'fermer', 'quitter']) {
+        const { m, local, session } = machine();
+        ouvrirVisite(m);
+        avancer(m);
+        avancer(m);
+        assert.deepEqual(cliquer(m, 'Voir ses projets →'), [{ type: 'naviguer', page: 'projets' }]);
+        assert.deepEqual(m.envoyer({ type: t }), [], t);
+        assert.deepEqual([m.etat.nom, m.vue()], ['depart', null], `${t} : toujours en partance`);
+        assert.deepEqual(session.lu(CLES.visite), { step: 3, page: 'projets', saut: 0 }, `${t} : dedale-tour gardé`);
+        assert.equal(local.lu(CLES.prefs), null, `${t} : dismissed non posé`);
+        const p = machine({ page: 'projets', local, session }).m;
+        p.reprendre();
+        assert.deepEqual(p.etat, { nom: 'visite', etape: 3 }, `${t} : la visite reprend sur Projets`);
+    }
+    // Lancée depuis Projets : « On commence par l'accueil », × compris.
+    for (const t of ['echap', 'fermer', 'quitter']) {
+        const { m, local, session } = machine({ page: 'projets' });
+        ouvrirVisite(m);
+        assert.deepEqual(m.envoyer({ type: t }), [], `projets, ${t}`);
+        assert.deepEqual([m.etat.nom, m.vue()?.texte], ['depart', "On commence par l'accueil"], `projets, ${t} : toujours en partance`);
+        assert.deepEqual(session.lu(CLES.visite), { step: 0, page: 'accueil', saut: 0 }, `projets, ${t} : dedale-tour gardé`);
+        assert.equal(local.lu(CLES.prefs), null, `projets, ${t} : dismissed non posé`);
+    }
+    // Sans stockage de session, rien ne part : la bulle se ferme comme ailleurs.
+    const cas = { Fermer: m => cliquer(m, 'Fermer'), 'Échap': m => m.envoyer({ type: 'echap' }), '×': m => m.envoyer({ type: 'fermer' }) };
+    for (const [nom, fermer] of Object.entries(cas)) {
+        const { m, local } = machine({ page: 'projets', session: bloque() });
+        ouvrirVisite(m);
+        assert.equal(m.etat.nom, 'depart', nom);
+        assert.deepEqual(fermer(m), [], nom);
+        assert.deepEqual([m.etat.nom, m.vue()], ['repos', null], `sans session, ${nom} : bulle fermée`);
+        assert.equal(local.lu(CLES.prefs)?.dismissed, true, `sans session, ${nom} : dismissed posé`);
     }
 });
 
@@ -473,11 +515,14 @@ test('goto vers une autre page : dedale-goto écrit, lu une seule fois à l\'arr
     p.envoyer({ type: 'ouvrir' });
     p.envoyer({ type: 'questions' });
     p.envoyer({ type: 'question', i: 3 });
-    assert.deepEqual(p.envoyer(p.vue().boutons[0].ev), [{ type: 'naviguer', page: 'accueil' }]);
+    assert.deepEqual(cliquer(p, 'Voir le parcours'), [{ type: 'naviguer', page: 'accueil' }]);
+    assert.deepEqual([p.etat.nom, p.vue()], ['repos', null], 'bulle fermée avant de partir');
+    assert.equal(local.lu(CLES.prefs)?.dismissed, true, 'fermeture après une réponse');
     assert.deepEqual(session.lu(CLES.goto), { page: 'accueil', target: '#parcours' });
     const a = creerMachine({ scenario, page: 'accueil', local, session });
     assert.deepEqual(a.reprendre(), [{ type: 'defiler', cible: '#parcours' }]);
     assert.equal(a.etat.nom, 'repos');
+    assert.equal(a.marqueur(), '', 'plus de marqueur à l\'arrivée');
     assert.equal(session.lu(CLES.goto), null, 'effacée dès sa lecture');
     assert.deepEqual(a.reprendre(), [], 'lue une seule fois');
     const ailleurs = stockage({ [CLES.goto]: { page: 'contact', target: '.contact-form-card' } });
@@ -511,10 +556,15 @@ test('touche() : → et Échap seulement, focus dans Dédale, hors champ, sans c
     assert.equal(touche(sur('BUTTON', 'Enter'), ctx), null, 'Entrée reste au bouton');
     assert.equal(touche(sur('BUTTON', 'ArrowLeft'), ctx), null);
     assert.equal(touche({ target: { tagName: 'BUTTON' }, key: 'ArrowRight' }, ctx), null, 'e.code seulement (AZERTY)');
-    for (const t of ['INPUT', 'TEXTAREA', 'SELECT', 'VIDEO']) assert.equal(touche(sur(t, 'ArrowRight'), ctx), null, t);
-    assert.equal(touche(sur('DIV', 'ArrowRight', { target: { tagName: 'DIV', isContentEditable: true } }), ctx), null);
-    assert.equal(touche(sur('BUTTON', 'ArrowRight', { defaultPrevented: true }), ctx), null);
-    assert.equal(touche(sur('BUTTON', 'ArrowRight', { isComposing: true }), ctx), null);
-    assert.equal(touche(sur('BUTTON', 'Escape'), { ...ctx, dialogOuvert: true }), null);
-    assert.equal(touche(sur('BUTTON', 'Escape'), { ...ctx, dansDedale: false }), null);
+    // Chaque exclusion vaut pour les deux touches.
+    for (const code of ['ArrowRight', 'Escape']) {
+        for (const t of ['INPUT', 'TEXTAREA', 'SELECT', 'VIDEO']) assert.equal(touche(sur(t, code), ctx), null, `${t}, ${code}`);
+        assert.equal(touche(sur('DIV', code, { target: { tagName: 'DIV', isContentEditable: true } }), ctx), null, `contenteditable, ${code}`);
+        assert.equal(touche(sur('BUTTON', code, { defaultPrevented: true }), ctx), null, `defaultPrevented, ${code}`);
+        assert.equal(touche(sur('BUTTON', code, { isComposing: true }), ctx), null, `isComposing, ${code}`);
+        assert.equal(touche(sur('BUTTON', code), { ...ctx, dialogOuvert: true }), null, `dialog ouvert, ${code}`);
+        assert.equal(touche(sur('BUTTON', code), { ...ctx, dansDedale: false }), null, `focus hors de Dédale, ${code}`);
+        // → seul (6.6) : Alt+→ est aussi « page suivante » du navigateur sous Windows.
+        for (const mod of ['altKey', 'ctrlKey', 'metaKey']) assert.equal(touche(sur('BUTTON', code, { [mod]: true }), ctx), null, `${mod}, ${code}`);
+    }
 });

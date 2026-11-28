@@ -9,17 +9,21 @@ export function validerScenario(sc, { existe, aVideo }) {
     const p = [], v = sc.visite ?? [], q = sc.questions ?? [];
     if (v.length !== 7) p.push(`visite : ${v.length} étapes au lieu de 7`);
     if (q.length !== 6) p.push(`questions : ${q.length} au lieu de 6`);
+    const vise = (ou, page, cible) => {
+        if (!cible) p.push(`${ou} : cible absente`);
+        else if (!(PAGES.includes(page) && existe(page, cible))) p.push(`${ou} : cible ${cible} absente de ${page}`);
+    };
     const action = (a, ou, page, cible) => {
         if (!TYPES.includes(a?.type)) { p.push(`${ou} : type d'action inconnu ${a?.type}`); return; }
         if (!a.label) p.push(`${ou} : action sans libellé`);
-        if (a.type === 'video' && !aVideo(page, cible)) p.push(`${ou} : « ${a.label} » sans data-video dans ${cible}`);
-        if (a.type === 'goto' && !(PAGES.includes(a.page) && existe(a.page, a.cible))) p.push(`${ou} : cible ${a.cible} absente de ${a.page}`);
+        if (a.type === 'video' && !(cible && aVideo(page, cible))) p.push(`${ou} : « ${a.label} » sans data-video dans ${cible}`);
+        if (a.type === 'goto') vise(ou, a.page, a.cible);
         if (a.type === 'link' && !/^https:\/\//.test(a.href)) p.push(`${ou} : lien en https attendu`);
         if (a.type === 'download' && !a.href) p.push(`${ou} : fichier à télécharger absent`);
     };
     v.forEach((e, i) => {
         const ou = `étape ${i + 1}`, avance = i === v.length - 1 ? 'finish' : 'next', actions = e.actions ?? [];
-        if (!PAGES.includes(e.page) || !existe(e.page, e.cible)) p.push(`${ou} : cible ${e.cible} absente de ${e.page}`);
+        vise(ou, e.page, e.cible);
         if (!e.texte) p.push(`${ou} : texte absent`);
         if (actions.filter(a => a.type === avance).length !== 1) p.push(`${ou} : une action ${avance} attendue`);
         actions.forEach(a => action(a, ou, e.page, e.cible));
@@ -54,11 +58,12 @@ export function lirePrefs(local) {
 // done : « ? » ; sinon dismissed : rien ; sinon « ! » (6.4).
 export const marqueur = p => p.done ? '?' : p.dismissed ? '' : '!';
 
-// Touche reçue par Dédale (6.6) : 'suivant', 'echap' ou null (ignorée).
+// Touche reçue par Dédale (6.6) : 'suivant', 'echap' ou null (ignorée,
+// aussi avec Alt, Ctrl ou Méta : Alt+→ fait avancer le navigateur).
 const CHAMP = /^(INPUT|TEXTAREA|SELECT|VIDEO)$/;
 export function touche(e, { dansDedale, dialogOuvert }) {
     const t = e.target;
-    if (!dansDedale || dialogOuvert || e.defaultPrevented || e.isComposing || CHAMP.test(t?.tagName) || t?.isContentEditable) return null;
+    if (!dansDedale || dialogOuvert || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || CHAMP.test(t?.tagName) || t?.isContentEditable) return null;
     return { ArrowRight: 'suivant', Escape: 'echap' }[e.code] ?? null;
 }
 
@@ -155,7 +160,8 @@ export function creerMachine({ scenario, page, local, session, utilisable = () =
             return [];
         }
         if (t === 'masquer') { fermer(); poser({ hidden: true }); etat = repos(); return []; }
-        if (t === 'echap' || t === 'fermer' || t === 'quitter') return n === 'repos' ? [] : fermer();
+        // Au départ, la page change déjà : rien ne l'annule (sans stockage, Fermer ferme).
+        if (t === 'echap' || t === 'fermer' || t === 'quitter') return n === 'repos' || (n === 'depart' && !etat.fermer) ? [] : fermer();
         if (t === 'ouvrir' && n === 'repos') etat = { nom: 'menu' };
         if (t === 'visite' && n === 'menu') return lancer();
         if (t === 'questions' && n === 'menu') etat = { nom: 'questions' };
