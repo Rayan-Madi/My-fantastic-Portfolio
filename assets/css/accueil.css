@@ -36,13 +36,18 @@ html:not(.js) .scene-band { display: none; }
     display: block;
 }
 
-/* Sur-titre : qui parle, avant ce qu'il fait (spec 5.1, 13 px au moins) */
+/* Sur-titre : qui parle, avant ce qu'il fait (spec 5.1, 13 px au moins).
+   Gris de l'accroche, pas --muted : il est posé sur le halo turquoise du
+   fond, où --muted tombait à 3,95:1 (5,6:1 au moins avec ce gris).
+   Sur deux lignes (téléphone étroit), des lignes équilibrées : pas
+   « STACK » seul sous « FULL- ». */
 .hero-kicker {
     margin: 0 0 14px;
     font: 600 13px/1.4 var(--mono);
     letter-spacing: .08em;
     text-transform: uppercase;
-    color: var(--muted);
+    color: #a8b2c0;
+    text-wrap: balance;
 }
 
 .hero h1 {
