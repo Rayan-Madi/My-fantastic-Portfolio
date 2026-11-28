@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { loadPage, parseHTML, byClass, byTag, hasClass, readText, text } from './helpers/html.mjs';
 import { pageRules, rulesFor } from './helpers/css.mjs';
 import { cascaded } from './helpers/cascade.mjs';
+import { herite, resoudre } from './helpers/valeurs.mjs';
+import { pointDEtat } from './helpers/point.mjs';
 import { rgb, rgba, composer, contraste, luminance } from './helpers/couleurs.mjs';
 import { textesLus } from './helpers/textes.mjs';
 
@@ -46,22 +48,13 @@ function masque(rules, el, width) {
     return null;
 }
 // Couleur du texte reçue par l'élément (déclarée sur lui ou héritée), en
-// [r, g, b] ; les var() sont lues sur :root (jetons de base.css).
-function couleur(rules, doc, el, width) {
-    const [racine] = byTag(doc, 'html');
-    const resoudre = v => v.replace(/var\((--[\w-]+)\)/g, (_, jeton) => {
-        const r = cascaded(rules, racine, jeton, { width });
-        if (r === undefined) throw new Error(`${jeton} jamais définie`);
-        return resoudre(r);
-    });
-    for (let n = el; n && n.tag !== '#root'; n = n.parent) {
-        const v = cascaded(rules, n, 'color', { width });
-        if (v === undefined || v === 'inherit') continue;
-        const c = rgb(resoudre(v));
-        if (!c) throw new Error(`couleur non gérée : ${v}`);
-        return c;
-    }
-    throw new Error(`aucune couleur déclarée pour ${nom(el)}`);
+// [r, g, b], var() résolues (helpers/valeurs.mjs).
+function couleur(rules, el, width) {
+    const d = herite(rules, el, 'color', width);
+    if (!d) throw new Error(`aucune couleur déclarée pour ${nom(el)}`);
+    const c = rgb(resoudre(rules, d.el, d.v, width));
+    if (!c) throw new Error(`couleur non gérée : ${d.v}`);
+    return c;
 }
 
 /* Revue de la tâche 6 : le sur-titre est posé, dès le chargement, au plus
@@ -108,7 +101,7 @@ export function ecartsHeros(doc = loadPage('index.html'), rules = pageRules(doc)
         const halos = fondsDesHalos(rules);
         for (const w of LARGEURS) {
             if (taille(rules, surTitre, w) < 13) out.push(`${w} px : sur-titre à ${taille(rules, surTitre, w)} px`);
-            const encre = couleur(rules, doc, surTitre, w), r = Math.min(...halos.map(fond => contraste(encre, fond)));
+            const encre = couleur(rules, surTitre, w), r = Math.min(...halos.map(fond => contraste(encre, fond)));
             if (r < 4.5) out.push(`${w} px : sur-titre à ${r.toFixed(2)}:1 sur le plus clair des halos du fond`);
             // Sur deux lignes (téléphone étroit), des lignes équilibrées :
             // pas « STACK » seul sous « FULL- » (320 à 330 px dans Edge).
@@ -131,14 +124,11 @@ export function ecartsHeros(doc = loadPage('index.html'), rules = pageRules(doc)
     else {
         if (lu(a) !== ETAT) out.push(`ligne d'état « ${lu(a)} »`);
         if (a.attrs.href !== 'index.html#parcours') out.push(`ligne d'état vers ${a.attrs.href}`);
-        // Point orange décoratif devant le texte, le même que dans la barre.
-        const dedans = elements(a);
-        const point = dedans.length === 1 && dedans[0].tag === 'span' && hasClass(dedans[0], 'status-dot') ? dedans[0] : null;
-        if (!point) out.push('ligne d\'état : un seul élément attendu dans le lien, le point (span.status-dot)');
-        else {
-            if (point.attrs['aria-hidden'] !== 'true') out.push('ligne d\'état : point sans aria-hidden="true"');
-            if (lu(point)) out.push('ligne d\'état : point avec du texte');
-            if (a.children.find(n => n.tag !== '#text' || n.text.trim()) !== point) out.push('ligne d\'état : le point doit précéder le texte');
+        // Point orange décoratif devant le texte, le même que dans la barre
+        // (même structure : helpers/point.mjs ; mêmes valeurs dans la cascade).
+        const { point, ecarts } = pointDEtat(a, 'le lien');
+        out.push(...ecarts.map(e => `ligne d'état : ${e}`));
+        if (point) {
             const [barre] = byClass(doc, 'nav-status').flatMap(p => byClass(p, 'status-dot'));
             if (!barre) out.push('point de la barre introuvable (span.status-dot dans .nav-status)');
             else for (const w of LARGEURS) for (const prop of ASPECT_DU_POINT) {

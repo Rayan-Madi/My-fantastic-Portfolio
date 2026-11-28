@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { parseHTML, byClass, byTag, byId, text, norm, localRefs, brokenRefs, idsIn } from './helpers/html.mjs';
 import { parseCSS, rulesFor } from './helpers/css.mjs';
 import { matches, specificity, cascaded } from './helpers/cascade.mjs';
+import { herite, resoudre } from './helpers/valeurs.mjs';
+import { pointDEtat } from './helpers/point.mjs';
 import { parseMarkdown, inline, decodeEntities, sectionBlocks, commands } from './helpers/markdown.mjs';
 import { mp4Size, mp4Duree, mp4Pistes, mp4Codecs } from './helpers/mp4.mjs';
 import { webpSize, webpChunks, fauxWebp } from './helpers/webp.mjs';
@@ -276,6 +278,56 @@ test('cascade : raccourci transition (propriétés et durées, liste à virgules
     assert.equal(get(d, 'transition-duration'), '250ms');
     assert.equal(get(e, 'transition-duration'), '.2s', 'le raccourci posé après remplace la propriété longue');
     assert.equal(get(e, 'transition-property'), 'color');
+});
+
+test('valeurs : herite rend la valeur déclarée sur l\'élément ou sur son plus proche ancêtre, et l\'élément qui la porte', () => {
+    const doc = parseHTML('<html><body><div class="a"><p class="b"><span>x</span></p></div><em>y</em></body></html>');
+    const [span] = byTag(doc, 'span'), [em] = byTag(doc, 'em');
+    const rules = parseCSS(`.a { color: red; font-size: 14px; } .b { color: inherit; }
+        @media (max-width: 720px) { .b { font-size: 12px; } }`);
+    const lire = (el, prop, width) => { const d = herite(rules, el, prop, width); return d && [d.el.attrs.class ?? d.el.tag, d.v]; };
+    assert.deepEqual(lire(span, 'color', 1000), ['a', 'red'], 'inherit est sauté comme une valeur absente');
+    assert.deepEqual(lire(span, 'font-size', 1000), ['a', '14px']);
+    assert.deepEqual(lire(span, 'font-size', 720), ['b', '12px'], 'le plus proche ancêtre qui la fixe, à cette largeur');
+    assert.deepEqual(lire(byClass(doc, 'a')[0], 'color', 1000), ['a', 'red'], 'déclarée sur l\'élément lui-même');
+    assert.equal(lire(em, 'color', 1000), null, 'déclarée nulle part');
+});
+
+test('valeurs : resoudre remplace var() par la valeur reçue (héritée, imbriquée, repli), refuse une variable jamais définie ou en boucle', () => {
+    const doc = parseHTML('<html><body><div class="a"><span>x</span></div></body></html>');
+    const [html] = byTag(doc, 'html'), [span] = byTag(doc, 'span');
+    const rules = parseCSS(`:root { --bg: #14171c; --fond: var(--bg); --x: var(--y); --y: var(--x); }
+        .a { --bg: #fff; }
+        @media (max-width: 720px) { :root { --bg: #000; } }`);
+    assert.equal(resoudre(rules, html, 'var(--bg)', 1000), '#14171c');
+    assert.equal(resoudre(rules, html, 'var(--bg)', 720), '#000', 'à la largeur demandée');
+    assert.equal(resoudre(rules, span, '1px solid var(--bg)', 1000), '1px solid #fff', 'propriété personnalisée héritée du plus proche ancêtre');
+    assert.equal(resoudre(rules, span, 'var(--fond)', 1000), '#14171c', 'imbriquée : lue là où elle est déclarée (:root), pas sur l\'élément');
+    assert.equal(resoudre(rules, html, 'var(--absente, #abc) var(--bg, red)', 1000), '#abc #14171c', 'le repli ne sert que si la variable manque');
+    assert.equal(resoudre(rules, html, 'rgb(1, 2, 3)', 1000), 'rgb(1, 2, 3)', 'sans var(), la valeur ne change pas');
+    assert.throws(() => resoudre(rules, html, 'var(--absente)', 1000), /^Error: --absente jamais définie$/);
+    assert.throws(() => resoudre(rules, html, 'var(--x)', 1000), /^Error: var\(\) en boucle : /);
+});
+
+test('point d\'état : span.status-dot seul élément du lien, masqué aux lecteurs d\'écran, vide, avant le texte', () => {
+    const POINT = '<span class="status-dot" aria-hidden="true"></span>';
+    const SEUL = 'un seul élément attendu dans le lien, le point (span.status-dot)';
+    const lire = (html, lien = 'le lien') => {
+        const { point, ecarts } = pointDEtat(byTag(parseHTML(html), 'a')[0], lien);
+        return [point ? point.attrs.class : null, ecarts];
+    };
+    assert.deepEqual(lire(`<a>\n    ${POINT}En alternance</a>`), ['status-dot', []]);
+    assert.deepEqual(lire('<a>En alternance</a>'), [null, [SEUL]]);
+    assert.deepEqual(lire(`<a>${POINT}En <strong>alternance</strong></a>`), [null, [SEUL]]);
+    assert.deepEqual(lire('<a><i class="status-dot" aria-hidden="true"></i>En alternance</a>'), [null, [SEUL]], 'un span, pas une autre balise');
+    assert.deepEqual(lire('<a><span class="dot" aria-hidden="true"></span>En alternance</a>'), [null, [SEUL]]);
+    assert.deepEqual(lire('<a><span class="status-dot" aria-hidden="true"><i></i></span>En alternance</a>'), [null, [SEUL]], 'aucun élément dans le point non plus');
+    assert.deepEqual(lire('<a>x</a>', 'la pastille'), [null, ['un seul élément attendu dans la pastille, le point (span.status-dot)']], 'le lien est nommé par l\'appelant');
+    assert.deepEqual(lire('<a><span class="status-dot"></span>En alternance</a>'), ['status-dot', ['point sans aria-hidden="true"']]);
+    assert.deepEqual(lire('<a><span class="status-dot" aria-hidden="true">•</span>En alternance</a>'), ['status-dot', ['point avec du texte']]);
+    assert.deepEqual(lire(`<a>En alternance${POINT}</a>`), ['status-dot', ['le point doit précéder le texte']]);
+    assert.deepEqual(lire('<a>En <span class="status-dot">•</span></a>'),
+        ['status-dot', ['point sans aria-hidden="true"', 'point avec du texte', 'le point doit précéder le texte']]);
 });
 
 test('Markdown : titres, puces sur plusieurs lignes, code délimité, fins de ligne CRLF', () => {

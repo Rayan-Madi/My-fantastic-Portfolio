@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PAGES, loadPage, parseHTML, all, byClass, byTag, hasClass, text, norm, readText } from './helpers/html.mjs';
+import { PAGES, loadPage, parseHTML, byClass, byTag, text, norm, readText } from './helpers/html.mjs';
 import { pageRules } from './helpers/css.mjs';
 import { cascaded } from './helpers/cascade.mjs';
+import { resoudre } from './helpers/valeurs.mjs';
+import { pointDEtat } from './helpers/point.mjs';
 import { rgb, rgba, composer, contraste } from './helpers/couleurs.mjs';
 import { textesLus, passagesLus } from './helpers/textes.mjs';
 import { parseMarkdown, inline } from './helpers/markdown.mjs';
@@ -22,13 +24,6 @@ const PASTILLE = 'En alternance · Maestro Media';
 const PARCOURS = 'index.html#parcours';
 const LARGES = [1024, 1440];
 
-const racine = doc => byTag(doc, 'html')[0];
-// var(--x) remplacées par leur valeur sur :root (jetons de base.css).
-const resoudre = (rules, doc, v, width) => v.replace(/var\((--[\w-]+)\)/g, (_, nom) => {
-    const r = cascaded(rules, racine(doc), nom, { width });
-    if (r === undefined) throw new Error(`${nom} jamais définie`);
-    return resoudre(rules, doc, r, width);
-});
 const fondDe = (rules, el, width) => cascaded(rules, el, 'background-color', { width }) ?? cascaded(rules, el, 'background', { width });
 // Teinte en degrés d'une couleur [r, g, b] ; orange : de 20 à 45°.
 function teinte([r, g, b]) {
@@ -41,27 +36,23 @@ function teinte([r, g, b]) {
 export function ecartsPastille(page, doc = loadPage(page), rules = pageRules(doc)) {
     const liens = byClass(doc, 'nav-status');
     if (liens.length !== 1) return [`${page} : ${liens.length} pastilles dans la barre`];
-    const [a] = liens, out = [];
+    const [a] = liens, [html] = byTag(doc, 'html'), out = [];
+    // var(--x) remplacées par leur valeur sur :root (jetons de base.css).
+    const resolue = (v, width) => resoudre(rules, html, v, width);
     if (norm(text(a)) !== PASTILLE) out.push(`${page} : « ${norm(text(a))} »`);
     if (a.attrs.href !== PARCOURS) out.push(`${page} : mène à ${a.attrs.href}`);
-    const enfants = all(a, n => !n.tag.startsWith('#'));
-    const point = enfants.length === 1 && enfants[0].tag === 'span' && hasClass(enfants[0], 'status-dot') ? enfants[0] : null;
-    if (!point) out.push(`${page} : un seul élément attendu dans la pastille, le point (span.status-dot)`);
-    else {
-        if (point.attrs['aria-hidden'] !== 'true') out.push(`${page} : point sans aria-hidden="true"`);
-        if (norm(text(point))) out.push(`${page} : point avec du texte`);
-        if (a.children.find(n => n.tag !== '#text' || norm(n.text)) !== point) out.push(`${page} : le point doit précéder le texte`);
-    }
+    const { point, ecarts } = pointDEtat(a, 'la pastille');
+    out.push(...ecarts.map(e => `${page} : ${e}`));
     if (rules.some(r => r.selectors.some(s => /\.nav-status::?before/.test(s)))) out.push(`${page} : .nav-status::before encore là (ancien point vert)`);
     const [header] = byTag(doc, 'header');
     for (const width of LARGES) {
-        const barre = composer(rgba(resoudre(rules, doc, fondDe(rules, header, width), width)), rgb(resoudre(rules, doc, 'var(--bg)', width)));
-        const texte = rgb(resoudre(rules, doc, cascaded(rules, a, 'color', { width }), width));
+        const barre = composer(rgba(resolue(fondDe(rules, header, width), width)), rgb(resolue('var(--bg)', width)));
+        const texte = rgb(resolue(cascaded(rules, a, 'color', { width }), width));
         if (contraste(texte, barre) < 4.5) out.push(`${page}, ${width} px : texte à ${contraste(texte, barre).toFixed(2)}:1`);
         if (!point) continue;
         // Point visible, de 6 px, rond et fixe : ni pulsation ni halo (un
         // point qui pulse dirait « joignable tout de suite »).
-        const du = prop => { const v = cascaded(rules, point, prop, { width }); return v === undefined ? undefined : resoudre(rules, doc, v, width); };
+        const du = prop => { const v = cascaded(rules, point, prop, { width }); return v === undefined ? undefined : resolue(v, width); };
         if (du('display') === 'none') out.push(`${page}, ${width} px : point masqué (display: none)`);
         const [large, haut] = [du('width') ?? 'auto', du('height') ?? 'auto'];
         if (large !== '6px' || haut !== '6px') out.push(`${page}, ${width} px : point de ${large} × ${haut}, 6 × 6 px attendus`);
@@ -70,7 +61,7 @@ export function ecartsPastille(page, doc = loadPage(page), rules = pageRules(doc
             if (![undefined, 'none'].includes(du(prop))) out.push(`${page}, ${width} px : point animé (${prop}: ${du(prop)})`);
         }
         if (![undefined, 'none'].includes(du('box-shadow'))) out.push(`${page}, ${width} px : point avec un halo (box-shadow: ${du('box-shadow')})`);
-        const fond = rgb(resoudre(rules, doc, fondDe(rules, point, width) ?? 'transparent', width));
+        const fond = rgb(resolue(fondDe(rules, point, width) ?? 'transparent', width));
         if (!fond) { out.push(`${page}, ${width} px : point sans couleur de fond opaque`); continue; }
         // Couleur vue : le fond, estompé par l'opacité du point, sur la barre.
         const o = du('opacity') ?? '1', opacite = /%$/.test(o) ? parseFloat(o) / 100 : Number(o);
