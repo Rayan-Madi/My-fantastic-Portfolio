@@ -1,5 +1,6 @@
 /* Dédale (6.3) : pixel art seul, steps(), bords nets */
-.dedale { position: absolute; top: 0; left: 0; z-index: 25; --s: 56px; --u: 4px; }
+/* clip : la sortie à côté d'une cible n'élargit pas la page */
+.dedale { position: absolute; top: 0; left: 0; z-index: 25; width: 100%; overflow-x: clip; --s: 56px; --u: 4px; }
 .dedale [hidden], .dedale[data-efface] { display: none !important; }
 
 .dedale-boite {
@@ -66,7 +67,8 @@
     color: var(--text);
     font: 400 14px/1.55 var(--sans);
 }
-.dedale[data-mode="bas"] .dedale-bulle { top: auto; right: 0; bottom: calc(100% + 12px); }
+/* 100px : la bulle posée sur le robot reste sous la barre */
+.dedale[data-mode="bas"] .dedale-bulle { top: auto; right: 0; bottom: calc(100% + 12px); max-height: calc(100vh - var(--header-h) - 100px); }
 .dedale-x {
     position: absolute;
     top: 0;
