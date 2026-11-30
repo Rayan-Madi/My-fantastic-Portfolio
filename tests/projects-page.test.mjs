@@ -728,10 +728,14 @@ test('Projets : le bouton de démo reste à 2 px au moins du texte écrit dans s
 });
 
 const DEFAUTS_BOUTON_TEXTE = [
-    ['libellé long gardé partout (bloc @container retiré)', () => avecFeuille(remplace(/@container \(max-width: 430px\) \{[\s\S]*?\n\}/, '')),
-        'battle : « DÉMO VIDÉO » sur « Battle of Roles », cadres de 274 à 413 px'],
-    ['libellé court seulement sous 380 px', () => avecFeuille(remplace('@container (max-width: 430px)', '@container (max-width: 380px)')),
-        'battle : « DÉMO VIDÉO » sur « Battle of Roles », cadres de 381 à 413 px'],
+    ['libellé long gardé partout (bloc @container retiré)', () => avecFeuille(remplace(/@container \(max-width: 450px\) \{[\s\S]*?\n\}/, '')),
+        'battle : « DÉMO VIDÉO » sur « Battle of Roles », cadres de 274 à 450 px'],
+    ['libellé court seulement sous 380 px', () => avecFeuille(remplace('@container (max-width: 450px)', '@container (max-width: 380px)')),
+        'battle : « DÉMO VIDÉO » sur « Battle of Roles », cadres de 381 à 450 px'],
+    ['seuil d\'avant le lot 3 (430 px) avec le libellé à 11 px', () => avecFeuille(remplace('@container (max-width: 450px)', '@container (max-width: 430px)')),
+        'battle : « DÉMO VIDÉO » sur « Battle of Roles », cadres de 431 à 450 px'],
+    ['libellé court avec son padding d\'avant (10 px)', () => avecFeuille(remplace('.play-demo { top: 9px; right: 9px; padding: 6px 9px; }', '.play-demo { top: 9px; right: 9px; padding: 6px 10px; }')),
+        'battle : « DÉMO » sur « Battle of Roles », cadres de 274 à 279 px'],
     ['vignette de Battle of Roles remplacée', () => [pageModifiee(remplace('src="assets/img/battle-of-roles.webp"', 'src="assets/img/sniper.webp"'))],
         'battle : vignette assets/img/sniper.webp, textes relevés sur assets/img/battle-of-roles.webp']
 ];

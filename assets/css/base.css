@@ -97,7 +97,7 @@ img { max-width: 100%; }
 .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 var(--gut); }
 
 .lab {
-    font: 600 9.5px/1 var(--mono);
+    font: 600 11px/1 var(--mono);
     letter-spacing: .16em;
     color: var(--dim);
     margin: 0 0 10px;

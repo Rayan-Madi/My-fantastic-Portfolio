@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
-import { PAGES, ROOT, readText } from './helpers/html.mjs';
-import { jetons } from './helpers/css.mjs';
+import { EXTERNAL, PAGES, ROOT, all, loadPage, readText, text } from './helpers/html.mjs';
+import { jetons, parseCSS } from './helpers/css.mjs';
 import { rgb, contraste } from './helpers/couleurs.mjs';
 
 /* Spec 5.4 : lisibilité. Les quatre pages du site et ce qu'elles chargent. */
@@ -59,4 +59,69 @@ test('plus aucun #f43f6e codé en dur dans les fichiers du site', () => {
 test('témoin : #f43f6e remis dans une feuille ou dans une icône en data:, signalé', () => {
     const lire = f => f === 'assets/css/projets.css' ? `${readText(f)}\n.x { color: #F43F6E; }` : f === '404.html' ? "<link rel=\"icon\" href=\"data:image/svg+xml,%3Crect fill='%23f43f6e'/%3E\">" : readText(f);
     assert.deepEqual(ancienAccent(['index.html', '404.html', 'assets/css/projets.css'], lire), ['404.html', 'assets/css/projets.css']);
+});
+
+/* ─── Aucun texte sous 11 px ───────────────────────────────
+   Spec 5.4 et 8.1 : chaque déclaration font-size, ou taille du raccourci
+   font, des feuilles des quatre pages (fichiers liés, blocs <style> et
+   attributs style), hors sélecteurs qui visent une icône (.icon). Taille
+   en px, ou le minimum d'un clamp() en px ; toute autre forme est signalée
+   « non gérée » plutôt qu'ignorée. Étiquettes de la galaxie et HUD
+   compris (règles de accueil.css). */
+const PX = /^(\d*\.?\d+)px$/;
+const viseIcone = s => /\.icon(?![\w-])[^\s>+~]*$/.test(s);
+
+/** Plus petite taille en px d'une valeur de font-size, ou NaN. */
+function pxMin(v) {
+    const c = /^clamp\(\s*([^,]+),/.exec(v);
+    const m = PX.exec(c ? c[1].trim() : v);
+    return m ? Number(m[1]) : NaN;
+}
+/** Taille du raccourci font (« 600 11px/1.9 var(--mono) » : 11px). */
+const tailleDuRaccourci = v => v.split(/\s+/).find(t => /^(\d*\.?\d+(px|r?em|%)|clamp\()/.test(t))?.split('/')[0] ?? '';
+
+/** Feuilles du site : nom lisible -> texte CSS. */
+export function feuilles() {
+    const vues = new Map();
+    for (const page of SITE) {
+        const doc = loadPage(page);
+        for (const n of all(doc, n => n.tag === 'style' || (n.tag === 'link' && n.attrs.rel === 'stylesheet' && !EXTERNAL.test(n.attrs.href)))) {
+            if (n.tag === 'style') vues.set(`${page} <style>`, text(n));
+            else vues.set(n.attrs.href, readText(n.attrs.href));
+        }
+        for (const el of all(doc, n => n.attrs.style)) vues.set(`${page} <${el.tag} style>`, `* { ${el.attrs.style} }`);
+    }
+    return vues;
+}
+
+export function textesTropPetits(sources = feuilles()) {
+    const out = [];
+    for (const [nom, css] of sources) {
+        for (const r of parseCSS(css)) {
+            if (r.at.some(a => a.startsWith('@keyframes'))) continue;
+            const selecteurs = r.selectors.filter(s => !viseIcone(s)).join(', ');
+            if (!selecteurs) continue;
+            for (const p of ['font-size', 'font']) {
+                if (r.decls[p] === undefined) continue;
+                const px = pxMin(p === 'font' ? tailleDuRaccourci(r.decls.font) : r.decls[p]);
+                if (Number.isNaN(px)) out.push(`${nom} : ${selecteurs} { ${p}: ${r.decls[p]} }, taille non gérée`);
+                else if (px < 11) out.push(`${nom} : ${selecteurs}, ${px} px`);
+            }
+        }
+    }
+    return out;
+}
+
+test('aucun texte sous 11 px dans les feuilles des quatre pages (icônes exceptées)', () => {
+    assert.deepEqual(textesTropPetits(), []);
+});
+
+test('témoin : raccourci font à 10 px signalé, taille en em non gérée signalée, icône à 9 px ignorée', () => {
+    const css = '.a { font: 600 10px/1 var(--mono); }\n.b .icon { font-size: 9px; }\n.c { font-size: .6em; }\n.d, .d .icon { font-size: 8px; }\n.e { font-size: clamp(9px, 2vw, 14px); }';
+    assert.deepEqual(textesTropPetits(new Map([['essai.css', css]])), [
+        'essai.css : .a, 10 px',
+        'essai.css : .c { font-size: .6em }, taille non gérée',
+        'essai.css : .d, 8 px',
+        'essai.css : .e, 9 px'
+    ]);
 });

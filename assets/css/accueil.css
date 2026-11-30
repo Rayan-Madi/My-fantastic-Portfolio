@@ -117,7 +117,7 @@ html:not(.js) .scene-band { display: none; }
     transform: translate(-50%, -100%);
     pointer-events: auto;
     text-decoration: none;
-    font: 600 10px/1 var(--mono);
+    font: 600 11px/1 var(--mono);
     letter-spacing: .09em;
     color: rgba(230, 233, 238, .78);
     padding: 6px 9px;
@@ -135,7 +135,7 @@ html:not(.js) .scene-band { display: none; }
     position: absolute;
     z-index: 2;
     pointer-events: none;
-    font: 600 9px/1.7 var(--mono);
+    font: 600 11px/1.7 var(--mono);
     letter-spacing: .09em;
     color: rgba(139, 149, 163, .58);
 }
@@ -158,7 +158,7 @@ section { padding: 54px 0; }
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    font: 600 10.5px/1 var(--mono);
+    font: 600 11px/1 var(--mono);
     letter-spacing: .1em;
     color: var(--muted);
     text-decoration: none;
@@ -218,7 +218,7 @@ section { padding: 54px 0; }
     gap: 5px;
     border-radius: 999px;
     padding: 4px 10px;
-    font: 600 9px/1 var(--mono);
+    font: 600 11px/1 var(--mono);
     letter-spacing: .06em;
     color: var(--accent);
     border: 1px solid var(--accent);
@@ -234,7 +234,7 @@ section { padding: 54px 0; }
 .project-title h3 { margin: 0; font-size: 14px; color: var(--text); }
 .project-title p {
     margin: 2px 0 0;
-    font: 500 8.5px/1 var(--mono);
+    font: 500 11px/1.2 var(--mono);
     letter-spacing: .08em;
     color: var(--muted);
 }
@@ -255,14 +255,14 @@ section { padding: 54px 0; }
 }
 .timeline-item:hover::before { box-shadow: 0 0 0 4px rgba(244, 63, 110, .14); }
 
-.timeline-date { font: 600 9.5px/1 var(--mono); letter-spacing: .1em; color: var(--accent); }
+.timeline-date { font: 600 11px/1 var(--mono); letter-spacing: .1em; color: var(--accent); }
 .timeline-item h3 { margin: 8px 0 4px; font-size: 15.5px; }
 .timeline-item p { margin: 0; font-size: 13px; line-height: 1.65; color: var(--muted); max-width: 64ch; }
 
 .timeline-tag {
     display: inline-block;
     margin-left: 8px;
-    font: 600 8.5px/1 var(--mono);
+    font: 600 11px/1 var(--mono);
     letter-spacing: .1em;
     color: var(--dim);
     border: 1px solid var(--line);

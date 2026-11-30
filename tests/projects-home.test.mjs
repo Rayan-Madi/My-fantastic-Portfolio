@@ -323,12 +323,13 @@ test('témoin des halos : AITHAN posé sur FEMED est signalé', () => {
 
    Approximations, faute de navigateur :
    - la boîte du texte est calculée, pas mesurée. Police à chasse fixe de
-     10 px, interlettrage 0,09 em (.node-link, accueil.css) : 6,9 px par
-     caractère avec une chasse de 0,6 em, celle des polices de téléphone
-     (SF Mono, Roboto Mono, Droid Sans Mono) ; Consolas, sous Windows,
-     n'en fait que 6,4 (AITHAN : 38,4 px mesurés dans Edge). Hauteur
-     12 px, celle qu'Edge mesure ; centrée horizontalement sur le nœud,
-     de 17 à 5 px au-dessus du `top` que scene.js pose.
+     11 px depuis le lot 3 (spec 5.4 ; 10 px avant), interlettrage 0,09 em
+     (.node-link, accueil.css) : 7,59 px par caractère avec une chasse de
+     0,6 em, celle des polices de téléphone (SF Mono, Roboto Mono, Droid
+     Sans Mono) ; Consolas, sous Windows, n'en fait que 0,55 em. Hauteur
+     13 px (12 px mesurés dans Edge à 10 px, à l'échelle) ; centrée
+     horizontalement sur le nœud, de 18 à 5 px au-dessus du `top` que
+     scene.js pose (padding de 6 px sous le texte).
    - les cadres sont ceux de #labels mesurés dans Edge à chaque largeur.
    - seuls les textes comptent : les zones cliquables (padding de 6 et
      9 px) de deux étiquettes se touchent encore sous certains angles à
@@ -346,7 +347,8 @@ test('témoin des halos : AITHAN posé sur FEMED est signalé', () => {
      19 px². */
 const three = await import('../assets/vendor/three.module.min.js');
 const CADRES = [[375, 329, 238], [768, 696.9, 238], [820, 744.2, 238], [1024, 1024, 368.6], [1440, 1440, 460]];
-const CHASSE = 6.9;
+const CHASSE = 7.59;   // 11 px × (0,6 + 0,09)
+const HAUT_TEXTE = 18, BAS_TEXTE = 5;   // au-dessus du top posé par scene.js
 const PAS_PAR_TOUR = Math.ceil(2 * Math.PI / .006);   // pas de 1 px glissé
 
 /* Le nœud de Line (identifiant sniper) était à x -235 et sortait du
@@ -371,7 +373,7 @@ function tourDeCamera(src = moduleAccueil()) {
             scene.step(); scene.step();
             const boites = scene.labels.map((a, i) => {
                 const x = parseFloat(a.style.left), top = parseFloat(a.style.top), demi = a.textContent.length * CHASSE / 2;
-                const b = { id: appel.nodes[i].id, gauche: x - demi, droite: x + demi, haut: top - 17, bas: top - 5 };
+                const b = { id: appel.nodes[i].id, gauche: x - demi, droite: x + demi, haut: top - HAUT_TEXTE, bas: top - BAS_TEXTE };
                 // Texte entier dans le cadre (côtés et haut), centre du nœud au-dessus du bas.
                 if (!(b.gauche >= 0 && b.droite <= w && b.haut >= 0 && top + 12 <= h)) horsCadre.add(`${largeur} px : ${b.id}`);
                 return b;

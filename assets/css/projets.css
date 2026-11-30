@@ -21,7 +21,7 @@ html:not(.js) #scene { display: none; }
 .page-head h1 { font-size: clamp(26px, 3.4vw, 34px); margin: 0 0 6px; }
 .page-head .count {
     margin: 0;
-    font: 500 10px/1 var(--mono);
+    font: 500 11px/1 var(--mono);
     letter-spacing: .12em;
     color: var(--muted);
 }
@@ -68,7 +68,7 @@ html:not(.js) #scene { display: none; }
     gap: 6px;
     border-radius: 999px;
     padding: 6px 12px;
-    font: 600 9.5px/1 var(--mono);
+    font: 600 11px/1 var(--mono);
     letter-spacing: .06em;
     color: var(--accent);
     border: 1px solid var(--accent);
@@ -78,13 +78,15 @@ html:not(.js) #scene { display: none; }
 }
 /* Sans JavaScript, rien ne relie le bouton au lecteur : masqué. */
 html:not(.js) .play-demo { display: none; }
-/* Vignette de moins de 430 px de large (téléphone, ou colonne étroite
-   entre 821 et 900 px) : « DÉMO VIDÉO » recouvrait la fin de « Roles »,
-   écrit dans l'image de Battle of Roles (mesuré dans Edge le 26/11). Le
-   bouton y dit « DÉMO » et se place comme le badge des vignettes de
-   l'accueil ; son nom accessible (aria-label) ne change pas. */
-@container (max-width: 430px) {
-    .play-demo { top: 9px; right: 9px; padding: 6px 10px; }
+/* Vignette de 450 px de large au plus (téléphone, ou colonne étroite
+   entre 821 et 1000 px) : « DÉMO VIDÉO » recouvrait la fin de « Roles »,
+   écrit dans l'image de Battle of Roles (mesuré dans Edge le 26/11 ; le
+   seuil passe de 430 à 450 px avec le libellé à 11 px, lot 3). Le bouton y
+   dit « DÉMO » et se place comme le badge des vignettes de l'accueil ; son
+   nom accessible (aria-label) ne change pas. Padding de 9 px : à 10, il
+   touchait encore « Battle of Roles » dans un cadre de 274 à 279 px. */
+@container (max-width: 450px) {
+    .play-demo { top: 9px; right: 9px; padding: 6px 9px; }
     .play-demo-long { display: none; }
 }
 .play-demo:hover, .play-demo:focus-visible {
@@ -103,7 +105,7 @@ html:not(.js) .play-demo { display: none; }
     gap: 6px;
     border-radius: 999px;
     padding: 6px 12px;
-    font: 600 9.5px/1 var(--mono);
+    font: 600 11px/1 var(--mono);
     letter-spacing: .06em;
     color: var(--green);
     border: 1px solid var(--green);
@@ -111,7 +113,7 @@ html:not(.js) .play-demo { display: none; }
 }
 
 .project-kicker {
-    font: 600 9.5px/1 var(--mono);
+    font: 600 11px/1 var(--mono);
     letter-spacing: .14em;
     color: var(--dim);
     margin: 0 0 9px;
@@ -248,7 +250,7 @@ html:not(.js) .play-demo { display: none; }
     align-items: center;
     min-height: 32px;
     margin: 0 0 12px;
-    font: 600 10.5px/1.35 var(--mono);
+    font: 600 11px/1.35 var(--mono);
     letter-spacing: .1em;
     color: var(--muted);
     padding-right: 40px;
