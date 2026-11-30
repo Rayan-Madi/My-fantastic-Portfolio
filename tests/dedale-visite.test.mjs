@@ -318,6 +318,16 @@ test('cache d\'historique (pageshow persisted) : état relu ; visite arrêtée s
     assert.deepEqual([e.etat, e.compteur, e.cible], ['visite', '2 / 7', ['scene-band']]);
 });
 
+test('cache d\'historique à la même étape (le cas d\'un vrai retour : étape en mémoire et étape mémorisée égales) : contour, place à côté de la cible et focus rétablis', { skip: SANS_EDGE }, async () => {
+    await aEtape('mesprojets.html', 3);
+    assert.equal(await pose('#sniper'), 'cote');
+    // dedale-tour laissé tel quel : la page revient du cache à l'étape où elle l'a quittée.
+    await edge.ev(`dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`);
+    const e = await etat();
+    assert.deepEqual([e.etat, e.compteur, e.cible, e.focus], ['visite', '4 / 7', ['sniper'], 'Suivant']);
+    assert.equal(await pose('#sniper'), 'cote');
+});
+
 test('question : goto vers une autre page, ouverte défilée sur la cible, contour 3 s, Dédale au repos', { skip: SANS_EDGE }, async () => {
     await neuf('mesprojets.html');
     await edge.clic('.dedale-robot');
