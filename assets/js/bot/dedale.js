@@ -22,11 +22,36 @@ const SPRITE = `<svg class="dedale-sprite" viewBox="0 0 14 16" aria-hidden="true
 const MARQUEUR = `<svg class="dedale-marqueur" viewBox="0 0 4 6" aria-hidden="true" shape-rendering="crispEdges"><g class="dd-ex">${R(1, 0, 2, 4)}${R(1, 5, 2, 1)}</g><g class="dd-qu">${R(1, 0, 2, 1)}${R(0, 1, 1, 1)}${R(3, 1, 1, 2)}${R(2, 3, 1, 1)}${R(2, 5, 1, 1)}</g></svg>`;
 
 let m, racine, boite, bulle, robot, languette, annonce, compteur, texte, choix, pied;
+let cibleSel = null, suivi = null, videoDedale = false;
 const minuteurs = {};
 const plus = (nom, fn, ms) => { clearTimeout(minuteurs[nom]); minuteurs[nom] = setTimeout(fn, ms); };
 const premier = () => choix.querySelector('a, button');
 const principal = () => choix.querySelector('.dedale-principal') ?? premier();
-const EFFETS = {};
+const defiler = c => c.scrollIntoView({ block: 'start', behavior: reduit() ? 'instant' : 'smooth' });
+
+const EFFETS = {
+    // En visite, Dédale sort d'abord par le bord ; un goto part aussitôt.
+    naviguer: f => {
+        const va = () => location.assign(scenario.pages[f.page]);
+        if (m.etat.nom === 'depart') sortir(va); else va();
+    },
+    defiler: f => {
+        const c = $(f.cible);
+        if (c) { defiler(c); contour(c, 3000); }
+    },
+    video: f => {
+        const b = $(f.cible)?.querySelector('.play-demo[data-video]');
+        if (b) { videoDedale = true; b.click(); }
+    },
+    xp: () => {
+        const s = d.createElement('span');
+        s.className = 'dedale-xp';
+        s.textContent = T.xp;
+        s.setAttribute('aria-hidden', 'true');
+        boite.append(s);
+        setTimeout(() => s.remove(), 900);
+    }
+};
 
 // Cible absente, nulle, masquée, ou canevas non rendu : étape sautée (6.5).
 function utilisable(sel) {
@@ -58,7 +83,7 @@ function construire() {
 function agir(ev) {
     const avant = m.etat, fx = m.envoyer(ev);
     if (m.etat !== avant) rendre();
-    for (const f of fx) EFFETS[f.type]?.(f);
+    for (const f of fx) EFFETS[f.type](f);
 }
 
 function rendre() {
@@ -82,6 +107,8 @@ function rendre() {
     } else annonce.textContent = '';
     // Focus perdu dans Dédale : au bouton principal, sinon à Dédale (6.6).
     if (garde && (!ou.isConnected || ou.closest('[hidden]'))) (v ? principal() : boite.hidden ? languette : robot)?.focus({ preventScroll: true });
+    if (nom === 'fin') contour(null);
+    else if (nom !== 'depart') suivre(nom === 'visite' ? v.cible : null);
     marges();
     placerBulle();
 }
@@ -123,17 +150,88 @@ function positionner(nom, x, y) {
     boite.style.left = x == null ? '' : `${Math.round(x)}px`;
     boite.style.top = y == null ? '' : `${Math.round(y)}px`;
 }
-// Bulle bornée entre la barre et le bas de l'écran.
+// À côté si la marge dépasse sprite + 24 px, sinon en bas (6.5).
+function placer(c) {
+    const libre = d.documentElement.clientWidth - bord(c), s = robot.offsetWidth;
+    if (etroit() || libre < s + 24) return positionner('bas');
+    const r = c.getBoundingClientRect(), dessous = r.bottom + 12 + bulle.offsetHeight <= innerHeight - 8;
+    positionner('cote', bord(c) + (libre - s) / 2 + scrollX, (dessous ? r.bottom - robot.offsetHeight : r.top) + scrollY);
+    racine.toggleAttribute('data-dessous', dessous);
+}
+// Bulle sous la cible, ou bornée entre la barre et le bas de l'écran.
 function placerBulle() {
     if (bulle.hidden || etroit() || racine.dataset.mode === 'bas') return racine.style.removeProperty('--bulle-y');
-    const b = boite.getBoundingClientRect(), haut = ($('header')?.getBoundingClientRect().bottom ?? 0) + 8;
-    racine.style.setProperty('--bulle-y', `${Math.round(Math.max(haut, Math.min(b.top, innerHeight - bulle.offsetHeight - 8)) - b.top)}px`);
+    if (racine.hasAttribute('data-dessous')) return racine.style.setProperty('--bulle-y', `${robot.offsetHeight + 12}px`);
+    // Place d'arrivée de Dédale : pendant la marche, sa boîte est encore décalée.
+    const y = boite.getBoundingClientRect().top - new DOMMatrix(getComputedStyle(boite).transform).f, haut = ($('header')?.getBoundingClientRect().bottom ?? 0) + 8;
+    racine.style.setProperty('--bulle-y', `${Math.round(Math.max(haut, Math.min(y, innerHeight - bulle.offsetHeight - 8)) - y)}px`);
+}
+
+// Marche (FLIP, 400 ms en CSS), instantanée en mouvement réduit.
+function aller(appliquer) {
+    const a = boite.getBoundingClientRect();
+    boite.style.transition = 'none';
+    boite.style.transform = '';
+    appliquer();
+    placerBulle();
+    const b = boite.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
+    if (reduit() || !a.width || (!dx && !dy)) return (boite.style.transition = '');
+    boite.style.transform = `translate(${dx}px, ${dy}px)`;
+    void boite.offsetWidth;
+    boite.style.transition = boite.style.transform = '';
+    racine.dataset.marche = '';
+    plus('marche', () => delete racine.dataset.marche, 400);
+}
+
+// Contour, défilement, marche à scrollend (repli 600 ms), suivi (6.5).
+function suivre(sel) {
+    if (sel === cibleSel) return;
+    cibleSel = sel;
+    suivi = suivi?.disconnect();
+    const c = sel && $(sel);
+    contour(c);
+    if (!c) return aller(() => positionner('repos'));
+    defiler(c);
+    const go = () => {
+        removeEventListener('scrollend', go);
+        clearTimeout(minuteurs.defile);
+        if (cibleSel !== sel) return;
+        aller(() => placer(c));
+        suivi = new ResizeObserver(replacer);
+        suivi.observe(c);
+        suivi.observe(d.documentElement);
+    };
+    if (reduit()) return go();
+    addEventListener('scrollend', go);
+    plus('defile', go, 600);
+}
+
+// Dédale arrivé et sa bulle, replacés (fenêtre, page ou cible changées).
+function replacer() {
+    const c = suivi && $(cibleSel);
+    if (c) placer(c);
+    placerBulle();
+}
+
+function contour(c, ms) {
+    clearTimeout(minuteurs.contour);
+    $('.dedale-cible')?.classList.remove('dedale-cible');
+    if (!c) return;
+    c.classList.add('dedale-cible');
+    if (ms) plus('contour', () => c.classList.remove('dedale-cible'), ms);
+}
+
+function sortir(fn) {
+    if (reduit()) return fn();
+    racine.dataset.sortie = '';
+    setTimeout(fn, 200);
 }
 
 // Effacé : menu mobile, lightbox, champ focalisé sous 720 px (6.4).
 function effacer() {
-    const champ = !!d.activeElement?.matches('input, textarea, select');
-    racine.toggleAttribute('data-efface', !!$('.nav-links.open, dialog[open]') || (etroit() && champ));
+    const champ = !!d.activeElement?.matches('input, textarea, select'), etait = racine.hasAttribute('data-efface');
+    // Réaffiché : replacé, ses mesures étaient nulles.
+    if (!racine.toggleAttribute('data-efface', !!$('.nav-links.open, dialog[open]') || (etroit() && champ)) && etait) replacer();
 }
 
 // Regard : 1 pixel vers le pointeur, une fois par image au plus (6.3).
@@ -152,10 +250,21 @@ function regard() {
     }, { passive: true });
 }
 
+// Chargement ou cache d'historique : Dédale entre par le bord si la visite reprend.
 function reprise() {
-    m.reprendre();
-    positionner('repos');
+    delete racine.dataset.sortie;
+    cibleSel = null;
+    suivi = suivi?.disconnect();
+    contour(null);
+    const fx = m.reprendre(), visite = m.etat.nom === 'visite';
+    if (visite && !reduit()) {
+        boite.style.transition = 'none';
+        boite.style.transform = 'translateX(100vw)';
+    }
+    aller(() => positionner('repos'));
     rendre();
+    for (const f of fx) EFFETS[f.type](f);
+    if (visite) principal()?.focus({ preventScroll: true });
 }
 
 let lance = false;
@@ -178,7 +287,13 @@ async function init() {
     new MutationObserver(effacer).observe(d.body, { subtree: true, attributes: true, attributeFilter: ['class', 'open'] });
     addEventListener('focusin', effacer);
     addEventListener('focusout', () => setTimeout(effacer));
-    addEventListener('resize', () => { marges(); placerBulle(); effacer(); });
+    addEventListener('resize', () => { marges(); effacer(); replacer(); });
+    // Lightbox fermée après « Voir la démo » : focus à Suivant (6.6).
+    $('dialog')?.addEventListener('close', () => {
+        if (videoDedale) setTimeout(() => principal()?.focus());
+        videoDedale = false;
+    });
+    addEventListener('pageshow', e => { if (e.persisted) reprise(); });
     reprise();
     // Premier rangement sans transition : Dédale ne glisse pas sur le texte.
     void robot.offsetWidth;
