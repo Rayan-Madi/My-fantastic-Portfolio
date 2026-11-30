@@ -54,9 +54,10 @@ function construire() {
     });
 }
 
+// État inchangé : rien de redessiné ni de réannoncé (6.6).
 function agir(ev) {
-    const fx = m.envoyer(ev);
-    rendre();
+    const avant = m.etat, fx = m.envoyer(ev);
+    if (m.etat !== avant) rendre();
     for (const f of fx) EFFETS[f.type]?.(f);
 }
 

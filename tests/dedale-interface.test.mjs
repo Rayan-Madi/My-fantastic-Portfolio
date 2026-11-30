@@ -72,6 +72,25 @@ test('chargement (6.2) : au repos Dédale attend load ; visite en cours ou goto 
     assert.deepEqual([await edge.ev('window.__auLoad'), e.etat, await edge.ev(`sessionStorage.getItem('dedale-goto')`)], [true, 'repos', null], 'goto en attente, lu une fois');
 });
 
+// Posé avant les scripts de la page : chaque appel à requestIdleCallback, ses options, l'avancée du chargement.
+const ESPION_OISIF = `window.__oisif = []; { const vrai = window.requestIdleCallback; window.requestIdleCallback = (f, options) => { window.__oisif.push({ options: options ?? null, page: document.readyState }); return vrai.call(window, f, options); }; }`;
+
+test('chargement (6.2) : au repos, la page chargée, Dédale se confie une seule fois à requestIdleCallback, avec { timeout: 2000 } ; visite en cours ou goto en attente, jamais', { skip: SANS_EDGE }, async () => {
+    const { identifier } = await edge.page.send('Page.addScriptToEvaluateOnNewDocument', { source: ESPION_OISIF });
+    try {
+        await neuf();
+        assert.deepEqual(await edge.ev('window.__oisif'), [{ options: { timeout: 2000 }, page: 'complete' }], 'au repos');
+        await edge.ev(`sessionStorage.setItem('dedale-tour', JSON.stringify({ step: 0, page: 'accueil', saut: 0 }))`);
+        await edge.aller(banc.base + 'index.html');
+        assert.deepEqual([await edge.ev('window.__oisif'), (await etat()).etat], [[], 'visite'], 'visite en cours');
+        await edge.ev(`sessionStorage.clear(), sessionStorage.setItem('dedale-goto', JSON.stringify({ page: 'accueil', target: '#parcours' }))`);
+        await edge.aller(banc.base + 'index.html');
+        assert.deepEqual([await edge.ev('window.__oisif'), (await etat()).etat], [[], 'repos'], 'goto en attente');
+    } finally {
+        await edge.page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    }
+});
+
 test('sans requestIdleCallback (Safari) : Dédale se construit quand même, après load', { skip: SANS_EDGE }, async () => {
     const { identifier } = await edge.page.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.requestIdleCallback = undefined;' });
     try {
@@ -108,6 +127,68 @@ test('sans data-page sur <body> : Dédale ne démarre pas et ne charge rien', { 
     assert.deepEqual(await edge.ev(`[!!document.querySelector('.dedale'), !!document.querySelector('link[href*="dedale.css"]')]`), [false, false]);
 });
 
+// Le robot de 6.3, rectangle par rectangle, en pixels du sprite : [classe, groupes, x, y, largeur, hauteur, jeton de couleur].
+const ROBOT = [
+    ['dd-ant', 'dd-haut', 6, 0, 2, 2, 'accent'], ['', 'dd-haut', 6, 2, 2, 1, 'muted'], ['', 'dd-haut', 2, 3, 10, 6, 'muted'], ['dd-v', 'dd-haut', 3, 4, 8, 4, 'line'],
+    ['', 'dd-haut dd-regard dd-yeux', 4, 5, 2, 2, 'cyan'], ['', 'dd-haut dd-regard dd-yeux', 8, 5, 2, 2, 'cyan'],
+    ['', 'dd-haut', 6, 9, 2, 1, 'muted'], ['', 'dd-haut', 3, 10, 8, 4, 'muted'], ['dd-coeur', 'dd-haut', 6, 11, 2, 2, 'accent'], ['', 'dd-haut', 1, 10, 2, 3, 'muted'], ['', 'dd-haut', 11, 10, 2, 3, 'muted'],
+    ['dd-jg', '', 4, 14, 2, 2, 'muted'], ['dd-jd', '', 8, 14, 2, 2, 'muted']
+];
+// Jetons du banc (ceux de base.css), puis des valeurs qui ne sont celles d'aucun jeton.
+const TEINTES = { muted: 'rgb(139, 149, 163)', line: 'rgb(42, 48, 56)', cyan: 'rgb(53, 214, 232)', accent: 'rgb(245, 67, 111)' };
+const AUTRES = { muted: 'rgb(10, 20, 30)', line: 'rgb(40, 50, 60)', cyan: 'rgb(70, 80, 90)', accent: 'rgb(100, 110, 120)' };
+// Le sprite du robot tel qu'il est dessiné : chaque rectangle mesuré à l'écran, ramené à la grille de 14 × 16.
+const SPRITE_VU = `(() => {
+    const s = document.querySelector('.dedale-robot .dedale-sprite'), o = s.getBoundingClientRect(), u = o.width / 14, n = v => Math.round(v / u * 100) / 100;
+    const groupes = r => { const g = []; for (let p = r.parentElement; p !== s; p = p.parentElement) g.unshift(p.getAttribute('class')); return g.join(' '); };
+    return {
+        vue: s.getAttribute('viewBox'), taille: [o.width, o.height], autres: s.querySelectorAll(':not(g, rect)').length,
+        languette: document.querySelector('.dedale-languette .dedale-sprite').outerHTML === s.outerHTML,
+        rects: [...s.querySelectorAll('rect')].map(r => { const b = r.getBoundingClientRect(); return [r.getAttribute('class') ?? '', groupes(r), n(b.left - o.left), n(b.top - o.top), n(b.width), n(b.height), getComputedStyle(r).fill]; })
+    };
+})()`;
+
+test('sprite (6.3) : robot de 14 × 16 en rectangles nets, à l\'échelle 4 puis 3 sous 720 px ; corps, visière, yeux, antenne et cœur à la couleur de leur jeton, jamais écrite en dur', { skip: SANS_EDGE }, async () => {
+    const attendu = teintes => ROBOT.map(r => [...r.slice(0, 6), teintes[r[6]]]);
+    for (const [largeur, taille] of [[375, [42, 48]], [1440, [56, 64]]]) {
+        // Mouvement réduit : ni balancement ni clignement ne déplacent un rectangle pendant la mesure.
+        await neuf('index.html', largeur, { reduit: true });
+        assert.deepEqual(await edge.ev(SPRITE_VU), { vue: '0 0 14 16', taille, autres: 0, languette: true, rects: attendu(TEINTES) }, `${largeur} px`);
+    }
+    // Dessins décoratifs, bords nets : marqueur, robot, robot de la languette.
+    assert.deepEqual(await edge.ev(`[...document.querySelectorAll('.dedale svg')].map(e => [e.getAttribute('class'), e.getAttribute('aria-hidden'), getComputedStyle(e).shapeRendering])`),
+        [['dedale-marqueur', 'true', 'crispedges'], ['dedale-sprite', 'true', 'crispedges'], ['dedale-sprite', 'true', 'crispedges']]);
+    // L'accent change au lot 3 : chaque partie suit son jeton.
+    await edge.ev(`for (const [nom, couleur] of Object.entries(${JSON.stringify(AUTRES)})) document.documentElement.style.setProperty('--' + nom, couleur)`);
+    assert.deepEqual((await edge.ev(SPRITE_VU)).rects, attendu(AUTRES), 'jetons changés');
+});
+
+const JAUNE = 'rgb(245, 197, 66)';
+const EXCLAMATION = ['1 0 2 4', '1 5 2 1'].map(r => `${r} ${JAUNE}`);
+const INTERROGATION = ['1 0 2 1', '0 1 1 1', '3 1 1 2', '2 3 1 1', '2 5 1 1'].map(r => `${r} ${JAUNE}`);
+// Le marqueur tel qu'il est dessiné : pour chacun de ses deux signes, null s'il n'est pas rendu,
+// sinon ses rectangles mesurés à l'écran (x, y, largeur, hauteur sur la grille de 4 × 6) et leur couleur.
+const MARQUEUR_VU = `(() => {
+    const m = document.querySelector('.dedale-robot .dedale-marqueur'), o = m.getBoundingClientRect(), u = o.width / 4, n = v => Math.round(v / u * 100) / 100;
+    const signe = g => g.getBoundingClientRect().width ? [...g.querySelectorAll('rect')].map(r => { const b = r.getBoundingClientRect(); return [n(b.left - o.left), n(b.top - o.top), n(b.width), n(b.height), getComputedStyle(r).fill].join(' '); }) : null;
+    return { vue: m.getAttribute('viewBox'), groupes: [...m.children].map(g => g.getAttribute('class')), dessine: [...m.children].map(signe) };
+})()`;
+
+test('marqueur (6.1, 6.3, 6.4) : « ! » jaune dessiné au repos, caché tant que la bulle est ouverte, plus rien après un refus, « ? » jaune une fois la visite faite', { skip: SANS_EDGE }, async () => {
+    const vu = () => edge.ev(MARQUEUR_VU), contrat = { vue: '0 0 4 6', groupes: ['dd-ex', 'dd-qu'] };
+    for (const largeur of [375, 1440]) {
+        await neuf('index.html', largeur);
+        assert.deepEqual(await vu(), { ...contrat, dessine: [EXCLAMATION, null] }, `jamais ouvert, ${largeur} px`);
+    }
+    await edge.clic('.dedale-robot');
+    assert.deepEqual([(await etat()).etat, (await vu()).dessine], ['menu', [null, null]], 'bulle ouverte');
+    await edge.clic('.dedale-x');
+    assert.deepEqual([(await etat()).etat, (await vu()).dessine], ['repos', [null, null]], 'refusé (dismissed)');
+    await edge.ev(`localStorage.setItem('dedale', JSON.stringify({ v: 1, dismissed: true, done: true, hidden: false }))`);
+    await edge.aller(banc.base + 'index.html');
+    assert.deepEqual(await vu(), { ...contrat, dessine: [null, INTERROGATION] }, 'visite faite (done)');
+});
+
 test('clic : menu ouvert, focus sur le premier choix, texte annoncé ~100 ms plus tard', { skip: SANS_EDGE }, async () => {
     await neuf();
     const annonce = await edge.ev(`(async () => {
@@ -128,6 +209,29 @@ test('clic : menu ouvert, focus sur le premier choix, texte annoncé ~100 ms plu
         ['dedale-bulle', 'dialog', 'Dédale', null, 'dedale-bulle']);
     // Témoin réel de la feuille (tâche 4) : hors de la vue mais rendue, sinon aria-live reste muet.
     assert.deepEqual(await edge.ev(`(() => { const a = document.querySelector('.dedale-annonce'), r = a.getBoundingClientRect(); return [a.getClientRects().length, r.width, r.height]; })()`), [1, 1, 1], 'région d\'annonce rendue, 1 × 1 px');
+});
+
+// Dans la page : animations du robot au repos, puis clic, puis l'antenne pendant la parole. L'antenne est
+// le premier rectangle du sprite, visé par sa place et non par sa classe.
+const PARLER = `(() => {
+    const robot = document.querySelector('.dedale-robot'), ant = robot.querySelector('.dedale-sprite rect'), nom = e => getComputedStyle(e).animationName;
+    const repos = [ant, ...['.dd-haut', '.dd-yeux', '.dd-jg', '.dd-jd'].map(s => robot.querySelector(s))].map(nom);
+    robot.click();
+    const parle = document.querySelector('.dedale').hasAttribute('data-parle'), pendant = nom(ant), a = ant.getAnimations()[0];
+    // Les deux images d'un cycle de 300 ms, lues au quart puis aux trois quarts.
+    a?.pause();
+    const images = a ? [75, 225].map(t => { a.currentTime = t; return getComputedStyle(ant).fill; }) : [];
+    a?.play();
+    return { repos, parle, pendant, images };
+})()`;
+
+test('parole (6.3, 6.6) : au repos seuls le balancement et le clignement tournent ; l\'antenne clignote tant que Dédale parle (accent, puis éteinte) et s\'arrête ensuite ; mouvement réduit, elle ne clignote pas', { skip: SANS_EDGE }, async () => {
+    await neuf();
+    assert.deepEqual(await edge.ev(PARLER), { repos: ['none', 'dd-balance', 'dd-cligne', 'none', 'none'], parle: true, pendant: 'dd-parle', images: [TEINTES.accent, TEINTES.line] });
+    await edge.attendre(`!document.querySelector('.dedale').hasAttribute('data-parle')`, 'parole finie');
+    assert.deepEqual(await edge.ev(`(() => { const s = getComputedStyle(document.querySelector('.dedale-robot .dedale-sprite rect')); return [s.animationName, s.fill]; })()`), ['none', TEINTES.accent], 'antenne arrêtée, à sa couleur');
+    await neuf('index.html', 1440, { reduit: true });
+    assert.deepEqual(await edge.ev(PARLER), { repos: ['none', 'none', 'none', 'none', 'none'], parle: true, pendant: 'none', images: [] }, 'mouvement réduit');
 });
 
 test('clavier : Entrée ouvre, Échap ferme sans preventDefault et rend le focus à Dédale ; dismissed mémorisé', { skip: SANS_EDGE }, async () => {
@@ -233,6 +337,43 @@ test('touches hors de Dédale ignorées : Échap et → avec le focus dans la pa
     await edge.touche('Escape');
     await edge.touche('ArrowRight');
     assert.equal((await etat()).etat, 'menu');
+});
+
+// Posé dans la page : tout changement dans Dédale (nœuds, texte, attributs), hors du dessin du robot
+// (le regard y écrit), et le passage d'un geste jusqu'à la fenêtre, donc après Dédale.
+const TEMOIN_RENDU = `(() => {
+    window.__change = [];
+    const ou = x => x.target.nodeType === 1 ? x.target : x.target.parentElement;
+    new MutationObserver(l => window.__change.push(...l.filter(x => !ou(x)?.closest('svg')).map(x => [x.type, ou(x)?.getAttribute('class'), x.attributeName].filter(Boolean).join(' '))))
+        .observe(document.querySelector('.dedale'), { subtree: true, childList: true, characterData: true, attributes: true });
+    for (const type of ['keydown', 'click']) addEventListener(type, e => { window.__geste = e.code ?? type; });
+})()`;
+
+test('geste sans effet (→ hors d\'une visite, clic sur Dédale déjà ouvert) : la bulle n\'est pas redessinée, le focus reste sur son choix, rien n\'est annoncé une seconde fois (6.6)', { skip: SANS_EDGE }, async () => {
+    const PARLE = `document.querySelector('.dedale').hasAttribute('data-parle')`, ANNONCE = `document.querySelector('.dedale-annonce').textContent`;
+    // Après le geste, reçu par la page : état, focus, région d'annonce, antenne, et ce qui a changé dans Dédale.
+    async function apres(geste, faire) {
+        await edge.ev('window.__change.length = 0, window.__geste = null');
+        await faire();
+        await edge.attendre(`window.__geste === '${geste}'`, `${geste} reçu par la page`);
+        const e = await etat();
+        return { etat: e.etat, focus: e.focus, annonce: await edge.ev(ANNONCE), parle: await edge.ev(PARLE), change: await edge.ev('window.__change') };
+    }
+    await neuf();
+    await edge.clic('.dedale-robot');
+    // Texte annoncé, parole finie : plus aucune minuterie du premier affichage n'attend.
+    await edge.attendre(`${ANNONCE} === ${JSON.stringify(BONJOUR)} && !${PARLE}`, 'menu annoncé, parole finie');
+    await edge.ev(TEMOIN_RENDU);
+    await edge.ev(`document.querySelectorAll('.dedale-choix > *')[1].focus()`);
+    assert.deepEqual(await apres('ArrowRight', () => edge.touche('ArrowRight')),
+        { etat: 'menu', focus: 'Une question précise', annonce: BONJOUR, parle: false, change: [] }, '→ dans le menu');
+    assert.deepEqual(await apres('click', () => edge.clic('.dedale-robot')),
+        { etat: 'menu', focus: 'Visite guidée (1 min)', annonce: BONJOUR, parle: false, change: [] }, 'clic sur Dédale, menu déjà ouvert : seul le focus va au premier choix');
+    await edge.clic('.dedale-choix > *', 'Une question précise');
+    await edge.attendre(`document.querySelector('.dedale').dataset.etat === 'questions' && !${PARLE}`, 'questions affichées, parole finie');
+    await edge.ev(`document.querySelectorAll('.dedale-choix > *')[2].focus()`);
+    assert.deepEqual(await apres('ArrowRight', () => edge.touche('ArrowRight')),
+        { etat: 'questions', focus: QUESTIONS[2], annonce: '', parle: false, change: [] }, '→ dans les questions');
 });
 
 test('Masquer le guide : languette de 18 px au bord droit, mémorisé, rappel par la languette', { skip: SANS_EDGE }, async () => {
@@ -381,6 +522,42 @@ test('regard : les pupilles se décalent d\'un pixel vers le pointeur', { skip: 
     await edge.attendre(`document.querySelector('.dedale-robot .dd-regard').style.transform === 'translate(-1px, -1px)'`, 'regard en haut à gauche');
     await edge.souris(r.x + r.w / 2, r.y + r.h / 3 + 100);
     await edge.attendre(`document.querySelector('.dedale-robot .dd-regard').style.transform === 'translate(0px, 1px)'`, 'regard vers le bas');
+});
+
+test('regard (6.3) : plusieurs pointermove dans la même image, une seule mise à jour demandée, vers la dernière position', { skip: SANS_EDGE }, async () => {
+    await neuf();
+    // Dans la page, d'un seul tenant : rien d'autre ne peut demander une image pendant un lot.
+    const vu = await edge.ev(`(async () => {
+        const r = document.querySelector('.dedale-robot').getBoundingClientRect(), regard = document.querySelector('.dedale-robot .dd-regard');
+        const loin = [r.x - 200, r.y - 200], dessous = [r.x + r.width / 2, r.y + r.height / 3 + 100];
+        const lot = points => { const avant = window.__raf; for (const [x, y] of points) dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y })); return window.__raf - avant; };
+        const image = () => new Promise(fin => requestAnimationFrame(() => requestAnimationFrame(fin)));
+        const demandes = [], regards = [];
+        for (const points of [[loin, loin, loin, loin, dessous], [dessous, dessous, loin]]) {
+            demandes.push(lot(points));
+            await image();
+            regards.push(regard.style.transform);
+        }
+        return { demandes, regards };
+    })()`);
+    assert.deepEqual(vu, { demandes: [1, 1], regards: ['translate(0px, 1px)', 'translate(-1px, -1px)'] });
+});
+
+test('regard (6.3) : sur un écran tactile (pointeur grossier), Dédale ne suit pas le pointeur et ne demande aucune image', { skip: SANS_EDGE }, async () => {
+    await edge.page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    try {
+        await neuf();
+        assert.deepEqual(await edge.ev(`['fine', 'coarse'].map(p => matchMedia('(pointer: ' + p + ')').matches)`), [false, true], 'témoin : Edge déclare un pointeur grossier');
+        // Sentinelle : le premier pointermove est arrivé (Dédale l'aurait reçu avant ce test), puis deux images ont passé.
+        await edge.ev(`window.__vu = null; addEventListener('pointermove', () => { const demandes = window.__raf - window.__raf0; requestAnimationFrame(() => requestAnimationFrame(() => { window.__vu = { demandes, regard: document.querySelector('.dedale-robot .dd-regard').style.transform }; })); }, { once: true }); window.__raf0 = window.__raf`);
+        const r = await edge.ev(`(() => { const r = document.querySelector('.dedale-robot').getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);
+        await edge.souris(r.x - 200, r.y - 200);
+        assert.deepEqual(await edge.attendre('window.__vu', 'pointermove reçu, deux images passées'), { demandes: 0, regard: '' });
+    } finally {
+        await edge.page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    }
+    await neuf();
+    assert.equal(await edge.ev(`matchMedia('(pointer: fine)').matches`), true, 'pointeur fin rétabli pour les tests suivants');
 });
 
 test('au repos : aucune boucle requestAnimationFrame ni setInterval', { skip: SANS_EDGE }, async () => {
