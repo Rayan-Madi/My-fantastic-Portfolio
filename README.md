@@ -39,7 +39,7 @@ node --test "tests/**/*.test.mjs"
 
 - `index.html`, `mesprojets.html`, `contact.html`, `404.html` : les pages.
 - `assets/` : styles, scripts, images, vidéos et CV.
-- `tools/` : serveur de développement, captures d'écran et vignettes des projets.
+- `tools/` : serveur de développement, captures d'écran, vignettes des projets et bannière de partage.
 - `tests/` : tests automatiques, Node seul.
 - `package.json` : dit à Node que les `.js` importés par les tests sont des
   modules ES ; aucune dépendance, non publié.
