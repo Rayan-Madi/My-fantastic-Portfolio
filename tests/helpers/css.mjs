@@ -54,3 +54,9 @@ export function rulesFor(rules, selector, { media } = {}) {
             : media === null ? r.at.length === 0
                 : r.at.some(a => a.includes(media))));
 }
+
+/** Propriétés personnalisées de :root (hors @media) d'une feuille, par
+    défaut base.css : { '--bg': '#14171c', … }. */
+export const jetons = (css = readText('assets/css/base.css')) => Object.assign({}, ...parseCSS(css)
+    .filter(r => r.selectors.includes(':root') && !r.at.length)
+    .map(r => Object.fromEntries(Object.entries(r.decls).filter(([k]) => k.startsWith('--')))));

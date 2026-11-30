@@ -11,8 +11,8 @@
     --line-2:  #3a424e;
     --text:    #e6e9ee;
     --muted:   #8b95a3;
-    --dim:     #5f6b7a;
-    --accent:  #f43f6e;
+    --dim:     #7d8897;   /* 5,00:1 sur --bg, 4,54:1 sur --surface (spec 5.4) */
+    --accent:  #f5436f;   /* 4,60:1 sur --surface, 5,06:1 sur --bg (spec 5.4) */
     --cyan:    #35d6e8;
     --green:   #7ddb92;
     --orange:  #f5a524;   /* état « en poste » : pastille de la barre, ligne du héros */

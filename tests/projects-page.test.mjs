@@ -450,7 +450,7 @@ const DEFAUTS_CSS = [
         ['1440 px, dt : 9.5 px'], []],
     ['entrée à 10 px et peu contrastée', remplace(/(\.project-facts dd \{[^}]*?)font-size: 13\.5px;([^}]*?)color: #a8b2c0;/, '$1font-size: 10px;$2color: #4b5361;'), lis,
         ['1440 px, dd : 10 px', '1440 px, dd : contraste'], []],
-    ['phrase sur l\'IA en var(--dim)', remplace(/(\.page-head \.page-intro \{[^}]*?)color: #a8b2c0;/, '$1color: var(--dim);'), lis,
+    ['phrase sur l\'IA dans l\'ancien --dim (#5f6b7a, avant le lot 3)', remplace(/(\.page-head \.page-intro \{[^}]*?)color: #a8b2c0;/, '$1color: #5f6b7a;'), lis,
         ['1440 px, .page-intro : contraste 3.31:1 sur --bg'], []],
     ['règles du téléphone retirées', remplace(/\s*\.project-facts \{ grid-template-columns: 1fr; gap: 2px; \}\s*\.project-facts dd \{ margin-bottom: 10px; \}/, ''), place,
         ['375 px, .project-facts : grid-template-columns = max-content minmax(0, 1fr), attendu 1fr', '768 px, dd : margin-bottom = 0, attendu 10px'], ['1024 px', '1440 px']],
