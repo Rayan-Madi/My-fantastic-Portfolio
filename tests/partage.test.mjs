@@ -1,7 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { loadPage, parseHTML, all, byTag, readBytes, readText } from './helpers/html.mjs';
-import { jetons } from './helpers/css.mjs';
+import { jetons, pageRules, rulesFor } from './helpers/css.mjs';
 import { rgb, luminance } from './helpers/couleurs.mjs';
 import { fauxPng, pngPixels } from './helpers/png.mjs';
 import { HAUTEUR, LARGEUR, gabarit, jetons as jetonsDeLOutil, main } from '../tools/banniere.mjs';
@@ -118,3 +122,171 @@ test('outil de la bannière : cible autre qu\'un .png ou argument en trop, le mo
         await assert.rejects(main(args, { lancer }), /usage : node tools\/banniere\.mjs/, args.join(' '));
     }
 });
+
+/* ─── Corrections après revue de la tâche 9 ────────────────
+   La revue a retiré des règles une à une et tout restait vert : la taille
+   et la part de pixels sombres de la bannière n'avaient pas de témoin ;
+   le gabarit pouvait écrire son titre en Arial ou « qui tiennent. » en
+   violet (seule la présence de chaque couleur quelque part était lue) ;
+   et le chemin de rendu de main() n'était joué par aucun test. */
+test('témoin : bannière à la mauvaise taille signalée, bannière à fond clair signalée', () => {
+    const bande = (y0, y1) => (x, y) => y >= y0 && y < y1 ? [245, 67, 111] : [20, 23, 28];
+    assert.deepEqual(ecartsBanniere(fauxPng(600, 315, bande(150, 155))), ['600x315, attendu 1200x630']);
+    // 150 lignes claires sur 630 : 235 des 315 lignes lues restent sombres.
+    const clair = (x, y) => y >= 100 && y < 250 ? [245, 245, 245] : bande(300, 310)(x, y);
+    assert.deepEqual(ecartsBanniere(fauxPng(1200, 630, clair)), ['74.6 % de pixels sombres, 85 % au moins attendus']);
+});
+
+test('outil de la bannière : jetons lus malgré les commentaires et les retours à la ligne ; sans :root, l\'erreur', () => {
+    const css = ':root {\n    --bg: #14171c; /* avant : --bg: #131030; */\n    --display: \'Space Grotesk\',\n        sans-serif;\n}\nbody { color: red; }\n';
+    assert.deepEqual(jetonsDeLOutil(css), { '--bg': '#14171c', '--display': '\'Space Grotesk\', sans-serif' });
+    assert.deepEqual(jetonsDeLOutil(css), jetons(css));
+    assert.throws(() => jetonsDeLOutil('body { color: red; }'), /bloc :root introuvable/);
+});
+
+/* Gabarit, règle par règle : chaque couleur est celle du jeton de son rôle,
+   titre et logo dans la police des titres du site, sur-titre et adresse en
+   mono, titre jamais sous 56 px (plan, étape 6), un seul dégradé sur --bg
+   (une seule source de lumière), et aucune couleur écrite hors des jetons,
+   sauf le rose des halos, rgba(244, 63, 110, …), que la spec 5.4 garde. */
+const COULEURS = [['body', 'color', '--text'], ['.logo::before', 'background', '--accent'], ['.kicker', 'color', '--muted'],
+    ['h1 em', 'color', '--accent'], ['.etat', 'color', '--muted'], ['.etat::before', 'background', '--orange'], ['.site', 'color', '--dim']];
+const POLICES = [['.logo', '--display'], ['h1', '--display'], ['.kicker', '--mono'], ['.site', '--mono']];
+const reglesDe = html => pageRules(parseHTML(html));
+const declare = (regles, sel, prop) => rulesFor(regles, sel).map(r => r.decls[prop]).findLast(v => v !== undefined);
+export function ecartsGabarit(html, j = jetons()) {
+    const regles = reglesDe(html), out = [];
+    for (const [sel, prop, k] of COULEURS) {
+        const v = declare(regles, sel, prop);
+        if (v !== j[k]) out.push(`${sel} : ${prop} ${v}, ${k} (${j[k]}) attendu`);
+    }
+    for (const [sel, k] of POLICES) {
+        const v = declare(regles, sel, 'font');
+        if (!v?.endsWith(` ${j[k]}`)) out.push(`${sel} : font ${v}, ${k} attendu`);
+    }
+    const taille = Number(/ (\d+)px\//.exec(declare(regles, 'h1', 'font') ?? '')?.[1]);
+    if (!(taille >= 56)) out.push(`h1 à ${taille} px, 56 px au moins attendus`);
+    const fond = declare(regles, 'body', 'background') ?? '';
+    if (!fond.endsWith(`, ${j['--bg']}`) || fond.split('gradient(').length !== 2) out.push(`fond ${fond} : un seul dégradé sur --bg attendu`);
+    const permises = Object.values(j);
+    for (const c of new Set(html.match(/#[0-9a-f]{3,8}\b/gi) ?? [])) if (!permises.includes(c.toLowerCase())) out.push(`couleur ${c} hors des jetons de base.css`);
+    for (const c of new Set(html.match(/\b(?:rgb|hsl)a?\([^)]*\)/gi) ?? [])) if (!/^rgba\(244, 63, 110, [\d.]+\)$/.test(c)) out.push(`couleur ${c} hors des jetons de base.css`);
+    return out;
+}
+
+test('outil de la bannière : chaque couleur et chaque police du gabarit à sa place', () => {
+    assert.deepEqual(ecartsGabarit(gabarit(jetons())), []);
+});
+
+test('témoin : titre en Arial ou trop petit, « qui tiennent. » en violet, point en accent, halo violet, second dégradé, signalés', () => {
+    const j = jetons(), html = gabarit(j);
+    const pose = (de, vers) => {
+        assert.ok(html.includes(de), `témoin périmé : « ${de} » n'est plus dans le gabarit`);
+        return ecartsGabarit(html.replace(de, vers));
+    };
+    assert.deepEqual(pose(`font: 700 72px/1.05 ${j['--display']}`, 'font: 700 72px/1.05 Arial'), ['h1 : font 700 72px/1.05 Arial, --display attendu']);
+    assert.deepEqual(pose('font: 700 72px/1.05', 'font: 700 52px/1.05'), ['h1 à 52 px, 56 px au moins attendus']);
+    assert.deepEqual(pose(`h1 em { font-style: normal; color: ${j['--accent']}; }`, 'h1 em { font-style: normal; color: #9a58eb; }'),
+        ['h1 em : color #9a58eb, --accent (#f5436f) attendu', 'couleur #9a58eb hors des jetons de base.css']);
+    assert.deepEqual(pose(`border-radius: 50%; background: ${j['--orange']};`, `border-radius: 50%; background: ${j['--accent']};`),
+        [`.etat::before : background #f5436f, --orange (${j['--orange']}) attendu`]);
+    assert.deepEqual(pose('rgba(244, 63, 110, .30) 0%', 'rgba(154, 88, 235, .30) 0%'), ['couleur rgba(154, 88, 235, .30) hors des jetons de base.css']);
+    const deux = pose(`transparent 64%), ${j['--bg']};`, `transparent 64%), linear-gradient(${j['--accent']}, ${j['--bg']}), ${j['--bg']};`);
+    assert.equal(deux.length, 1);
+    assert.match(deux[0], /^fond .* : un seul dégradé sur --bg attendu$/);
+});
+
+/* ─── main() : le chemin de rendu ──────────────────────────
+   L'outil vrai charge Space Grotesk sur Google Fonts : il n'est pas lancé
+   par la suite. Edge est donc une doublure qui note ce que main() lui
+   demande, dans l'ordre. L'événement de chargement arrive après la
+   navigation, pas avant ; `police` est la réponse de la page à la
+   vérification de la police, `png` la capture rendue. */
+async function dansUnDossier(fn) {
+    const dir = mkdtempSync(join(tmpdir(), 'banniere-'));
+    try {
+        return await fn(dir);
+    } finally {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
+    }
+}
+
+const CAPTURE = fauxPng(8, 4, (x, y) => [x, y, 28]);
+function edgeFactice({ police = true } = {}) {
+    const attentes = [];
+    const edge = {
+        journal: [], fermetures: 0, chargee: false, chargeeAvantLaPolice: null,
+        page: {
+            once: evenement => {
+                edge.journal.push([`once ${evenement}`]);
+                return new Promise(res => attentes.push(res));
+            },
+            send: async (methode, params = {}) => {
+                edge.journal.push([methode, params]);
+                if (methode === 'Page.navigate') {
+                    setImmediate(() => setImmediate(() => { edge.chargee = true; attentes.splice(0).forEach(res => res({})); }));
+                }
+                if (methode === 'Runtime.evaluate') {
+                    edge.chargeeAvantLaPolice = edge.chargee;
+                    return { result: { value: police } };
+                }
+                if (methode === 'Page.captureScreenshot') return { data: CAPTURE.toString('base64') };
+                return {};
+            }
+        },
+        close: async () => { edge.fermetures++; }
+    };
+    return edge;
+}
+const demande = (edge, methode) => edge.journal.find(([m]) => m === methode)?.[1];
+
+test('main() : le gabarit chargé en 1200x630, la police du titre vérifiée, la capture de ce rectangle écrite dans la cible, Edge fermé', (t) => dansUnDossier(async dir => {
+    const lignes = t.mock.method(console, 'log', () => {});
+    const edge = edgeFactice(), cible = join(dir, 'x.png'), j = jetons();
+    await main([cible], { lancer: async () => edge });
+    // Dans l'ordre : la taille, l'attente du chargement armée avant de
+    // naviguer, la police, puis seulement la capture.
+    assert.deepEqual(edge.journal.map(([m]) => m),
+        ['Emulation.setDeviceMetricsOverride', 'once Page.loadEventFired', 'Page.navigate', 'Runtime.evaluate', 'Page.captureScreenshot']);
+    assert.deepEqual(demande(edge, 'Emulation.setDeviceMetricsOverride'), { width: 1200, height: 630, deviceScaleFactor: 1, mobile: false });
+    const { url } = demande(edge, 'Page.navigate'), prefixe = 'data:text/html;base64,';
+    assert.ok(url.startsWith(prefixe), url.slice(0, 40));
+    assert.equal(Buffer.from(url.slice(prefixe.length), 'base64').toString('utf8'), gabarit(j), 'la page rendue n\'est pas le gabarit aux jetons de base.css');
+    assert.equal(edge.chargeeAvantLaPolice, true, 'police vérifiée avant la fin du chargement de la page');
+    // La police vérifiée est celle du titre : même graisse, première famille de --display.
+    const [, graisse] = /^(\d+) \d+px\//.exec(declare(reglesDe(gabarit(j)), 'h1', 'font'));
+    const [, famille] = /^'([^']+)'/.exec(j['--display']);
+    const verifiee = /document\.fonts\.load\('(\d+) \d+px "([^"]+)"'/.exec(demande(edge, 'Runtime.evaluate').expression);
+    assert.deepEqual(verifiee?.slice(1), [graisse, famille], 'la police vérifiée n\'est pas celle du titre');
+    assert.deepEqual(demande(edge, 'Page.captureScreenshot'), { format: 'png', clip: { x: 0, y: 0, width: 1200, height: 630, scale: 1 } });
+    assert.ok(existsSync(cible), 'cible pas écrite');
+    assert.ok(readFileSync(cible).equals(CAPTURE), 'la cible n\'est pas la capture rendue par Edge');
+    assert.equal(edge.fermetures, 1, 'Edge pas fermé une fois');
+    assert.deepEqual(lignes.mock.calls.map(c => c.arguments.join(' ')), [`${cible} : 1200x630, ${CAPTURE.length} octets`]);
+}));
+
+test('main() : Space Grotesk non chargée, l\'erreur, pas de capture, rien d\'écrit, Edge fermé', (t) => dansUnDossier(async dir => {
+    const erreurs = t.mock.method(console, 'error', () => {});
+    const edge = edgeFactice({ police: false }), cible = join(dir, 'x.png');
+    await assert.rejects(main([cible], { lancer: async () => edge }), /Space Grotesk non chargée \(réseau \?\) : bannière non écrite/);
+    assert.equal(demande(edge, 'Page.captureScreenshot'), undefined, 'capture prise sans la police');
+    assert.ok(!existsSync(cible), 'cible écrite');
+    assert.equal(edge.fermetures, 1, 'Edge pas fermé une fois');
+    assert.equal(erreurs.mock.callCount(), 0, 'écrit sur stderr');
+}));
+
+test('main() : Ctrl+C pendant le rendu, Edge fermé, sortie en 130, rien d\'écrit', () => dansUnDossier(async dir => {
+    const processus = new EventEmitter();
+    processus.sorties = [];
+    processus.exit = code => { processus.sorties.push(code); };
+    let fermetures = 0;
+    const edge = { page: { send: () => new Promise(() => {}), once: () => new Promise(() => {}) }, close: async () => { fermetures++; } };
+    const cible = join(dir, 'x.png');
+    main([cible], { lancer: async () => edge, processus });
+    for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+    processus.emit('SIGINT');
+    for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+    assert.equal(fermetures, 1, 'Edge pas fermé');
+    assert.deepEqual(processus.sorties, [130]);
+    assert.ok(!existsSync(cible), 'cible écrite');
+}));

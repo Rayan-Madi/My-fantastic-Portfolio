@@ -50,19 +50,26 @@ export function pngPixels(buf) {
     return { width, height, rgb: (x, y) => { const o = (y * width + x) * canaux; return [px[o], px[o + 1], px[o + 2]]; } };
 }
 
+/** PNG fait de lignes déjà filtrées (pour chacune, l'octet du filtre puis
+    ses octets), tel quel : les témoins du décodeur y écrivent chaque filtre
+    à la main, et les formes non gérées (type, profondeur, entrelacement). */
+export function pngDeLignes(width, height, lignes, { type = 2, profondeur = 8, entrelacement = 0 } = {}) {
+    const bloc = (nom, data) => {
+        const t = Buffer.from(nom, 'latin1'), taille = Buffer.alloc(4), crc = Buffer.alloc(4);
+        taille.writeUInt32BE(data.length);
+        crc.writeUInt32BE(crc32(Buffer.concat([t, data])));
+        return Buffer.concat([taille, t, data, crc]);
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = profondeur; ihdr[9] = type; ihdr[12] = entrelacement;
+    return Buffer.concat([SIGNATURE, bloc('IHDR', ihdr), bloc('IDAT', deflateSync(Buffer.from(lignes))), bloc('IEND', Buffer.alloc(0))]);
+}
+
 /** PNG RVB fabriqué pour les témoins : couleur(x, y) -> [r, g, b], filtre 0. */
 export function fauxPng(width, height, couleur) {
     const brut = Buffer.alloc((width * 3 + 1) * height);
     for (let y = 0; y < height; y++) {
         for (let x = 0; x < width; x++) brut.set(couleur(x, y), y * (width * 3 + 1) + 1 + x * 3);
     }
-    const bloc = (type, data) => {
-        const t = Buffer.from(type, 'latin1'), taille = Buffer.alloc(4), crc = Buffer.alloc(4);
-        taille.writeUInt32BE(data.length);
-        crc.writeUInt32BE(crc32(Buffer.concat([t, data])));
-        return Buffer.concat([taille, t, data, crc]);
-    };
-    const ihdr = Buffer.alloc(13);
-    ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 2;
-    return Buffer.concat([SIGNATURE, bloc('IHDR', ihdr), bloc('IDAT', deflateSync(brut)), bloc('IEND', Buffer.alloc(0))]);
+    return pngDeLignes(width, height, brut);
 }

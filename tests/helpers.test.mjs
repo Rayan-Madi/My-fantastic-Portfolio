@@ -8,6 +8,7 @@ import { pointDEtat, pointEcrase } from './helpers/point.mjs';
 import { parseMarkdown, inline, decodeEntities, sectionBlocks, commands } from './helpers/markdown.mjs';
 import { mp4Size, mp4Duree, mp4Pistes, mp4Codecs } from './helpers/mp4.mjs';
 import { webpSize, webpChunks, fauxWebp } from './helpers/webp.mjs';
+import { fauxPng, pngDeLignes, pngPixels, pngSize } from './helpers/png.mjs';
 import { THREE_SPEC, runScene, runPageModule } from './helpers/scene.mjs';
 
 test('HTML : imbrication, éléments vides et contenu de script', () => {
@@ -458,6 +459,74 @@ test('WebP : fauxWebp, en-tête VP8X de la taille voulue, fichier entier pour we
         assert.deepEqual(webpSize(lourd), { width: 1280, height: 800 });
         assert.doesNotThrow(() => webpChunks(lourd), `${octets} octets`);
     }
+});
+
+/* ─── PNG (helpers/png.mjs) ────────────────────────────────
+   Revue de la tâche 9 du lot 3 : le décodeur n'était jugé que par
+   og-banner.png, une image RVB dont les seuils tolèrent un filtre mal
+   défait (moyenne arrondie vers le haut, égalité de Paeth : tout restait
+   vert), et la branche RVBA n'était jamais lue. Les lignes ci-dessous
+   sont écrites filtrées, octet par octet, et les pixels attendus calculés
+   à la main d'après la spec PNG (filtres 1 à 4), pas par un encodeur qui
+   partagerait le calcul du décodeur. */
+const ligne = (filtre, ...pixels) => [filtre, ...pixels.flat()];
+const lu = (img, points) => points.map(([x, y]) => img.rgb(x, y));
+const RVBA = { type: 6 };
+
+test('PNG : RVBA, la transparence est passée et chaque pixel lu à son rang', () => {
+    const img = pngPixels(pngDeLignes(2, 2, [
+        ...ligne(0, [10, 20, 30, 40], [50, 60, 70, 80]),
+        ...ligne(0, [90, 100, 110, 120], [130, 140, 150, 160])
+    ], RVBA));
+    assert.deepEqual([img.width, img.height], [2, 2]);
+    assert.deepEqual(lu(img, [[0, 0], [1, 0], [0, 1], [1, 1]]), [[10, 20, 30], [50, 60, 70], [90, 100, 110], [130, 140, 150]]);
+});
+
+test('PNG : filtres gauche, haut et moyenne défaits, le voisin de gauche à un pixel entier (4 octets en RVBA)', () => {
+    const haut = ligne(0, [11, 21, 31, 255], [16, 24, 90, 255]);
+    const bas = filtre => lu(pngPixels(pngDeLignes(2, 2, [...haut, ...ligne(filtre, [1, 2, 3, 0], [4, 5, 6, 0])], RVBA)), [[0, 1], [1, 1]]);
+    // 1, gauche : le premier pixel tel quel, puis 4 + 1, 5 + 2, 6 + 3.
+    assert.deepEqual(bas(1), [[1, 2, 3], [5, 7, 9]], 'filtre 1');
+    // 2, haut : 1 + 11, 2 + 21, 3 + 31 ; 4 + 16, 5 + 24, 6 + 90.
+    assert.deepEqual(bas(2), [[12, 23, 34], [20, 29, 96]], 'filtre 2');
+    // 3, moyenne de la gauche et du haut, arrondie vers le bas : 1 + 5, 2 + 10,
+    // 3 + 15 (moitiés de 11, 21 et 31) ; puis 4 + 11, 5 + 18, 6 + 54 (moitiés
+    // de 6 + 16, 12 + 24 et 18 + 90).
+    assert.deepEqual(bas(3), [[6, 12, 18], [15, 23, 60]], 'filtre 3');
+    // En RVB, le voisin de gauche est à 3 octets : 4 + 1, 5 + 2, 6 + 3.
+    assert.deepEqual(lu(pngPixels(pngDeLignes(2, 1, ligne(1, [1, 2, 3], [4, 5, 6]))), [[1, 0]]), [[5, 7, 9]], 'filtre 1 en RVB');
+});
+
+test('PNG : filtre de Paeth défait, gauche, haut ou diagonale selon le plus proche, le haut avant la diagonale à égalité', () => {
+    // Premier pixel du bas : ni gauche ni diagonale, le haut sert de
+    // prédiction (29 + 21, 10 + 20, 1 + 2) : (50, 30, 3).
+    // Second pixel, avec gauche g, haut h, diagonale d et p = g + h - d :
+    //   rouge : g 50, h 20, d 21, p 49, écarts 1, 29, 28 : gauche, 4 + 50 ;
+    //   vert :  g 30, h 10, d 20, p 20, écarts 10, 10, 0 : diagonale, 5 + 20 ;
+    //   bleu :  g 3,  h 0,  d 2,  p 1,  écarts 2, 1, 1 :  haut, 6 + 0.
+    const img = pngPixels(pngDeLignes(2, 2, [
+        ...ligne(0, [21, 20, 2, 255], [20, 10, 0, 255]),
+        ...ligne(4, [29, 10, 1, 0], [4, 5, 6, 0])
+    ], RVBA));
+    assert.deepEqual(lu(img, [[0, 1], [1, 1]]), [[50, 30, 3], [54, 25, 6]]);
+});
+
+test('PNG : filtre inconnu, 16 bits, palette, niveaux de gris ou entrelacement, refusés avec leur raison', () => {
+    const lignes = ligne(0, [1, 2, 3], [4, 5, 6]);
+    assert.throws(() => pngPixels(pngDeLignes(2, 1, ligne(5, [1, 2, 3], [4, 5, 6]))), /filtre PNG inconnu : 5/);
+    assert.throws(() => pngPixels(pngDeLignes(2, 1, lignes, { profondeur: 16 })), /PNG non géré : profondeur 16, type 2, entrelacement 0/);
+    assert.throws(() => pngPixels(pngDeLignes(2, 1, lignes, { type: 3 })), /PNG non géré : profondeur 8, type 3, entrelacement 0/);
+    assert.throws(() => pngPixels(pngDeLignes(2, 1, lignes, { type: 0 })), /PNG non géré : profondeur 8, type 0, entrelacement 0/);
+    assert.throws(() => pngPixels(pngDeLignes(2, 1, lignes, { entrelacement: 1 })), /PNG non géré : profondeur 8, type 2, entrelacement 1/);
+    // Témoin : les mêmes lignes, en RVB 8 bits sans entrelacement, sont lues.
+    assert.deepEqual(lu(pngPixels(pngDeLignes(2, 1, lignes)), [[0, 0], [1, 0]]), [[1, 2, 3], [4, 5, 6]]);
+});
+
+test('PNG : fauxPng et pngSize, la taille et chaque pixel demandés', () => {
+    const png = fauxPng(3, 2, (x, y) => [x, y, 200]);
+    assert.deepEqual(pngSize(png), { width: 3, height: 2 });
+    assert.deepEqual(lu(pngPixels(png), [[0, 0], [2, 0], [1, 1]]), [[0, 0, 200], [2, 0, 200], [1, 1, 200]]);
+    assert.throws(() => pngSize(Buffer.from('pas une image')), /pas un PNG/);
 });
 
 /* ─── Scène exécutée (helpers/scene.mjs) ───────────────────
