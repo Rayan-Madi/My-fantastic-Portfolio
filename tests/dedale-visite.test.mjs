@@ -30,7 +30,8 @@ async function lancer(page = 'index.html', largeur = 1440) {
     await edge.clic('.dedale-robot');
     await edge.clic('.dedale-choix > *', 'Visite guidée (1 min)');
 }
-// Dédale arrêté pour la cible dans le mode attendu : 'cote' (aligné sur le haut ou le bas de la cible) ou 'bas'.
+// Dédale arrêté pour la cible dans le mode attendu : 'cote' (aligné sur le haut ou le bas de la cible, ou remonté le
+// long d'elle, sa bulle dessous posée au bas de la fenêtre) ou 'bas'.
 // Le mode est attendu, pas lu : jusqu'à scrollend, Dédale garde le mode de l'étape d'avant.
 // Arrêté : la minuterie des jambes est passée ET la transition de la boîte est finie (la minuterie de 400 ms
 // peut sonner avant la fin réelle de la transition) ; une mesure prise ensuite est celle de la place finale.
@@ -39,7 +40,8 @@ const pose = (sel, mode = 'cote') => edge.attendre(`(() => {
     if (r.hasAttribute('data-marche') || boite.getAnimations().length || r.dataset.mode !== ${JSON.stringify(mode)}) return null;
     if (r.dataset.mode === 'bas') return 'bas';
     const b = boite.getBoundingClientRect(), c = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();
-    return Math.abs(b.top - c.top) < 2 || Math.abs(b.bottom - c.bottom) < 2 ? 'cote' : null;
+    const remonte = r.hasAttribute('data-dessous') && Math.abs(innerHeight - 8 - r.querySelector('.dedale-bulle').getBoundingClientRect().bottom) < 2;
+    return Math.abs(b.top - c.top) < 2 || Math.abs(b.bottom - c.bottom) < 2 || remonte ? 'cote' : null;
 })()`, `Dédale arrêté pour ${sel}, mode ${mode}`);
 // Sondes posées dans la page par un test, sans code de production : observateurs de taille vivants (__ro),
 // instant de chaque marche lancée (__marches) et durée de chacune (__pas), fin du premier défilement (__fin),
@@ -90,13 +92,24 @@ async function fermerLightbox() {
 }
 // Le visiteur fait défiler la page pendant une étape : nombre de fois où Dédale a été replacé (mode, côté ou marche
 // réécrits) quand ce défilement finit. À côté d'une cible, il la suit sans JavaScript (6.5) : 0 attendu.
-const replaceAuDefilement = () => edge.ev(`new Promise(fin => {
+const replaceAuDefilement = (pas = 40) => edge.ev(`new Promise(fin => {
     let n = 0;
     new MutationObserver(vus => { n += vus.length; }).observe(document.querySelector('.dedale'), { attributes: true, attributeFilter: ['data-mode', 'data-dessous', 'data-marche'] });
     addEventListener('scrollend', () => requestAnimationFrame(() => fin(n)), { once: true });
-    scrollBy({ top: 40, behavior: 'instant' });
+    scrollBy({ top: ${pas}, behavior: 'instant' });
 })`);
 
+// Textes de la cible que la bulle recouvre à l'écran ; [] si aucun.
+const sousLaBulle = sel => `(() => {
+    const u = document.querySelector('.dedale-bulle').getBoundingClientRect(), pris = [], w = document.createTreeWalker(document.querySelector(${JSON.stringify(sel)}), NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) {
+        const n = w.currentNode, g = document.createRange();
+        if (!n.textContent.trim()) continue;
+        g.selectNodeContents(n);
+        if ([...g.getClientRects()].some(x => x.width && x.left < u.right && x.right > u.left && x.top < u.bottom && x.bottom > u.top)) pris.push(n.textContent.trim().slice(0, 40));
+    }
+    return pris;
+})()`;
 // Robot et bulle entiers dans la fenêtre, sous la barre.
 const DANS_LA_FENETRE = `(() => {
     const h = document.querySelector('header').getBoundingClientRect().bottom;
@@ -216,8 +229,9 @@ test('clic sur Dédale pendant la visite : rien ne se ferme, le focus revient au
 });
 
 test('fenêtre redimensionnée pendant la démo (Dédale effacé, mesures nulles) : replacé à la fermeture de la lightbox', { skip: SANS_EDGE }, async () => {
-    // 1300 px : la marge ne suffit plus, Dédale passe en bas. 600 px de haut : la bulle ne tient plus sous la cible.
-    for (const [largeur, hauteur, mode, dessous] of [[1300, 700, 'bas', false], [1440, 600, 'cote', false], [1440, 860, 'cote', true]]) {
+    // 1300 px : la marge ne suffit plus, Dédale passe en bas. 600 px de haut : la bulle ne tient plus sous la cible, Dédale
+    // remonte le long d'elle. 400 px : la cible dépasse l'écran, il passe à son coin haut.
+    for (const [largeur, hauteur, mode, dessous] of [[1300, 700, 'bas', false], [1440, 600, 'cote', true], [1440, 400, 'cote', false], [1440, 860, 'cote', true]]) {
         await aEtape('mesprojets.html', 3);
         assert.equal(await pose('#sniper'), 'cote');
         await edge.clic('.dedale-choix > *', 'Voir la démo');
@@ -233,15 +247,29 @@ test('fenêtre redimensionnée pendant la démo (Dédale effacé, mesures nulles
     }
 });
 
-test('fenêtre réduite en hauteur pendant une étape : la bulle ne tient plus sous la cible, Dédale passe à son coin haut', { skip: SANS_EDGE }, async () => {
+test('fenêtre réduite en hauteur pendant une étape, la bulle ne tient plus sous la cible : cible entière à l\'écran, Dédale remonte le long d\'elle et sa bulle ne recouvre pas son texte ; cible qui dépasse l\'écran, il passe à son coin haut', { skip: SANS_EDGE }, async () => {
     await aEtape('mesprojets.html', 3);
     assert.equal(await pose('#sniper'), 'cote');
     assert.deepEqual(await edge.ev(`[document.querySelector('.dedale').hasAttribute('data-dessous'), ...${DANS_LA_FENETRE}]`), [true, true, true]);
     await edge.ev(`window.__resize = 0; addEventListener('resize', () => window.__resize++)`);
-    await edge.taille(1440, 600);
-    await edge.attendre(`window.__resize > 0 && innerHeight === 600`, 'fenêtre redimensionnée');
-    assert.equal(await pose('#sniper'), 'cote');
-    assert.deepEqual(await edge.ev(`[document.querySelector('.dedale').hasAttribute('data-dessous'), ...${DANS_LA_FENETRE}]`), [false, true, true]);
+    const reduire = async hauteur => {
+        await edge.ev('window.__resize = 0');
+        await edge.taille(1440, hauteur);
+        await edge.attendre(`window.__resize > 0 && innerHeight === ${hauteur}`, 'fenêtre redimensionnée');
+        assert.equal(await pose('#sniper'), 'cote');
+    };
+    // 600 px : le bas de la cible est encore à l'écran, la bulle ne tient plus dessous. Vu sur les vraies fiches
+    // (tâche 8) : au coin haut, la bulle recouvrait le titre et le texte de la fiche.
+    await reduire(600);
+    const g = await edge.ev(`(() => {
+        const b = document.querySelector('.dedale-robot').getBoundingClientRect(), u = document.querySelector('.dedale-bulle').getBoundingClientRect(), c = document.getElementById('sniper').getBoundingClientRect();
+        return { cible: c.bottom <= innerHeight, dessous: document.querySelector('.dedale').hasAttribute('data-dessous'), leLong: b.top > c.top && b.bottom < c.bottom, bulleDessous: u.top >= b.bottom && u.right <= b.left,
+            auBas: Math.round(innerHeight - u.bottom), texte: ${sousLaBulle('#sniper')}, fenetre: ${DANS_LA_FENETRE} };
+    })()`);
+    assert.deepEqual(g, { cible: true, dessous: true, leLong: true, bulleDessous: true, auBas: 8, texte: [], fenetre: [true, true] });
+    // 400 px : la cible dépasse l'écran, Dédale passe à son coin haut, sa bulle à sa gauche.
+    await reduire(400);
+    assert.deepEqual(await edge.ev(`[document.getElementById('sniper').getBoundingClientRect().bottom > innerHeight, document.querySelector('.dedale').hasAttribute('data-dessous'), Math.abs(Math.round(document.querySelector('.dedale-robot').getBoundingClientRect().top - document.getElementById('sniper').getBoundingClientRect().top)), ...${DANS_LA_FENETRE}]`), [true, false, 0, true, true]);
 });
 
 test('la page bouge sous Dédale (cible agrandie, bloc inséré au-dessus) : il suit sa cible sans que la fenêtre change', { skip: SANS_EDGE }, async () => {
@@ -540,6 +568,55 @@ test('long défilement (cible à 8000 px) vers une cible plus haute que l\'écra
     // Au repli la cible est encore loin sous l'écran : la bulle y est remontée dans l'écran. Arrivée, elle revient à côté de Dédale.
     assert.ok(parseFloat(bulles[0]) < -100 && bulles.at(-1) === '0px', `bulle décalée au repli, replacée à scrollend (--bulle-y : ${bulles.join(' ; ')})`);
     assert.deepEqual(await edge.ev(`[Math.abs(Math.round(document.querySelector('.dedale-robot').getBoundingClientRect().top - document.getElementById('aithan').getBoundingClientRect().top)), ...${DANS_LA_FENETRE}]`), [0, true, true]);
+});
+
+// Vu sur les vraies pages (tâche 8) : visite reprise pendant que la page charge, le fil est occupé (Three.js), le
+// défilement doux demandé par Dédale ne fait son premier pas qu'après le repli de 600 ms. Ici il est retardé de 700 ms.
+const DEFILEMENT_DOUX_RETARDE = `(() => {
+    const natif = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (o) {
+        if (o?.behavior !== 'smooth') return natif.call(this, o);
+        setTimeout(() => { window.__doux = performance.now() - window.__t0; natif.call(this, o); }, 700);
+    };
+})()`;
+
+test('repli de 600 ms sonné avant le premier pas du défilement (fil de la page occupé) : la cible n\'est pas en place, scrollend reste attendu ; à la fin du défilement, Dédale et sa bulle sont replacés pour de bon, dans la fenêtre', { skip: SANS_EDGE }, async () => {
+    await aEtape('mesprojets.html', 3);
+    assert.equal(await pose('#sniper'), 'cote');
+    // Cible loin sous l'écran et plus haute que lui : Dédale à son coin haut, bulle bornée par la fenêtre du moment.
+    await edge.ev(`Object.assign(document.getElementById('aithan').style, { marginTop: '1500px', minHeight: '1200px' }); ${SONDES}; ${DEFILEMENT_DOUX_RETARDE}`);
+    await edge.touche('ArrowRight');
+    await edge.attendre('window.__doux', 'défilement doux parti');
+    const sousLaBarre = `(() => { const t = document.getElementById('aithan').getBoundingClientRect().top, h = document.querySelector('header').getBoundingClientRect().bottom; return t >= h && t <= h + 24; })()`;
+    await edge.attendre(`window.__fin && ${sousLaBarre}`, 'fin du défilement, cible sous la barre');
+    assert.equal(await pose('#aithan'), 'cote');
+    const [doux, departs] = await edge.ev('[window.__doux, window.__marches]');
+    // Sans cela le test ne dit rien : le repli doit avoir sonné avant le défilement doux.
+    assert.ok(departs.length > 0 && departs[0] < doux, `le repli a placé Dédale avant le premier pas du défilement (départs à ${departs.map(Math.round)} ms, défilement doux à ${Math.round(doux)} ms)`);
+    assert.deepEqual(await edge.ev(`[Math.abs(Math.round(document.querySelector('.dedale-robot').getBoundingClientRect().top - document.getElementById('aithan').getBoundingClientRect().top)), ...${DANS_LA_FENETRE}]`), [0, true, true], 'Dédale au coin haut de la cible, lui et sa bulle dans la fenêtre');
+    // scrollend reçu, son écoute est retirée : le défilement du visiteur ne replace rien (6.5).
+    assert.equal(await replaceAuDefilement(), 0, 'aucun replacement au défilement du visiteur');
+});
+
+test('repli sans défilement possible (cible au-dessus de la bande réservée en haut de page ; cible retenue par le bas de la page) : rien ne défilera, l\'écoute de scrollend est retirée et le défilement du visiteur ne replace rien', { skip: SANS_EDGE }, async () => {
+    // Contact à 500 px de haut, bande réservée portée à 120 px : la carte est plus haut que cette bande, la page tout en haut ne peut pas remonter.
+    await aEtape('contact.html', 6, 1440);
+    await edge.taille(1440, 500);
+    await edge.ev(`document.documentElement.style.scrollPaddingTop = '120px'; scrollTo({ top: 0, behavior: 'instant' })`);
+    await edge.attendre('scrollY === 0', 'page en haut');
+    await edge.ev(`${SONDES}; dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`);
+    await passe(700);
+    await edge.attendre(`!document.querySelector('.dedale').hasAttribute('data-marche') && document.querySelector('.dedale').dataset.mode !== 'repos'`, 'Dédale placé par le repli');
+    assert.deepEqual(await edge.ev(`(() => { const t = document.querySelector('.contact-form-card').getBoundingClientRect().top; return [scrollY, t < parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop), document.documentElement.scrollHeight > innerHeight + 40, window.__fin ?? null]; })()`), [0, true, true, null], 'page en haut, cible au-dessus de la bande réservée, page qui peut défiler, aucun scrollend');
+    assert.equal(await replaceAuDefilement(), 0, 'haut de page : aucun replacement au défilement du visiteur');
+    // Dernière fiche de Projets : le bas de la page l'arrête avant la barre.
+    await aEtape('mesprojets.html', 5);
+    assert.equal(await pose('#toutnight'), 'cote');
+    await edge.ev(`${SONDES}; dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`);
+    await passe(700);
+    assert.equal(await pose('#toutnight'), 'cote');
+    assert.deepEqual(await edge.ev(`(() => { const t = document.getElementById('toutnight').getBoundingClientRect().top; return [t > parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) + 2, scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 1, window.__fin ?? null]; })()`), [true, true, null], 'cible plus bas que la bande réservée, page au bout, aucun scrollend');
+    assert.equal(await replaceAuDefilement(-40), 0, 'bas de page : aucun replacement au défilement du visiteur');
 });
 
 test('visite lancée, quittée puis relancée dans le même geste : une seule marche en attente, un seul observateur, coupé quand la visite s\'arrête', { skip: SANS_EDGE }, async () => {

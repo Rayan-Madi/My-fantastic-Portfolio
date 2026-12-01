@@ -227,6 +227,27 @@ test('bulle fermée moins de 100 ms après son ouverture : rien n\'est annoncé 
     assert.deepEqual(annonce, [true, [], ''], 'bulle fermée, aucun texte écrit dans la région d\'annonce');
 });
 
+test('bulle fermée pendant que Dédale parle : l\'antenne s\'arrête aussitôt, data-parle ne reste pas sur une bulle cachée et son minuteur de 1,2 s est annulé (6.3)', { skip: SANS_EDGE }, async () => {
+    await neuf();
+    const vu = await edge.ev(`(() => {
+        // Minuteurs de 1,2 s encore en attente : posés par setTimeout, retirés par clearTimeout.
+        const attente = new Set(), poser = window.setTimeout.bind(window), oter = window.clearTimeout.bind(window);
+        window.setTimeout = (f, ms, ...a) => { const id = poser(f, ms, ...a); if (ms === 1200) attente.add(id); return id; };
+        window.clearTimeout = id => { attente.delete(id); oter(id); };
+        try {
+            const r = document.querySelector('.dedale'), ant = r.querySelector('.dedale-robot .dedale-sprite rect');
+            document.querySelector('.dedale-robot').click();
+            const pendant = [r.hasAttribute('data-parle'), attente.size];
+            document.querySelector('.dedale-x').click();
+            return { pendant, fermee: document.querySelector('.dedale-bulle').hidden, parle: r.hasAttribute('data-parle'), antenne: getComputedStyle(ant).animationName, minuteurs: attente.size };
+        } finally {
+            window.setTimeout = poser;
+            window.clearTimeout = oter;
+        }
+    })()`);
+    assert.deepEqual(vu, { pendant: [true, 1], fermee: true, parle: false, antenne: 'none', minuteurs: 0 });
+});
+
 // Dans la page : animations du robot au repos, puis clic, puis l'antenne pendant la parole. L'antenne est
 // le premier rectangle du sprite, visé par sa place et non par sa classe.
 const PARLER = `(() => {

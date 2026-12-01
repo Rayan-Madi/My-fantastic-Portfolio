@@ -106,6 +106,8 @@ function rendre() {
         parler(v.texte);
     } else {
         clearTimeout(minuteurs.annonce);
+        clearTimeout(minuteurs.parle);
+        delete racine.dataset.parle;
         annonce.textContent = '';
     }
     // Focus perdu dans Dédale : au bouton principal, sinon à Dédale (6.6).
@@ -157,11 +159,12 @@ function positionner(nom, x, y) {
 function placer(c) {
     const libre = d.documentElement.clientWidth - bord(c), s = robot.offsetWidth;
     if (etroit() || libre < s + 24) return positionner('bas');
-    const r = c.getBoundingClientRect(), dessous = r.bottom + 12 + bulle.offsetHeight <= innerHeight - 8;
-    positionner('cote', bord(c) + (libre - s) / 2 + scrollX, (dessous ? r.bottom - robot.offsetHeight : r.top) + scrollY);
+    // Bas de la cible à l'écran : bulle dessous, Dédale remonte tant qu'elle dépasse.
+    const r = c.getBoundingClientRect(), dessous = r.bottom <= innerHeight;
+    positionner('cote', bord(c) + (libre - s) / 2 + scrollX, (dessous ? Math.min(r.bottom, innerHeight - 20 - bulle.offsetHeight) - robot.offsetHeight : r.top) + scrollY);
     racine.toggleAttribute('data-dessous', dessous);
 }
-// Bulle sous la cible, ou bornée entre la barre et le bas de l'écran.
+// Bulle sous Dédale, ou bornée entre la barre et le bas de l'écran.
 function placerBulle() {
     if (bulle.hidden || etroit() || racine.dataset.mode === 'bas') return racine.style.removeProperty('--bulle-y');
     if (racine.hasAttribute('data-dessous')) return racine.style.setProperty('--bulle-y', `${robot.offsetHeight + 12}px`);
@@ -199,9 +202,10 @@ function suivre(sel) {
     contour(c);
     if (!c) return aller(() => positionner('repos'));
     defiler(c);
-    // Repli passé en plein défilement : scrollend replace encore, une fois.
+    // Repli en plein défilement, ou avant son premier pas (page occupée, cible pas en place) : scrollend replace encore, une fois.
     go = e => {
-        if (e || scrollY === y) removeEventListener('scrollend', go);
+        const t = c.getBoundingClientRect().top - parseFloat(getComputedStyle(d.documentElement).scrollPaddingTop);
+        if (e || scrollY === y && (t * t < 4 || (t > 0 ? scrollY + innerHeight > d.documentElement.scrollHeight - 2 : !scrollY))) removeEventListener('scrollend', go);
         clearTimeout(minuteurs.defile);
         if (cibleSel !== sel) return;
         aller(() => placer(c), 1);
