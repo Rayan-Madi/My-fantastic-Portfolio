@@ -255,6 +255,14 @@ test('témoin : appels à l\'embauche (title, meta, attribut ; chaque motif seul
     assert.deepEqual(['a', 'b', 'em', 'i', 'span', 'strong'].filter(coupee), [], 'balises en ligne qui cachent la phrase');
     assert.deepEqual(accroche('En<br>recherche'), ['contact.html, <p.lead> : « En recherche »']);
     assert.deepEqual(accroche('En&nbsp;<strong>recherche</strong>'), ['contact.html, <p.lead> : « En recherche »']);
+    // Apostrophe écrite en entité (revue finale du lot 3) : lue comme le
+    // navigateur l'affiche, dans un texte comme dans un attribut ou une meta.
+    for (const entite of ['&rsquo;', '&#8217;', '&#x2019;', '&apos;', '&#39;']) {
+        assert.equal(accroche(`Recherche d${entite}alternance 2026-2027`).length, 1, `apostrophe ${entite} dans un texte`);
+        assert.equal(appels(abimer(src, 'placeholder="Votre nom"', `placeholder="Recherche d${entite}alternance"`)).length, 1, `apostrophe ${entite} dans un attribut`);
+    }
+    assert.deepEqual(appelsALEmbauche([['mesprojets.html', parseHTML(abimer(readText('mesprojets.html'), '© Rayan Madi 2026', 'Recherche d&rsquo;alternance 2026-2027'))]]),
+        ['mesprojets.html, <span> : « Recherche d’alternance 2026-2027 »', 'mesprojets.html, <div.footer-content> : « Recherche d’alternance 2026-2027 »']);
     assert.deepEqual(accroche('<span>Stage</span><span>Disponible</span>'), ['contact.html, <span> : « Disponible »']);
     assert.deepEqual(accroche('Un projet ?<script>const disponible = true;</script>'), []);
 

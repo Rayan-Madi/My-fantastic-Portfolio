@@ -50,3 +50,37 @@ test('témoin : intervalle de dates remis en tiret cadratin dans le Parcours, si
     assert.notEqual(casse, src, 'le défaut doit modifier la page');
     assert.deepEqual(tiretsCadratins([['index.html', parseHTML(casse)]]), [`index.html, <span.timeline-date> : « 2024 ${CADRATIN} 2026 »`]);
 });
+
+/* Revue finale du lot 3 : le garde-fou ne décodait que six entités. Un tiret
+   cadratin écrit &mdash;, &#8212; ou &#x2014;, que le navigateur affiche
+   « — », passait. Les textes sont lus comme le navigateur les affiche
+   (helpers/entites.mjs) ; une entité échappée (&amp;mdash;, affichée
+   « &mdash; ») n'en est pas un. */
+test('témoin : tiret cadratin écrit en entité (&mdash;, &#8212;, &#x2014;) dans un texte, un title, un attribut ou une meta, signalé ; entité échappée, ignorée', () => {
+    const doc = parseHTML(`<html><head><title>A &mdash; B</title><meta name="description" content="a &#8212; b"></head><body>
+        <p>c &#x2014; d</p><input placeholder="e &#X2014; f"><img alt="g &mdash; h"><p>i &amp;mdash; j</p><img alt="k &amp;#8212; l"></body></html>`);
+    assert.deepEqual(tiretsCadratins([['x.html', doc]]), [
+        `x.html, <title> : « A ${CADRATIN} B »`,
+        `x.html, meta description : « a ${CADRATIN} b »`,
+        `x.html, <p> : « c ${CADRATIN} d »`,
+        `x.html, <input> placeholder : « e ${CADRATIN} f »`,
+        `x.html, <img> alt : « g ${CADRATIN} h »`
+    ]);
+    // Sur les vraies pages : les trois défauts de la revue.
+    const abimer = (page, de, vers) => {
+        const src = readText(page), casse = src.replace(de, () => vers);
+        assert.notEqual(casse, src, `témoin périmé : « ${de} » n'est plus dans ${page}`);
+        return tiretsCadratins([[page, parseHTML(casse)]]);
+    };
+    assert.deepEqual(abimer('404.html', 'peut-être ancien, ou', 'peut-être ancien &mdash; ou'),
+        [`404.html, <p> : « Le lien est peut-être ancien ${CADRATIN} ou l'adresse mal recopiée. »`]);
+    assert.deepEqual(abimer('contact.html', 'placeholder="Décrivez votre projet…"', 'placeholder="Votre projet &#x2014; en deux mots"'),
+        [`contact.html, <textarea> placeholder : « Votre projet ${CADRATIN} en deux mots »`]);
+    assert.deepEqual(abimer('index.html', '© Rayan Madi 2026', '© Rayan Madi &#8212; 2026'),
+        [`index.html, <span> : « © Rayan Madi ${CADRATIN} 2026 »`]);
+});
+
+test('témoin : entité nommée inconnue du décodeur dans une page, erreur plutôt que texte lu de travers', () => {
+    assert.throws(() => tiretsCadratins([['x.html', parseHTML('<p>a &horbar; b</p>')]]), /entité HTML non gérée : &horbar;/);
+    assert.throws(() => parseHTML('<img alt="a &CloseCurlyQuote; b">'), /entité HTML non gérée : &CloseCurlyQuote;/);
+});

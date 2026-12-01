@@ -379,6 +379,18 @@ test('Markdown : images, liens et adresses nues, rien dans le code en ligne', ()
     assert.equal(decodeEntities('&#8212;&#x2014;&mdash;&inconnue;&#0;'), `${cadratin.repeat(3)}&inconnue;&#0;`);
 });
 
+test('entités : décodées une seule fois, noms sensibles à la casse, apostrophes et guillemets typographiques ; en mode strict, une entité inconnue lève une erreur', () => {
+    assert.equal(decodeEntities('d&rsquo;un &laquo;&nbsp;mot&nbsp;&raquo; &Eacute;t&eacute; &#39;x&#x27; &frac12;'), "d\u2019un \u00ab\u00a0mot\u00a0\u00bb \u00c9t\u00e9 'x' &frac12;");
+    // « &amp;mdash; » s'affiche « &mdash; » : pas de second passage.
+    assert.equal(decodeEntities('&amp;mdash; &amp;#8212;', { strict: true }), '&mdash; &#8212;');
+    // &MDASH; n'existe pas en HTML : le navigateur l'affiche tel quel.
+    assert.equal(decodeEntities('&MDASH;'), '&MDASH;');
+    assert.throws(() => decodeEntities('a &horbar; b', { strict: true }), /entité HTML non gérée : &horbar;/);
+    assert.throws(() => decodeEntities('&#0;', { strict: true }), /entité HTML non gérée : &#0;/);
+    // Un « & » qui n'ouvre pas une entité reste tel quel, même en mode strict.
+    assert.equal(decodeEntities('css2?family=A:wght@500;700&display=swap R&D ; a & b', { strict: true }), 'css2?family=A:wght@500;700&display=swap R&D ; a & b');
+});
+
 // MP4 minimal : boîtes [taille, type, contenu] ; tkhd version 0, 84 octets de contenu.
 const box = (type, ...parts) => {
     const body = Buffer.concat(parts), head = Buffer.alloc(8);

@@ -3,6 +3,8 @@
 // nues. Suffisante pour le README, pas un parseur CommonMark. Aucune
 // dépendance.
 
+import { decodeEntities } from './entites.mjs';
+
 const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([\w+-]*)/;
 const HEADING = /^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
 const ITEM = /^ {0,3}(?:[-*+]|\d+[.)])\s+/;
@@ -49,19 +51,9 @@ export function parseMarkdown(src) {
     return blocks;
 }
 
-// Points de code des entités nommées courantes.
-const NAMED = {
-    amp: 0x26, lt: 0x3c, gt: 0x3e, quot: 0x22, apos: 0x27, nbsp: 0xa0,
-    mdash: 0x2014, ndash: 0x2013, hellip: 0x2026, laquo: 0xab, raquo: 0xbb
-};
-
-/** Entités HTML qu'un rendu Markdown décode : nommées courantes, &#…; et &#x…;. */
-export function decodeEntities(s) {
-    return s.replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (m, dec, hex, name) => {
-        const code = name ? NAMED[name.toLowerCase()] : dec ? Number(dec) : Number.parseInt(hex, 16);
-        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
-    });
-}
+// Entités HTML qu'un rendu Markdown décode : nommées courantes, &#…; et
+// &#x…; (décodeur partagé avec les pages, helpers/entites.mjs).
+export { decodeEntities };
 
 const CODE_SPAN = /(`+)[\s\S]*?\1/g;
 const IMAGE = /!\[([^\]]*)\]\(\s*<?([^\s)>]+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;

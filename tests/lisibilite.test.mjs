@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
-import { EXTERNAL, PAGES, ROOT, all, loadPage, readText, text } from './helpers/html.mjs';
-import { jetons, parseCSS } from './helpers/css.mjs';
+import { EXTERNAL, PAGES, ROOT, all, byTag, descendants, hasClass, loadPage, norm, readText, text } from './helpers/html.mjs';
+import { jetons, pageRules, parseCSS } from './helpers/css.mjs';
+import { cascaded } from './helpers/cascade.mjs';
+import { herite, resoudre } from './helpers/valeurs.mjs';
 import { rgb, contraste } from './helpers/couleurs.mjs';
 
 /* Spec 5.4 : lisibilité. Les quatre pages du site et ce qu'elles chargent. */
@@ -10,11 +12,10 @@ const SITE = [...PAGES, '404.html'];
 
 /* ─── Jetons de couleur ────────────────────────────────────
    Spec 8.1 : --text, --muted, --dim et --accent à 4,5:1 au moins, sans
-   arrondi, sur --bg et sur --surface ; spec 5.4 : le texte #14171c des
-   boutons pleins aussi, sur l'accent. */
+   arrondi, sur --bg et sur --surface. Le texte des boutons pleins (spec
+   5.4) est lu plus bas, dans la cascade de chaque page. */
 const TEXTES = ['--text', '--muted', '--dim', '--accent'];
 const FONDS = ['--bg', '--surface'];
-const TEXTE_BOUTON = '#14171c';
 
 export function contrastesFaibles(j = jetons()) {
     const out = [];
@@ -23,12 +24,71 @@ export function contrastesFaibles(j = jetons()) {
         if (!(r >= 4.5)) out.push(`${nomTexte} (${texte}) sur ${nomFond} (${fond}) : ${r.toFixed(3)}:1`);
     };
     for (const t of TEXTES) for (const f of FONDS) verifier(j[t], t, j[f], f);
-    verifier(TEXTE_BOUTON, 'texte des boutons pleins', j['--accent'], '--accent');
     return out;
 }
 
-test('jetons de base.css : --text, --muted, --dim et --accent à 4,5:1 au moins sur --bg et --surface, texte des boutons pleins aussi', () => {
+test('jetons de base.css : --text, --muted, --dim et --accent à 4,5:1 au moins sur --bg et --surface', () => {
     assert.deepEqual(contrastesFaibles(), []);
+});
+
+/* ─── Texte des boutons pleins ─────────────────────────────
+   Spec 5.4 : le texte des boutons pleins à 4,5:1 au moins sur leur fond.
+   Revue finale du lot 3 : le contrôle comparait une constante du test
+   (#14171c) à --accent, soit le même nombre que « --accent sur --bg » ; la
+   vraie couleur de .btn pouvait passer à 2,92:1 sans rien faire tomber.
+   Ici, chaque bouton plein des trois pages (.btn sans .btn-ghost : « Voir
+   les projets », « Envoyer ») : couleur reçue par chaque élément qui porte
+   du texte, fond déclaré sur le bouton, lus dans la cascade, var() résolues.
+   Le bouton de la page 404 est gardé par tests/publish.test.mjs. */
+const BOUTONS_PLEINS = [['index.html', 'Voir les projets'], ['contact.html', 'Envoyer']];
+const LARGEURS_BOUTONS = [375, 1440];
+
+export function boutonsPleins(pages = PAGES.map(p => [p, loadPage(p)]), remplace = {}) {
+    const lus = [], faibles = [];
+    for (const [page, doc] of pages) {
+        const rules = pageRules(doc, remplace), [html] = byTag(doc, 'html');
+        for (const b of all(doc, n => hasClass(n, 'btn') && !hasClass(n, 'btn-ghost'))) {
+            lus.push([page, norm(text(b))]);
+            const porteurs = [b, ...descendants(b)].filter(n => n.children.some(c => c.tag === '#text' && norm(c.text)));
+            for (const width of LARGEURS_BOUTONS) {
+                const declare = cascaded(rules, b, 'background-color', { width }) ?? cascaded(rules, b, 'background', { width });
+                const fond = rgb(resoudre(rules, html, declare ?? '', width));
+                if (!fond) { faibles.push(`${page}, ${width} px : « ${norm(text(b))} », fond non géré (${declare ?? 'aucun'})`); continue; }
+                for (const el of porteurs) {
+                    const d = herite(rules, el, 'color', width), encre = d && rgb(resoudre(rules, d.el, d.v, width));
+                    if (!encre) { faibles.push(`${page}, ${width} px : « ${norm(text(b))} », couleur non gérée (${d?.v ?? 'aucune'})`); continue; }
+                    const r = contraste(encre, fond);
+                    if (!(r >= 4.5)) faibles.push(`${page}, ${width} px : « ${norm(text(b))} » à ${r.toFixed(3)}:1 (${d.v} sur ${declare})`);
+                }
+            }
+        }
+    }
+    return { lus, faibles };
+}
+
+test('boutons pleins des trois pages : texte à 4,5:1 au moins sur leur fond, lus dans la cascade', () => {
+    assert.deepEqual(boutonsPleins(), { lus: BOUTONS_PLEINS, faibles: [] });
+});
+
+test('témoin : texte des boutons pleins en #e6e9ee ou en var(--muted), fond non lisible, signalés', () => {
+    const BASE = 'assets/css/base.css', base = readText(BASE);
+    const clair = base.replace('    color: #14171c;', '    color: #e6e9ee;');
+    assert.notEqual(clair, base, 'le défaut doit modifier la feuille');
+    assert.deepEqual(boutonsPleins(undefined, { [BASE]: clair }).faibles,
+        BOUTONS_PLEINS.flatMap(([page, nom]) => LARGEURS_BOUTONS.map(w => `${page}, ${w} px : « ${nom} » à 2.917:1 (#e6e9ee sur var(--accent))`)));
+    assert.deepEqual(boutonsPleins(undefined, { [BASE]: `${base}
+.btn { color: var(--muted); }
+` }).faibles,
+        BOUTONS_PLEINS.flatMap(([page, nom]) => LARGEURS_BOUTONS.map(w => `${page}, ${w} px : « ${nom} » à 1.171:1 (var(--muted) sur var(--accent))`)));
+    // Le texte « Envoyer » est dans un <span> : sa couleur à lui compte.
+    assert.deepEqual(boutonsPleins(undefined, { [BASE]: `${base}
+.submit-btn span { color: var(--text); }
+` }).faibles,
+        LARGEURS_BOUTONS.map(w => `contact.html, ${w} px : « Envoyer » à 2.917:1 (var(--text) sur var(--accent))`));
+    assert.deepEqual(boutonsPleins(undefined, { [BASE]: `${base}
+.btn { background: linear-gradient(#f5436f, #f5a524); }
+` }).faibles,
+        BOUTONS_PLEINS.flatMap(([page, nom]) => LARGEURS_BOUTONS.map(w => `${page}, ${w} px : « ${nom} », fond non géré (linear-gradient(#f5436f, #f5a524))`)));
 });
 
 test('jetons : --dim et --accent aux valeurs de la spec 5.4', () => {

@@ -1,6 +1,7 @@
 // Analyse HTML minimale pour les tests : suffisante pour les pages du
 // site, pas un parseur conforme. Aucune dépendance.
 import { existsSync, readFileSync } from 'node:fs';
+import { decodeEntities } from './entites.mjs';
 
 export const ROOT = new URL('../../', import.meta.url);
 export const PAGES = ['index.html', 'mesprojets.html', 'contact.html'];
@@ -12,8 +13,10 @@ const ATTR = /([^\s"'>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
 /** Adresse hors du site : schéma (https:, mailto:…) ou « // » sans schéma. */
 export const EXTERNAL = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
 
-const decode = s => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'")
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+// Valeur d'attribut comme le navigateur la lit : toutes les entités
+// décodées, une fois (helpers/entites.mjs) ; une entité nommée inconnue lève
+// une erreur.
+const decode = s => decodeEntities(s, { strict: true });
 
 function parseAttrs(src) {
     const attrs = {};
