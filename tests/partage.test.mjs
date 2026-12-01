@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadPage, parseHTML, all, byTag, readBytes, readText } from './helpers/html.mjs';
 import { jetons, pageRules, rulesFor } from './helpers/css.mjs';
 import { rgb, luminance } from './helpers/couleurs.mjs';
@@ -288,5 +290,23 @@ test('main() : Ctrl+C pendant le rendu, Edge fermé, sortie en 130, rien d\'écr
     for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
     assert.equal(fermetures, 1, 'Edge pas fermé');
     assert.deepEqual(processus.sorties, [130]);
+    assert.ok(!existsSync(cible), 'cible écrite');
+}));
+
+/* ─── L'outil en commande ──────────────────────────────────
+   Seconde revue de la tâche 9 : la dernière ligne de l'outil, celle qui
+   appelle main() quand le fichier est lancé par Node, pouvait disparaître
+   et tout restait vert, alors que `node tools/banniere.mjs` ne faisait
+   plus rien et sortait en 0. La commande est donc lancée pour de vrai,
+   sur une cible refusée : le mode d'emploi arrive avant Edge, rien n'est
+   chargé ni écrit. */
+const RACINE = fileURLToPath(new URL('..', import.meta.url));
+
+test('node tools/banniere.mjs : cible autre qu\'un .png, sortie en 1, le mode d\'emploi sur stderr, rien d\'écrit', () => dansUnDossier(dir => {
+    const cible = join(dir, 'x.webp');
+    const r = spawnSync(process.execPath, ['tools/banniere.mjs', cible], { cwd: RACINE, encoding: 'utf8', timeout: 60000 });
+    assert.equal(r.status, 1, `sortie en ${r.status}, stderr : ${r.stderr}`);
+    assert.match(r.stderr, /usage : node tools\/banniere\.mjs \[cible\.png\]/);
+    assert.equal(r.stdout, '');
     assert.ok(!existsSync(cible), 'cible écrite');
 }));
