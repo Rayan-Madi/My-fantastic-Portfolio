@@ -160,13 +160,13 @@ for (const [page, regle] of Object.entries(SUPERPOSITIONS)) {
 // un seul bouton, ou entre l'icône et l'image d'une même vignette.
 const DEFAUTS_SUPERPOSITIONS = [
     ['badge DÉMO d\'AITHAN après l\'image', 'index.html',
-        s => s.replace(/(<span class="badge">(?:(?!<\/span>)[\s\S])*<\/span>)(\s*)(<img src="assets\/img\/aithan\.webp"[^>]*>)/, '$3$2$1'),
+        s => s.replace(/(<span class="badge">(?:(?!<img)[\s\S])*<\/span>)(\s*)(<img src="assets\/img\/aithan\.webp"[^>]*>)/, '$3$2$1'),
         'aithan : DÉMO pas en tête'],
     ['badge DÉMO d\'AITHAN sans icône', 'index.html',
-        s => s.replace(/(<span class="badge">\s*)<svg[^>]*><use[^>]*><\/use><\/svg>(\s*DÉMO\s*<\/span>\s*<img src="assets\/img\/aithan\.webp")/, '$1$2'),
+        s => s.replace(/(<span class="badge">\s*)<svg[^>]*><use[^>]*><\/use><\/svg>(\s*<span class="badge-label">DÉMO<\/span>\s*<\/span>\s*<img src="assets\/img\/aithan\.webp")/, '$1$2'),
         'aithan : DÉMO sans l\'icône i-play'],
     ['badge DÉMO d\'AITHAN avec l\'icône EN LIGNE', 'index.html',
-        s => s.replace(/(<span class="badge">\s*<svg[^>]*><use href="assets\/img\/icons\.svg#)i-play("(?:(?!<span)[\s\S])*<img src="assets\/img\/aithan\.webp")/, '$1i-live$2'),
+        s => s.replace(/(<span class="badge">\s*<svg[^>]*><use href="assets\/img\/icons\.svg#)i-play("(?:(?!<span class="badge")[\s\S])*<img src="assets\/img\/aithan\.webp")/, '$1i-live$2'),
         'aithan : DÉMO sans l\'icône i-play'],
     ['bouton de démo d\'AITHAN après l\'image', 'mesprojets.html',
         s => s.replace(/(<button type="button" class="play-demo"\s+data-video="assets\/video\/aithan\.mp4"(?:(?!<\/button>)[\s\S])*<\/button>)(\s*)(<img [^>]*>)/, '$3$2$1'),

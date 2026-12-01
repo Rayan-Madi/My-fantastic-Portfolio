@@ -192,7 +192,13 @@ section { padding: 54px 0; }
     outline: none;
 }
 
-.project-cover { position: relative; aspect-ratio: 16 / 10; overflow: hidden; background: var(--bg); }
+.project-cover {
+    position: relative;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    background: var(--bg);
+    container-type: inline-size;   /* pour le badge de démo, plus bas */
+}
 .project-cover img {
     width: 100%; height: 100%;
     object-fit: cover;
@@ -227,6 +233,23 @@ section { padding: 54px 0; }
 }
 .badge .icon { font-size: 9px; }
 .badge.live { color: var(--green); border-color: var(--green); }
+/* Vignette de 280 px de large au plus (quatre ou trois colonnes : tablettes,
+   petits portables, et l'écran de 320 px) : « DÉMO », passé de 9 à 11 px au
+   lot 3, recouvrait la fin de « Roles », écrit dans l'image de Battle of
+   Roles (jusqu'à 15 px, mesuré dans Edge le 01/12). Le badge de démo n'y
+   garde que son icône, dans un rond de 21 px ; son mot reste dans la page
+   pour les lecteurs d'écran, sorti de la boîte. « EN LIGNE » garde le
+   sien : la carte de FEMED n'a pas de titre à recouvrir. */
+@container (max-width: 280px) {
+    .badge:not(.live) { padding: 5px; }
+    .badge:not(.live) .badge-label {
+        position: absolute;
+        width: 1px; height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+}
 .project-card:hover .badge { box-shadow: 0 0 0 3px rgba(244, 63, 110, .14); }
 .project-card:hover .badge.live { box-shadow: 0 0 0 3px rgba(125, 219, 146, .14); }
 
