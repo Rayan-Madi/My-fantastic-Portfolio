@@ -346,7 +346,9 @@ test('témoin des halos : AITHAN posé sur FEMED est signalé', () => {
      phases forcées en opposition, au plus 0,9 % des échantillons et
      19 px². */
 const three = await import('../assets/vendor/three.module.min.js');
-const CADRES = [[375, 329, 238], [768, 696.9, 238], [820, 744.2, 238], [1024, 1024, 368.6], [1440, 1440, 460]];
+// Bande de galaxie du lot 3 (spec 5.3) : clamp(240px, 26vw, 330px) au-dessus de 820 px
+// (360 px au plus dans la spec, ramené à 330 par la mesure d'acceptation).
+const CADRES = [[375, 329, 238], [768, 696.9, 238], [820, 744.2, 238], [1024, 1024, 266.2], [1440, 1440, 330]];
 const CHASSE = 7.59;   // 11 px × (0,6 + 0,09)
 const HAUT_TEXTE = 18, BAS_TEXTE = 5;   // au-dessus du top posé par scene.js
 const PAS_PAR_TOUR = Math.ceil(2 * Math.PI / .006);   // pas de 1 px glissé
@@ -404,8 +406,9 @@ const aithanEn = (vers, de = PLACE_AITHAN) => {
 const LARGEURS = CADRES.map(([largeur]) => largeur);
 const aithanHorsCadre = ({ horsCadre }) => horsCadre.filter(p => !HORS_CADRE_CONNU.includes(p));
 
+// Bande de 266 px à 1024 px depuis le lot 3 : le recouvrement s'y voit aussi.
 test('témoin des étiquettes à l\'écran : AITHAN remis à x 150, z 95 (bande de 240 px), son texte recouvre celui de BATTLE OF ROLES', () => {
-    assert.deepEqual(aithanEn('x:  150, z:  95').recouvrements, ['375 px : aithan et battle', '768 px : aithan et battle', '820 px : aithan et battle']);
+    assert.deepEqual(aithanEn('x:  150, z:  95').recouvrements, ['375 px : aithan et battle', '768 px : aithan et battle', '820 px : aithan et battle', '1024 px : aithan et battle']);
 });
 
 test('témoin du cadre : AITHAN posé hors champ (x 2500, z 2500) est signalé à chaque largeur', () => {

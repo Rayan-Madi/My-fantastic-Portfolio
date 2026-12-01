@@ -284,3 +284,34 @@ test('témoin : lien de la ligne d\'état qui n\'est plus un conteneur flex (poi
     assert.deepEqual(avecFeuille(s => s.replace(REGLES, '')),
         ['', ', sans JS'].flatMap(js => LARGEURS.flatMap(w => [SANS_COULEUR, ECRASE('aucun')].map(e => `${w} px${js} : ${e}`))));
 });
+
+/* Spec 5.3 : les projets remontent. Au-dessus de 820 px, héros en 48/32 px
+   et bande de galaxie en clamp(240px, 26vw, 330px) ; sous 820 px, valeurs
+   du téléphone inchangées (32/20 px, 240 px). Mesure d'acceptation (titre
+   « Projets » à 1000 px au plus du haut de la page à 1440 x 900) : dans
+   Edge, tâche 11. Avec le maximum de 360 px de la spec, le titre était à
+   1027,1 px : maximum ramené à 330 px (règle de la spec, on réduit la
+   bande, jamais le h1), titre à 997,1 px. */
+const BANDE = 'clamp(240px, 26vw, 330px)';
+export function ecartsRemontee(doc = loadPage('index.html'), rules = pageRules(doc)) {
+    const [inner] = byClass(doc, 'hero-inner'), [bande] = byClass(doc, 'scene-band'), out = [];
+    for (const width of LARGEURS) {
+        const lire = (el, p) => cascaded(rules, el, p, { width });
+        const vu = { haut: lire(inner, 'padding-top'), bas: lire(inner, 'padding-bottom'), bande: lire(bande, 'height') };
+        const attendu = width > 820 ? { haut: '48px', bas: '32px', bande: BANDE } : { haut: '32px', bas: '20px', bande: '240px' };
+        if (JSON.stringify(vu) !== JSON.stringify(attendu)) out.push(`${width} px : ${JSON.stringify(vu)}`);
+    }
+    return out;
+}
+
+test('accueil : héros en 48/32 px et bande en clamp(240px, 26vw, 330px) au-dessus de 820 px, téléphone inchangé', () => {
+    assert.deepEqual(ecartsRemontee(), []);
+});
+
+test('témoin : padding du héros d\'avant le lot 3 (72/44 px), signalé au-dessus de 820 px seulement', () => {
+    const doc = loadPage('index.html');
+    const css = readText(ACCUEIL_CSS).replace('padding: 48px 0 32px;', 'padding: 72px 0 44px;');
+    assert.notEqual(css, readText(ACCUEIL_CSS), 'le défaut doit modifier la feuille');
+    assert.deepEqual(ecartsRemontee(doc, pageRules(doc, { [ACCUEIL_CSS]: css })),
+        [821, 980, 981, 1024, 1440].map(w => `${w} px : {"haut":"72px","bas":"44px","bande":"${BANDE}"}`));
+});

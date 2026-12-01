@@ -9,7 +9,7 @@
     grid-template-columns: minmax(0, 1fr) 310px;
     gap: clamp(32px, 6vw, 90px);
     align-items: start;
-    padding: 72px 0 44px;
+    padding: 48px 0 32px;   /* 72/44 px avant le lot 3 : les projets remontent (spec 5.3) */
 }
 
 /* ─── Bandeau galaxie ──────────────────────────────────────
@@ -19,7 +19,7 @@
 .scene-band {
     position: relative;
     width: 100%;
-    height: clamp(300px, 36vw, 460px);
+    height: clamp(240px, 26vw, 330px);   /* 300 à 460 px avant le lot 3 (spec 5.3) ; 330 et non 360 : titre « Projets » à 1000 px au plus à 1440 × 900 */
     overflow: hidden;
     /* Le navigateur garde le défilement vertical et le zoom ; le
        glisser horizontal reste à la scène */
