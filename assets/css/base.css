@@ -206,10 +206,11 @@ header.stuck { border-bottom-color: var(--line); }
     text-decoration: none;
     transition: color .25s var(--ease), border-color .25s var(--ease);
 }
+/* Au clavier, le contour commun (:focus-visible, en fin de feuille) reste :
+   la bordure seule ne changeait que de 1,31:1. */
 .nav-status:hover, .nav-status:focus-visible {
     color: var(--text);
     border-color: var(--line-2);
-    outline: none;
 }
 /* Point d'état orange : en poste, et non plus « disponible ». Décoratif
    (aria-hidden dans la page) : le texte porte seul le sens. Fixe : un
@@ -242,8 +243,10 @@ header.stuck { border-bottom-color: var(--line); }
     transform-origin: right;
     transition: transform .32s var(--ease);
 }
+/* Pas d'outline: none ici : sur le lien de la page courante, déjà rose et
+   souligné, le focus clavier ne changeait rien du tout. */
 .nav-links a:hover,
-.nav-links a:focus-visible { color: var(--text); outline: none; }
+.nav-links a:focus-visible { color: var(--text); }
 .nav-links a:hover::after,
 .nav-links a:focus-visible::after { transform: scaleX(1); transform-origin: left; }
 .nav-links a.active { color: var(--accent); }
@@ -310,10 +313,11 @@ header.stuck { border-bottom-color: var(--line); }
     transition: transform .25s var(--ease), box-shadow .25s var(--ease), border-color .25s var(--ease);
 }
 .btn .icon { transition: transform .3s var(--ease); }
+/* Le contour commun du focus clavier s'ajoute à la levée : 2 px et une
+   ombre douce ne suffisaient pas à le montrer. */
 .btn:hover, .btn:focus-visible {
     transform: translateY(-2px);
     box-shadow: 0 8px 22px rgba(244, 63, 110, .26);
-    outline: none;
 }
 .btn:hover .icon, .btn:focus-visible .icon { transform: translateX(4px); }
 
