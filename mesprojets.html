@@ -16,17 +16,23 @@
         // Elle est aussi amenée à sa place d'un coup : le navigateur ne défile
         // vers l'ancre, en douceur, qu'une fois la page chargée, et la vignette
         // partirait vers une image encore hors de l'écran (mesuré au lot 4).
+        // Sa place dépend de la hauteur de la barre (--header-h, d'où
+        // scroll-padding-top), que ui.js publie en fin de page : trop tard ici.
+        // Elle est donc publiée d'abord, par le même calcul ; sinon la fiche,
+        // posée sous la hauteur par défaut, remontait de 3 px après la
+        // transition (barre de 61 px à 1440 px, mesuré au lot 4).
         // Une transition sautée ou abandonnée rejette sa promesse ready : la
         // suite vide évite une erreur dans la console.
         addEventListener('pagereveal', e => {
             const vt = e.viewTransition, f = vt && location.hash && document.getElementById(location.hash.slice(1));
-            const media = f && f.querySelector('.project-media');
+            const media = f && f.querySelector('.project-media'), barre = document.querySelector('header');
             if (!vt) return;
             vt.ready.catch(() => {});
             if (!media) return vt.skipTransition();
             media.style.viewTransitionName = 'proj';
             f.classList.add('in');
             f.style.transition = 'none';
+            if (barre) document.documentElement.style.setProperty('--header-h', `${Math.round(barre.getBoundingClientRect().height)}px`);
             f.scrollIntoView({ behavior: 'instant' });
             vt.finished.then(() => { media.style.viewTransitionName = ''; f.style.transition = ''; });
         });

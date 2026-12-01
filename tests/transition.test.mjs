@@ -28,23 +28,28 @@ const sautable = plus => ({ ready: pret(), sauts: 0, skipTransition() { this.sau
 
 // Script en ligne du <head> de Projets, exécuté avec une fiche AITHAN factice.
 const tete = () => byTag(byTag(loadPage('mesprojets.html'), 'head')[0], 'script').filter(s => !s.attrs.src).map(text).join('\n');
-function arrivee(hash, { transition = true, src = tete() } = {}) {
-    const ecoutes = {}, media = { style: {} };
+function arrivee(hash, { transition = true, src = tete(), barre = 60.5 } = {}) {
+    const ecoutes = {}, media = { style: {} }, racine = {};
     const fiche = { classes: new Set(['project-section', 'reveal']), style: {}, querySelector: s => s === '.project-media' ? media : null };
     fiche.classList = { add: c => fiche.classes.add(c) };
     // Chaque défilement demandé, avec l'état de la fiche à ce moment-là.
     fiche.defilements = [];
-    fiche.scrollIntoView = o => fiche.defilements.push({ behavior: o?.behavior, apparue: fiche.classes.has('in') && fiche.style.transition === 'none' });
+    fiche.scrollIntoView = o => fiche.defilements.push({ behavior: o?.behavior, apparue: fiche.classes.has('in') && fiche.style.transition === 'none', barre: racine['--header-h'] });
     let finir;
     const vt = transition ? sautable({ finished: new Promise(r => { finir = r; }) }) : null;
     runInNewContext(src, {
-        document: { documentElement: { classList: { add() {} } }, getElementById: id => id === 'aithan' ? fiche : null },
+        document: {
+            documentElement: { classList: { add() {} }, style: { setProperty: (nom, valeur) => { racine[nom] = valeur; } } },
+            getElementById: id => id === 'aithan' ? fiche : null,
+            // La barre du site, à la hauteur `barre` (null : page sans barre).
+            querySelector: sel => sel === 'header' && barre !== null ? { getBoundingClientRect: () => ({ height: barre }) } : null
+        },
         location: { hash },
         addEventListener: (t, f) => { ecoutes[t] = f; }
     });
     assert.equal(typeof ecoutes.pagereveal, 'function', 'écoute pagereveal posée dans le <head>');
     ecoutes.pagereveal({ viewTransition: vt });
-    return { media, fiche, vt, ecoutes, finir: () => finir() };
+    return { media, fiche, vt, ecoutes, racine, finir: () => finir() };
 }
 
 test('arrivée sur une fiche : son image prend le nom proj, la fiche est visible tout de suite, tout est rendu à la fin', async () => {
@@ -53,11 +58,28 @@ test('arrivée sur une fiche : son image prend le nom proj, la fiche est visible
     assert.ok(a.fiche.classes.has('in'), '.in posée, sinon .js .reveal la cache pendant la transition');
     assert.equal(a.fiche.style.transition, 'none', 'pas de fondu de .reveal pendant la transition');
     assert.equal(a.vt.sauts, 0);
-    assert.equal(JSON.stringify(a.fiche.defilements), JSON.stringify([{ behavior: 'instant', apparue: true }]), 'fiche amenée à sa place avant le premier rendu, sans le décalage de .reveal');
+    assert.equal(JSON.stringify(a.fiche.defilements), JSON.stringify([{ behavior: 'instant', apparue: true, barre: '61px' }]), 'fiche amenée à sa place avant le premier rendu, sans le décalage de .reveal, sous la barre déjà mesurée');
     assert.ok(a.vt.ready.prevue, 'rejet de ready prévu : une transition abandonnée en route ne laisse aucune erreur');
     a.finir();
     await new Promise(r => setImmediate(r));
     assert.deepEqual([a.media.style.viewTransitionName, a.fiche.style.transition], ['', '']);
+});
+
+// ui.js, en fin de page, n'a pas encore publié --header-h quand la fiche est amenée à sa place : posée sous la valeur
+// par défaut (64 px, d'où 76 px de marge), elle remontait de 3 px une fois la page chargée, à 1440 px où la barre fait
+// 61 px (mesuré dans Edge, revue de la tâche 9). Le <head> publie donc la hauteur lui-même, arrondie comme ui.js.
+test('arrivée sur une fiche : la hauteur de la barre est publiée (--header-h, arrondie comme ui.js) avant que la fiche soit amenée à sa place', () => {
+    for (const [barre, attendu] of [[60.5, '61px'], [64, '64px'], [97.4, '97px']]) {
+        const a = arrivee('#aithan', { barre });
+        assert.deepEqual([a.fiche.defilements.length, a.fiche.defilements[0]?.barre, a.racine['--header-h']], [1, attendu, attendu], `barre de ${barre} px`);
+    }
+    // Même calcul que ui.js, qui reprend la main ensuite (il observe la barre).
+    assert.ok(readText('assets/js/ui.js').includes(".setProperty('--header-h', `${Math.round(header.getBoundingClientRect().height)}px`)"), 'ui.js arrondit la hauteur mesurée de la barre');
+    // Sans barre, la fiche est amenée à sa place quand même ; sans transition, rien n'est publié ici.
+    const sansBarre = arrivee('#aithan', { barre: null });
+    assert.deepEqual([sansBarre.fiche.defilements.length, sansBarre.racine['--header-h']], [1, undefined]);
+    assert.equal(arrivee('#aithan', { transition: false }).racine['--header-h'], undefined);
+    assert.equal(arrivee('', {}).racine['--header-h'], undefined, 'aucune fiche visée : rien de publié, transition sautée');
 });
 
 test('arrivée sans fiche visée (menu, ancre inconnue) : transition sautée ; sans transition : rien', () => {

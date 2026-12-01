@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseHTML, byClass, byTag, byId, text, norm, localRefs, brokenRefs, idsIn } from './helpers/html.mjs';
+import { parseHTML, byClass, byTag, byId, text, norm, localRefs, brokenRefs, idsIn, readText } from './helpers/html.mjs';
 import { parseCSS, rulesFor } from './helpers/css.mjs';
 import { matches, specificity, cascaded } from './helpers/cascade.mjs';
 import { herite, resoudre } from './helpers/valeurs.mjs';
@@ -10,6 +10,9 @@ import { mp4Size, mp4Duree, mp4Pistes, mp4Codecs } from './helpers/mp4.mjs';
 import { webpSize, webpChunks, fauxWebp } from './helpers/webp.mjs';
 import { fauxPng, pngDeLignes, pngPixels, pngSize } from './helpers/png.mjs';
 import { THREE_SPEC, runScene, runPageModule } from './helpers/scene.mjs';
+import { LISTAGE_LENT, fermerSousCharge, prendreTour } from './helpers/edge-charge.mjs';
+import { spawn } from 'node:child_process';
+import { processusDe } from '../tools/capture.mjs';
 
 test('HTML : imbrication, éléments vides et contenu de script', () => {
     const doc = parseHTML(`<div class="a"><img src="x.png"><p class="b">un <em>deux</em></p>
@@ -616,4 +619,77 @@ test('module de page exécuté : import de la scène retiré, options reçues, s
     // vérifié, pas le texte de V8. Par son nom : l'erreur vient du contexte
     // vm, une autre SyntaxError que celle d'ici.
     assert.throws(() => runPageModule(`${SCENE_LINE}\nimport { x } from './y.js';`), e => e?.name === 'SyntaxError');
+});
+
+// Suite complète, cinq Edge de test à la fois : le listage des processus par PowerShell, à la fermeture d'Edge, a mis
+// plus de ses 10 s une fois (revue de la tâche 9, lot 4). close() s'arrêtait là : crochet after en échec, suite rouge
+// avec tous ses tests verts, profil d'Edge laissé sur le disque. Le banc reprend donc la fermeture une fois.
+test('fermeture d\'Edge sous charge : un listage des processus trop lent est repris une fois ; un second échec et toute autre erreur sont rendus', async () => {
+    const lent = () => new Error('processusDe : listage des processus sans réponse après 10000 ms (powershell.exe arrêté)');
+    // Chaque appel de la fermeture lève l'erreur de son rang, ou réussit : [nombre d'appels, issue].
+    const jouer = async erreurs => {
+        let n = 0;
+        const issue = await fermerSousCharge(async () => { const e = erreurs[n++]; if (e) throw e; }).then(() => 'fermé', e => e.message);
+        return [n, issue];
+    };
+    assert.deepEqual(await jouer([]), [1, 'fermé']);
+    assert.deepEqual(await jouer([lent()]), [2, 'fermé'], 'listage lent une fois : fermeture reprise et menée au bout');
+    assert.deepEqual(await jouer([lent(), lent()]), [2, lent().message], 'deux fois : l\'erreur est rendue, pas de troisième essai');
+    assert.deepEqual(await jouer([new Error('EBUSY')]), [1, 'EBUSY'], 'autre erreur : rendue telle quelle, sans reprise');
+    assert.deepEqual(await jouer([lent(), new Error('EBUSY')]), [2, 'EBUSY'], 'erreur de la reprise : rendue');
+});
+
+test('fermeture d\'Edge sous charge : le motif reconnu est le message que processusDe écrit vraiment, et le banc ferme Edge par là', async () => {
+    // 1 ms : le listage n'a pas le temps de répondre, il est arrêté.
+    await assert.rejects(processusDe('aucun processus ne porte ce nom', { delai: 1 }), e => LISTAGE_LENT.test(e.message));
+    assert.match(readText('tests/helpers/dedale-banc.mjs'), /fermer: async \(\) => \{ try \{ await fermerSousCharge\(\(\) => edge\.close\(\)\); \} finally \{ await tour\.rendre\(\); \} \}/);
+});
+
+// Quatre fichiers de test ouvraient chacun leur Edge en même temps (node --test joue les fichiers en parallèle) : à chaque
+// suite complète un test différent tombait par lenteur (revue de la tâche 9 : cinq pannes en sept passages). Les bancs
+// passent donc à tour de rôle, `places` à la fois (un seul par défaut), d'un processus à l'autre.
+const SANS_TOUR = process.platform !== 'win32' && 'tour pris sous Windows seulement';
+const horizon = ms => new Promise(r => setTimeout(r, ms));
+test('tour d\'Edge : `places` bancs à la fois, le suivant attend qu\'une place soit rendue ; une place rendue deux fois ne casse rien', { skip: SANS_TOUR }, async () => {
+    const nom = `test-tour-${process.pid}-a`;
+    const a = await prendreTour({ nom, places: 2 }), b = await prendreTour({ nom, places: 2 });
+    assert.deepEqual([a.place, b.place], [0, 1]);
+    let troisieme = null;
+    const c = prendreTour({ nom, places: 2, pas: 20 }).then(t => (troisieme = t));
+    await horizon(200);   // dix tours d'attente : toujours rien
+    assert.equal(troisieme, null, 'pas de place tant que les deux sont prises');
+    await a.rendre();
+    assert.equal((await c).place, 0, 'la place rendue est reprise');
+    await a.rendre();
+    assert.equal((await prendreTour({ nom, places: 2, attente: 100, pas: 20 })).place, null, 'rendre deux fois ne libère pas la place d\'un autre');
+    await b.rendre();
+    await troisieme.rendre();
+});
+
+test('tour d\'Edge : au bout de l\'attente le banc passe quand même ; la place d\'un processus arrêté brutalement est libre aussitôt', { skip: SANS_TOUR }, async () => {
+    const nom = `test-tour-${process.pid}-b`, module = new URL('./helpers/edge-charge.mjs', import.meta.url).href;
+    // Un autre processus prend la seule place et la garde.
+    const autre = spawn(process.execPath, ['--input-type=module', '-e', `const { prendreTour } = await import(${JSON.stringify(module)}); await prendreTour({ nom: ${JSON.stringify(nom)}, places: 1 }); console.log('pris'); setInterval(() => {}, 1000);`], { stdio: ['ignore', 'pipe', 'inherit'] });
+    try {
+        await new Promise((res, rej) => { autre.stdout.once('data', res); autre.once('exit', code => rej(new Error(`processus sorti (${code}) avant d'avoir pris la place`))); });
+        const t0 = Date.now(), sans = await prendreTour({ nom, places: 1, attente: 300, pas: 20 });
+        assert.equal(sans.place, null, 'place tenue par l\'autre processus : aucune place');
+        assert.ok(Date.now() - t0 >= 300 && Date.now() - t0 < 5000, `attente bornée (${Date.now() - t0} ms)`);
+        await sans.rendre();
+        const sorti = new Promise(r => autre.once('exit', r));
+        autre.kill();
+        await sorti;
+        const apres = await prendreTour({ nom, places: 1, attente: 5000, pas: 20 });
+        assert.equal(apres.place, 0, 'place libérée par l\'arrêt du processus');
+        await apres.rendre();
+    } finally {
+        autre.kill();
+    }
+});
+
+test('tour d\'Edge : le banc prend son tour avant de lancer Edge et le rend à la fermeture, même ratée ; une seule place', () => {
+    const banc = readText('tests/helpers/dedale-banc.mjs');
+    assert.ok(banc.indexOf('const tour = await prendreTour();') > 0 && banc.indexOf('const tour = await prendreTour();') < banc.indexOf('await launch()'), 'tour pris avant launch()');
+    assert.match(banc, /catch \(e\) \{\s*try \{ await edge\?\.close\(\); \} finally \{ await tour\.rendre\(\); \}\s*throw e;/, 'Edge fermé et tour rendu si le lancement échoue');
+    assert.match(readText('tests/helpers/edge-charge.mjs'), /export async function prendreTour\(\{ nom = 'dedale-banc-edge', places = 1,/);
 });

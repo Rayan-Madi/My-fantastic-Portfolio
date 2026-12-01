@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSiteServer } from '../../tools/serve.mjs';
 import { EDGE, launch, evaluer } from '../../tools/capture.mjs';
+import { fermerSousCharge, prendreTour } from './edge-charge.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const SANS_EDGE = !existsSync(EDGE) && 'Edge absent';
@@ -105,16 +106,19 @@ const TOUCHES = { ArrowRight: 39, ArrowLeft: 37, Escape: 27, Enter: 13, Tab: 9 }
 
 /** Edge sans interface et ses gestes. Toujours refermer par fermer(). */
 export async function ouvrirEdge() {
-    const edge = await launch();
-    const { page } = edge;
+    // Un seul banc a Edge ouvert à la fois, d'un fichier de test à l'autre ; les suivants attendent ici leur tour.
+    const tour = await prendreTour();
+    let edge, page;
     try {
+        edge = await launch();
+        ({ page } = edge);
         await page.send('Page.setDownloadBehavior', { behavior: 'deny' });
         await page.send('Page.addScriptToEvaluateOnNewDocument', { source: SONDE });
         // Page tenue pour active : sinon Edge sans interface change activeElement
         // sans distribuer focusin ni focusout (document.hasFocus() y est faux).
         await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     } catch (e) {
-        await edge.close();
+        try { await edge?.close(); } finally { await tour.rendre(); }
         throw e;
     }
     const ev = expression => evaluer(page, expression);
@@ -174,7 +178,9 @@ export async function ouvrirEdge() {
         erreurs: () => ev('window.__erreurs'),
         // Erreurs relevées depuis la dernière lecture, puis oubliées (afterEach de chaque fichier de test).
         erreursNeuves: () => ev(`(() => { window.name = ''; return window.__erreurs?.splice(0) ?? []; })()`),
-        fermer: () => edge.close()
+        // Reprise une fois si le listage des processus d'Edge a été trop lent (suite complète sous charge) ; le tour
+        // est rendu dans tous les cas.
+        fermer: async () => { try { await fermerSousCharge(() => edge.close()); } finally { await tour.rendre(); } }
     };
     return p;
 }

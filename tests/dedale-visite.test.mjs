@@ -72,7 +72,8 @@ const contourTenu = async () => {
     const [pose, retire] = await edge.attendre(`window.__contour.length === 2 && window.__contour`, 'contour retiré');
     assert.ok(retire - pose >= 2500 && retire - pose <= 4500, `contour gardé 3 s (${Math.round(retire - pose)} ms)`);
 };
-const auRepos = `(() => { const r = document.querySelector('.dedale'); return r.dataset.mode === 'repos' && !r.hasAttribute('data-marche'); })()`;
+// Rangé pour de bon : comme pour pose(), la minuterie des jambes est passée ET la transition de la boîte est finie.
+const auRepos = `(() => { const r = document.querySelector('.dedale'); return r.dataset.mode === 'repos' && !r.hasAttribute('data-marche') && !r.querySelector('.dedale-boite').getAnimations().length; })()`;
 const parcoursSousLaBarre = `(() => {
     const p = document.getElementById('parcours'), t = p.getBoundingClientRect().top, h = document.querySelector('header').getBoundingClientRect().bottom;
     return p.classList.contains('dedale-cible') && t >= h && t <= h + 24;
@@ -357,9 +358,11 @@ test('Projets → Contact, étape 7 : → dans le formulaire bouge le curseur sa
 test('« +1 XP » : le CV affiche « +1 XP » sans changer d\'étape', { skip: SANS_EDGE }, async () => {
     await aEtape('contact.html', 6);
     await pose('.contact-form-card');
+    // « +1 XP » ne reste que 0,9 s : il est relevé dans la page à son apparition, pas guetté d'ici. Sous charge, deux
+    // lectures espacées de plus de 0,9 s ne le voyaient jamais (suite complète, revue de la tâche 9 : attente dépassée).
+    await edge.ev(`window.__xp = []; new MutationObserver(vus => { for (const v of vus) for (const n of v.addedNodes) if (n.classList?.contains('dedale-xp')) window.__xp.push([n.textContent, n.getAttribute('aria-hidden')]); }).observe(document.querySelector('.dedale'), { subtree: true, childList: true })`);
     await edge.clic('.dedale-choix > *', 'Télécharger le CV (+1 XP)');
-    await edge.attendre(`document.querySelector('.dedale-xp')?.textContent === '+1 XP'`, '« +1 XP » affiché');
-    assert.equal(await edge.ev(`document.querySelector('.dedale-xp').getAttribute('aria-hidden')`), 'true');
+    assert.deepEqual(await edge.attendre(`window.__xp.length && window.__xp`, '« +1 XP » affiché'), [['+1 XP', 'true']]);
     assert.equal((await etat()).compteur, '7 / 7');
     // Retiré une fois son animation finie : les « +1 XP » ne s'empilent pas dans Dédale.
     await edge.attendre(`!document.querySelector('.dedale-xp')`, '« +1 XP » retiré');
@@ -417,6 +420,29 @@ test('Précédent pendant la visite : la page ne correspond plus à l\'étape, v
     const e = await etat();
     assert.deepEqual([e.etat, e.visite, e.efface, e.ouvert], ['repos', null, false, false]);
     assert.deepEqual(await edge.ev(`(() => { const r = document.querySelector('.dedale'); return [r.hasAttribute('data-sortie'), getComputedStyle(r).display]; })()`), [false, 'block']);
+    await edge.attendre(auRepos, 'Dédale rangé');
+    assert.equal((await edge.ev(DANS_LA_FENETRE))[0], true, 'robot dans la fenêtre');
+});
+
+// Témoin de l'attente « au repos » du test ci-dessus. Revenu du cache d'historique, Dédale regagne sa place de repos par
+// une marche de 400 ms ; la minuterie des jambes peut sonner avant la fin réelle de la transition (page occupée), et
+// le robot, mesuré à ce moment-là, était encore hors de la fenêtre (suite complète sous charge, revue de la tâche 9 :
+// « robot dans la fenêtre, false !== true »). Ici la marche est tenue en pause : tant qu'elle dure, pas de repos.
+test("attente « au repos » : minuterie des jambes passée mais boîte encore en marche, Dédale n'est pas dit au repos ; la marche finie, il l'est, dans la fenêtre", { skip: SANS_EDGE }, async () => {
+    await aEtape('index.html', 2);
+    await pose('#parcours');
+    // Comme au retour du cache après un départ vers Projets : l'état est celui d'une autre page, la visite s'arrête.
+    const tenues = await edge.ev(`(() => {
+        sessionStorage.setItem('dedale-tour', JSON.stringify({ step: 3, page: 'projets', saut: 0 }));
+        dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+        const marches = document.querySelector('.dedale-boite').getAnimations();
+        marches.forEach(a => a.pause());
+        return marches.length;
+    })()`);
+    assert.ok(tenues >= 1, 'une marche est en cours, tenue en pause');
+    await edge.attendre(`document.querySelector('.dedale').dataset.mode === 'repos' && !document.querySelector('.dedale').hasAttribute('data-marche')`, 'minuterie des jambes passée');
+    assert.equal(await edge.ev(auRepos), false, 'marche en pause : Dédale pas encore au repos');
+    await edge.ev(`document.querySelector('.dedale-boite').getAnimations().forEach(a => a.finish())`);
     await edge.attendre(auRepos, 'Dédale rangé');
     assert.equal((await edge.ev(DANS_LA_FENETRE))[0], true, 'robot dans la fenêtre');
 });

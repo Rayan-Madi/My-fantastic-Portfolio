@@ -522,8 +522,14 @@ test('stockage de session bloqué : à la dernière étape de la page, « La sui
             await edge.aller(banc.base + 'index.html');
             await edge.clic('.dedale-robot');
             await edge.clic('.dedale-choix > *', 'Visite guidée (1 min)');
-            await edge.clic('.dedale-choix > *', 'Suivant');
-            await edge.clic('.dedale-choix > *', 'Suivant');
+            // Les deux étapes suivantes au clavier, chacune attendue à son compteur. À la souris, « Suivant » était
+            // visé pendant que Dédale marche vers sa cible, sa bulle avec lui (bouton relevé 300 px plus haut une
+            // demi-seconde après le lancement) : un clic mesuré puis envoyé pendant la marche tombe à côté. Suites
+            // complètes des tâches 8 et 9 : resté à « 1 / 7 », ou « Suivant introuvable ou hors de l'écran ».
+            for (const compteur of ['2 / 7', '3 / 7']) {
+                await edge.touche('ArrowRight');
+                await edge.attendre(`document.querySelector('.dedale-compteur').textContent === '${compteur}'`, `étape ${compteur}`);
+            }
             const vu = await edge.ev(`(() => {
                 const r = document.querySelector('.dedale'), n = r.querySelector('.dedale-texte').firstChild, t = n.data, i = t.indexOf(${JSON.stringify(SUITE)});
                 const boite = (a, b) => { if (a < 0) return null; const g = document.createRange(); g.setStart(n, a); g.setEnd(n, b); return g.getClientRects()[0]; };
