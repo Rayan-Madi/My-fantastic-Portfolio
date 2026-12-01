@@ -55,3 +55,17 @@ test('témoin : ligne Maestro Media placée après le Bachelor, signalée', () =
     assert.notEqual(casse, src, 'le défaut doit modifier la page');
     assert.equal(lignes(parseHTML(casse))[0].titre, 'Bachelor Développeur Full-Stack');
 });
+
+/* Spec 5.9 : formes de remplacement du tiret cadratin dans la frise. */
+const DATES = ['Sept. 2026 – 2027', '2026 – 2027', 'Mars – Mai 2026', '2024 – 2026', 'Juin – Août 2025', '2024'];
+const POSTES = ['Développeur full-stack · Maestro Media', 'Bachelor Développeur Full-Stack', 'Développeur web · FEMED',
+    'Concepteur Développeur Web & Mobile', 'Technicien IT & web · LDLC', 'Baccalauréat général'];
+const ECOLE = ["École IMIE Paris : conception et intégration d'API, architecture des systèmes, sécurisation des services, déploiement d'infrastructures.",
+    "École IMIE Paris : développement d'applications web et mobiles, front-end et back-end, gestion de projet."];
+
+test('Parcours : dates en « – », poste · entreprise, « École IMIE Paris : … » (spec 5.9)', () => {
+    const l = lignes();
+    assert.deepEqual(l.map(x => x.date), DATES);
+    assert.deepEqual(l.map(x => x.titre), POSTES);
+    assert.deepEqual([l[1].texte, l[3].texte], ECOLE);
+});
