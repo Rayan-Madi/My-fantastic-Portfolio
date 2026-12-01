@@ -23,13 +23,21 @@ const contrat = (attrs, masque = false) => parseHTML(`<div class="dedale" ${attr
 const gagne = (doc, classe, prop, width) => cascaded(regles, byClass(doc, classe)[0], prop, { width });
 // Longueur en px (ou 0 sans unité), et rien d'autre : parseFloat seul compterait 14vh ou 14 % pour 14 px dans un calcul.
 const px = (valeur, quoi) => { assert.match(valeur ?? '', /^(0|-?\d+(\.\d+)?px)$/, `${quoi} : « ${valeur} », des px attendus`); return parseFloat(valeur); };
-// Retrait droit de la boîte au repos, en px : la moitié de ce que la marge de la page laisse autour du sprite, 0 s'il n'y tient pas.
-// La marge est le --gut de base.css à cette largeur (jusqu'à --wrap de large) : c'est elle que le script pose dans --marge.
-const droiteAuRepos = (doc, width, ou) => {
-    assert.equal(gagne(doc, 'dedale-boite', 'right', width), 'max(0px, calc((var(--marge, 0px) - var(--s)) / 2))', ou);
+// Jetons de base.css à une largeur d'écran : la gouttière, et la marge droite de la colonne (.wrap centré, --wrap de large au plus),
+// que le script pose dans --marge.
+const gouttiere = width => {
     const g = /^clamp\((\d+)px, ([\d.]+)vw, (\d+)px\)$/.exec(racine['--gut'])?.slice(1).map(Number);
     assert.ok(g, `--gut de base.css : « ${racine['--gut']} », clamp(px, vw, px) attendu`);
-    return Math.max(0, (Math.min(Math.max(g[0], g[1] * width / 100), g[2]) - px(gagne(doc, 'dedale', '--s', width), `${ou}, --s`)) / 2);
+    return Math.min(Math.max(g[0], g[1] * width / 100), g[2]);
+};
+const margeColonne = width => Math.max(0, width - px(racine['--wrap'], '--wrap de base.css')) / 2 + gouttiere(width);
+// Retrait droit de la boîte au repos, en px : la déclaration elle-même, calculée à cette largeur (une fois les jetons remplacés et
+// les unités retirées, max(), min() et les parenthèses de CSS se lisent tels quels en JavaScript).
+const droiteAuRepos = (doc, width, ou) => {
+    const lu = gagne(doc, 'dedale-boite', 'right', width) ?? '', s = px(gagne(doc, 'dedale', '--s', width), `${ou}, --s`);
+    const calcul = lu.replaceAll('var(--marge, 0px)', margeColonne(width)).replaceAll('var(--s)', s).replaceAll('var(--gut)', gouttiere(width)).replaceAll('px', '').replaceAll('calc(', '(');
+    assert.match(calcul.replace(/\b(max|min)\(/g, '('), /^[\d.\s()+\-*\/,]+$/, `${ou} : right de la boîte « ${lu} », un calcul sur --marge, --s et --gut attendu`);
+    return Function(`return ${calcul.replace(/\b(max|min)\(/g, 'Math.$1(')}`)();
 };
 // Largeur de la bulle au-dessus de 720 px, en px à une largeur d'écran : min(plafond, 100vw - sprite - reste).
 const largeurBulle = (doc, width, ou) => {
@@ -185,6 +193,21 @@ test('repos : bord droit dans la marge, tiers bas de 600 à 1200 px de haut, en 
     for (const h of [600, 800, 1200]) assert.ok(h - h * vh / 100 - 92 >= h * 2 / 3, `${h} px de haut`);
     assert.equal(d('.dedale-boite', 'bottom', ETROIT), '8px');
     assert.equal(d('.dedale[data-rentre][data-etat="repos"] .dedale-robot:not(:hover):not(:focus-visible)', 'transform'), 'translateX(50%)');
+});
+
+// Le relevé technique de la galaxie (accueil.css, .hud-r) a son bord droit sur la gouttière, d'un bord à l'autre de la fenêtre :
+// centré dans la marge de la colonne, Dédale passait sur lui dès 1356 px de large (« CALLS 13 / 60 FPS » à 1440 × 800).
+test('repos : la partie visible de Dédale tient dans la gouttière, à droite de tout texte posé sur elle, sans quitter la marge de la colonne', () => {
+    for (const width of [375, 720, 721, 821, 1024, 1243, 1244, 1300, 1340, 1366, 1400, 1423, 1440, 1536, 1920, 2560]) {
+        const ou = `à ${width} px`, marge = margeColonne(width), gut = gouttiere(width);
+        const sprite = px(gagne(contrat('data-etat="repos"'), 'dedale', '--s', width), `${ou}, --s`), rentre = marge < sprite;
+        const droite = droiteAuRepos(contrat(`data-etat="repos"${rentre ? ' data-rentre' : ''}`), width, ou);
+        // À moitié rentré (translateX(50%), lu dans le test du repos) : seule la moitié gauche du sprite dépasse du bord.
+        const visible = droite + (rentre ? sprite / 2 : sprite);
+        assert.ok(droite >= 0 && visible <= gut + 1e-9, `${ou} : bord gauche de Dédale à ${visible} px du bord droit, gouttière de ${gut} px`);
+        if (!rentre) assert.ok(droite + sprite <= marge + 1e-9 && droite <= (marge - sprite) / 2 + 1e-9, `${ou} : retrait de ${droite} px dans une marge de ${marge} px`);
+    }
+    assert.equal(d('.dedale-boite', 'right'), 'max(0px, min((var(--marge, 0px) - var(--s)) / 2, var(--gut) - var(--s)))');
 });
 
 test('languette (masqué, 6.4) : fixe au bord droit, zone de clic de 22 × 64 px, 18 px visibles et peints, sprite centré dessus', () => {

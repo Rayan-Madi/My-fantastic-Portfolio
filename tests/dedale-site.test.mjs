@@ -10,8 +10,8 @@ after(async () => { await edge?.fermer(); await site?.fermer(); });
 afterEach(async () => { if (edge) assert.deepEqual(await edge.erreursNeuves(), [], 'erreurs de la page'); });
 const etat = () => edge.ev(ETAT);
 const PAGES = ['index.html', 'mesprojets.html', 'contact.html'];
-async function neuf(page, largeur = 1440) {
-    await edge.taille(largeur);
+async function neuf(page, largeur = 1440, hauteur) {
+    await edge.taille(largeur, hauteur);
     await edge.reduit(false);
     await edge.souris(1, 1);
     await edge.aller(site.base + page, { dedale: false });
@@ -19,14 +19,44 @@ async function neuf(page, largeur = 1440) {
     await edge.aller(site.base + page);
 }
 
-for (const largeur of [375, 768, 1024, 1440]) {
-    test(`site à ${largeur} px : Dédale au repos ne recouvre aucun texte, sans défilement horizontal ni erreur`, { skip: SANS_EDGE }, async () => {
+// Relevé technique de la galaxie (#hud-r, « TRIS … CALLS … / 60 FPS ») : texte fixe, bord droit sur la gouttière, écrit
+// par la scène à chaque image. « sans » : retiré par la feuille (820 px et moins) ou jamais écrit (sans WebGL, canevas retiré).
+const HUD = `(() => {
+    const h = document.getElementById('hud-r');
+    if (getComputedStyle(h).display === 'none' || getComputedStyle(document.getElementById('scene')).display === 'none') return 'sans';
+    return h.textContent.trim() ? 'écrit' : null;
+})()`;
+// Le relevé amené à la hauteur de Dédale, si le défilement le permet : dit s'il y est (même bande horizontale).
+const HUD_DEVANT_DEDALE = `(() => {
+    const h = () => document.getElementById('hud-r').getBoundingClientRect(), r = () => document.querySelector('.dedale-robot').getBoundingClientRect();
+    scrollBy({ top: h().top - r().top, behavior: 'instant' });
+    return h().top < r().bottom && h().bottom > r().top;
+})()`;
+
+// Les quatre largeurs du plan à la hauteur du banc (900 px, 812 sous 768), puis des fenêtres de portable : à 900 px de
+// haut, le relevé de la galaxie reste au-dessus de Dédale, à 800 px il est à sa hauteur dès le premier écran (1440 × 800 :
+// robot de 624 à 688 px, relevé de 631 à 663 px), à 730 px après 3 px de défilement.
+for (const [largeur, hauteur] of [[375], [768], [1024], [1440], [1440, 800], [1366, 768], [1536, 730]]) {
+    test(`site à ${largeur}${hauteur ? ` × ${hauteur}` : ''} px : Dédale au repos ne recouvre aucun texte, sans défilement horizontal ni erreur`, { skip: SANS_EDGE }, async () => {
         for (const page of PAGES) {
-            await neuf(page, largeur);
+            await neuf(page, largeur, hauteur);
+            const accueil = page === 'index.html', ou = `${page}, ${largeur} px`;
+            let hud = 'sans';
+            if (accueil) {
+                // La scène ne dessine, et n'écrit son relevé, que bandeau à l'écran.
+                await edge.ev(`document.getElementById('scene-band').scrollIntoView({ behavior: 'instant' })`);
+                hud = await edge.attendre(HUD, 'relevé de la galaxie écrit, ou galaxie sans relevé');
+            }
             const { h, vh } = await edge.ev('({ h: document.documentElement.scrollHeight, vh: innerHeight })');
             for (let y = 0; y < h; y += Math.round(vh / 2)) {
                 await edge.ev(`scrollTo({ top: ${y}, behavior: 'instant' })`);
-                assert.deepEqual(await edge.ev(RECOUVREMENTS), [], `${page}, ${largeur} px, à ${y} px`);
+                assert.deepEqual(await edge.ev(RECOUVREMENTS), [], `${ou}, à ${y} px`);
+            }
+            if (hud === 'écrit') {
+                const devant = await edge.ev(HUD_DEVANT_DEDALE);
+                // Fenêtres de portable : le relevé passe bien à la hauteur de Dédale, le contrôle n'est pas vide.
+                if (hauteur) assert.ok(devant, `${ou} : relevé de la galaxie jamais à la hauteur de Dédale`);
+                assert.deepEqual(await edge.ev(RECOUVREMENTS), [], `${ou}, relevé de la galaxie à la hauteur de Dédale`);
             }
             assert.ok(await edge.ev('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), `${page} : défilement horizontal`);
             assert.deepEqual(await edge.erreurs(), [], page);

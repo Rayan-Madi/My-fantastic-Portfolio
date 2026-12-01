@@ -619,8 +619,10 @@ for (const largeur of [375, 768, 1024, 1440]) {
             else assert.ok(p.bas <= 12, `${page} : en bas de l'écran`);
             // Marge de la colonne : 114 px à 1440, la gouttière (22 à 46 px) en dessous.
             assert.equal(p.rentre, largeur !== 1440, `${page} : à moitié rentré`);
-            // Au milieu de la marge de 114 px à 1440 px ; sinon la moitié du sprite (56 ou 42 px) sous le bord droit.
-            assert.equal(p.droite, { 375: -21, 768: -28, 1024: -28, 1440: 29 }[largeur], `${page} : place par rapport au bord droit`);
+            // À 1440 px, dans la gouttière de 64 px, contre son bord gauche (8 px restent à droite du sprite de 56 px) : au milieu de la
+            // marge de 114 px (29 px), Dédale passait sur le relevé de la galaxie, posé sur la gouttière. Sinon la moitié du sprite
+            // (56 ou 42 px) sous le bord droit.
+            assert.equal(p.droite, { 375: -21, 768: -28, 1024: -28, 1440: 8 }[largeur], `${page} : place par rapport au bord droit`);
             // Témoin réel de la feuille (tâche 4) : rentré ou non, le marqueur reste entier à l'écran.
             assert.ok(p.marqueur, `${page} : marqueur entier dans la fenêtre, au-dessus du robot`);
         }

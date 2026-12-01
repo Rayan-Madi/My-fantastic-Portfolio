@@ -5,7 +5,8 @@
 
 .dedale-boite {
     position: fixed;
-    right: max(0px, calc((var(--marge, 0px) - var(--s)) / 2));
+    /* Dans la gouttière : les textes pleine largeur s'y arrêtent */
+    right: max(0px, min((var(--marge, 0px) - var(--s)) / 2, var(--gut) - var(--s)));
     bottom: 14vh;
     width: var(--s);
     transition: transform .4s var(--ease);

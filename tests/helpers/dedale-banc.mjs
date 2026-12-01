@@ -198,7 +198,11 @@ export const ETAT = `(() => {
     };
 })()`;
 
-/** Textes de la page que Dédale (robot, marqueur) recouvre à l'écran courant ; [] si aucun. */
+/**
+ * Textes de la page que Dédale (robot, marqueur) recouvre à l'écran courant ; [] si aucun.
+ * Seules les étiquettes de la galaxie (#labels) sont laissées de côté : elles tournent avec elle. Le reste du
+ * bandeau compte, dont le relevé technique (#hud-l, #hud-r), texte fixe posé sur la gouttière.
+ */
 export const RECOUVREMENTS = `(() => {
     const vus = [...document.querySelectorAll('.dedale-robot, .dedale-marqueur')]
         .map(e => e.getBoundingClientRect())
@@ -207,7 +211,7 @@ export const RECOUVREMENTS = `(() => {
     const pris = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (w.nextNode()) {
         const n = w.currentNode;
-        if (!n.textContent.trim() || n.parentElement.closest('.dedale, #scene-band, script, style')) continue;
+        if (!n.textContent.trim() || n.parentElement.closest('.dedale, #labels, script, style')) continue;
         const g = document.createRange();
         g.selectNodeContents(n);
         for (const r of g.getClientRects()) {
