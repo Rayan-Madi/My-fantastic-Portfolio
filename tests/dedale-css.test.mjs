@@ -287,6 +287,20 @@ test('contour de la cible en accent', () => {
     assert.equal(d('.dedale-cible', 'outline'), '2px solid var(--accent)');
 });
 
+// Les fiches de Projets portent .reveal (base.css) : 9 px plus bas avant d'apparaître, puis une remontée de 500 ms.
+// Dédale pose le contour avant de défiler : la cible est alors mesurée à sa place, sans décalage ni remontée en cours
+// (sinon elle finit jusqu'à 9 px trop haut, le haut du contour sous la barre : mesuré dans Edge par dedale-site).
+// La feuille de Dédale est chargée après base.css : à spécificité égale, elle l'emporte.
+test('cible .reveal : ni décalage ni remontée, à spécificité au moins égale à celle des règles d\'apparition de base.css', () => {
+    const decls = rulesFor(regles, '.reveal.dedale-cible', { media: null })[0]?.decls;
+    assert.deepEqual([decls?.transform, decls?.['transition-property']], ['none', 'opacity']);
+    const [, classes] = specificity('.reveal.dedale-cible');
+    for (const [sel, prop] of [['.js .reveal', 'transform'], ['.reveal.in', 'transition']]) {
+        assert.ok(rulesFor(base, sel, { media: null })[0]?.decls[prop], `base.css : ${sel} { ${prop} } attendu`);
+        assert.deepEqual(specificity(sel), [0, classes, 0], sel);
+    }
+});
+
 test('un seul accent, réservé au bouton principal, à l\'antenne, au cœur et au contour de la cible ; les autres boutons restent neutres', () => {
     // Déclarations de la feuille qui nomment un jeton (dans la valeur, ou en le redéfinissant), images clés et blocs @media compris.
     const nomment = jeton => regles.flatMap(r => {

@@ -139,6 +139,46 @@ test('site à 1536 × 730 : visite reprise à chaque étape, Dédale et sa bulle
     assert.deepEqual(cibles, ['profile-card cote', galaxie ? 'scene-band bas' : 'parcours cote', 'parcours cote', 'sniper cote', 'aithan cote', 'toutnight cote', 'contact-form-card cote']);
 });
 
+// #aithan et #toutnight portent .reveal : 9 px plus bas tant qu'elles ne sont pas apparues, puis une remontée de
+// 500 ms. Le défilement de Dédale, mesuré avec ce décalage ou en pleine remontée, les laissait jusqu'à 9 px trop
+// haut : le haut du contour passait sous la barre. Écart entre le haut de la cible arrêtée et la place réservée
+// (scroll-padding-top) : arrêtée, c'est le défilement de l'étape fini (scrollend relevé dès avant les scripts de
+// la page, la reprise défile pendant le chargement), la fiche apparue, plus aucune transition sur elle.
+const ARRET = `(() => {
+    const c = document.querySelector('.dedale-cible');
+    if (!c || !window.__fin || c.matches('.reveal:not(.in)') || c.getAnimations().length) return null;
+    return { cible: c.id, ecart: Math.round((c.getBoundingClientRect().top - parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)) * 10) / 10 };
+})()`;
+async function arrets(largeur, hauteur, step, cibles) {
+    const { identifier } = await edge.page.send('Page.addScriptToEvaluateOnNewDocument', { source: `addEventListener('scrollend', () => { window.__fin = true; });` });
+    try {
+        await edge.taille(largeur, hauteur);
+        await edge.reduit(false);
+        await edge.aller(site.base + 'mesprojets.html', { dedale: false });
+        await edge.ev(`localStorage.clear(), sessionStorage.clear(), sessionStorage.setItem('dedale-tour', JSON.stringify({ step: ${step}, page: 'projets', saut: 0 }))`);
+        await edge.aller(site.base + 'mesprojets.html');
+        const vues = [];
+        for (const cible of cibles) {
+            if (vues.length) {
+                await edge.ev('window.__fin = false');
+                await edge.touche('ArrowRight');
+            }
+            vues.push(await edge.attendre(`(() => { const a = ${ARRET}; return a && a.cible === '${cible}' && a; })()`, `#${cible} arrêtée`));
+        }
+        assert.deepEqual(vues.map(v => [v.cible, Math.abs(v.ecart) <= 2]), cibles.map(c => [c, true]), JSON.stringify(vues));
+    } finally {
+        await edge.page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    }
+}
+
+// #sniper ne porte pas .reveal : il dit où la place réservée se trouve. Les deux fiches suivantes sont hors de l'écran.
+for (const [largeur, hauteur] of [[375, 812], [1440, 600]]) {
+    test(`site à ${largeur} × ${hauteur} : étapes 4, 5 et 6 au clavier, chaque fiche s'arrête à la place réservée sous la barre, à 2 px près`, { skip: SANS_EDGE }, () => arrets(largeur, hauteur, 3, ['sniper', 'aithan', 'toutnight']));
+}
+
+// À 1440 × 900, #aithan est à l'écran dès le chargement : elle apparaît (remontée lancée) au moment où Dédale la vise.
+test('site à 1440 × 900 : visite reprise à l\'étape 5, la fiche en train d\'apparaître s\'arrête à la place réservée, à 2 px près', { skip: SANS_EDGE }, () => arrets(1440, 900, 4, ['aithan']));
+
 test('site : Masquer le guide, rechargement, retour par la languette', { skip: SANS_EDGE }, async () => {
     await neuf('mesprojets.html');
     await edge.clic('.dedale-robot');
