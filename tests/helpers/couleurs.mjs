@@ -23,3 +23,14 @@ export const contraste = (a, b) => {
     const [claire, sombre] = [luminance(a), luminance(b)].sort((x, y) => y - x);
     return (claire + 0.05) / (sombre + 0.05);
 };
+
+/** Couleur en [r, g, b, a] : les formes de rgb(), ou rgba(r, g, b, a) ; null sinon. */
+export function rgba(c) {
+    const opaque = rgb(c);
+    if (opaque) return [...opaque, 1];
+    const m = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d*\.?\d+)\s*\)$/i.exec(c);
+    return m ? [...m.slice(1, 4).map(Number), Number(m[4])] : null;
+}
+
+/** Couleur [r, g, b, a] posée sur une couleur opaque [r, g, b]. */
+export const composer = ([r, g, b, a], dessous) => [r, g, b].map((c, i) => c * a + dessous[i] * (1 - a));

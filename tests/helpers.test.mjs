@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import { parseHTML, byClass, byTag, byId, text, norm, localRefs, brokenRefs, idsIn } from './helpers/html.mjs';
 import { parseCSS, rulesFor } from './helpers/css.mjs';
 import { matches, specificity, cascaded } from './helpers/cascade.mjs';
+import { herite, resoudre } from './helpers/valeurs.mjs';
+import { pointDEtat, pointEcrase } from './helpers/point.mjs';
 import { parseMarkdown, inline, decodeEntities, sectionBlocks, commands } from './helpers/markdown.mjs';
 import { mp4Size, mp4Duree, mp4Pistes, mp4Codecs } from './helpers/mp4.mjs';
 import { webpSize, webpChunks, fauxWebp } from './helpers/webp.mjs';
+import { fauxPng, pngDeLignes, pngPixels, pngSize } from './helpers/png.mjs';
 import { THREE_SPEC, runScene, runPageModule } from './helpers/scene.mjs';
 
 test('HTML : imbrication, éléments vides et contenu de script', () => {
@@ -278,6 +281,81 @@ test('cascade : raccourci transition (propriétés et durées, liste à virgules
     assert.equal(get(e, 'transition-property'), 'color');
 });
 
+test('valeurs : herite rend la valeur déclarée sur l\'élément ou sur son plus proche ancêtre, et l\'élément qui la porte', () => {
+    const doc = parseHTML('<html><body><div class="a"><p class="b"><span>x</span></p></div><em>y</em></body></html>');
+    const [span] = byTag(doc, 'span'), [em] = byTag(doc, 'em');
+    const rules = parseCSS(`.a { color: red; font-size: 14px; } .b { color: inherit; }
+        @media (max-width: 720px) { .b { font-size: 12px; } }`);
+    const lire = (el, prop, width) => { const d = herite(rules, el, prop, width); return d && [d.el.attrs.class ?? d.el.tag, d.v]; };
+    assert.deepEqual(lire(span, 'color', 1000), ['a', 'red'], 'inherit est sauté comme une valeur absente');
+    assert.deepEqual(lire(span, 'font-size', 1000), ['a', '14px']);
+    assert.deepEqual(lire(span, 'font-size', 720), ['b', '12px'], 'le plus proche ancêtre qui la fixe, à cette largeur');
+    assert.deepEqual(lire(byClass(doc, 'a')[0], 'color', 1000), ['a', 'red'], 'déclarée sur l\'élément lui-même');
+    assert.equal(lire(em, 'color', 1000), null, 'déclarée nulle part');
+});
+
+test('valeurs : resoudre remplace var() par la valeur reçue (héritée, imbriquée, repli), refuse une variable jamais définie ou en boucle', () => {
+    const doc = parseHTML('<html><body><div class="a"><span>x</span></div></body></html>');
+    const [html] = byTag(doc, 'html'), [span] = byTag(doc, 'span');
+    const rules = parseCSS(`:root { --bg: #14171c; --fond: var(--bg); --x: var(--y); --y: var(--x); }
+        .a { --bg: #fff; }
+        @media (max-width: 720px) { :root { --bg: #000; } }`);
+    assert.equal(resoudre(rules, html, 'var(--bg)', 1000), '#14171c');
+    assert.equal(resoudre(rules, html, 'var(--bg)', 720), '#000', 'à la largeur demandée');
+    assert.equal(resoudre(rules, span, '1px solid var(--bg)', 1000), '1px solid #fff', 'propriété personnalisée héritée du plus proche ancêtre');
+    assert.equal(resoudre(rules, span, 'var(--fond)', 1000), '#14171c', 'imbriquée : lue là où elle est déclarée (:root), pas sur l\'élément');
+    assert.equal(resoudre(rules, html, 'var(--absente, #abc) var(--bg, red)', 1000), '#abc #14171c', 'le repli ne sert que si la variable manque');
+    assert.equal(resoudre(rules, html, 'rgb(1, 2, 3)', 1000), 'rgb(1, 2, 3)', 'sans var(), la valeur ne change pas');
+    assert.throws(() => resoudre(rules, html, 'var(--absente)', 1000), /^Error: --absente jamais définie$/);
+    assert.throws(() => resoudre(rules, html, 'var(--x)', 1000), /^Error: var\(\) en boucle : /);
+});
+
+test('point d\'état : span.status-dot seul élément du lien, masqué aux lecteurs d\'écran, vide, avant le texte', () => {
+    const POINT = '<span class="status-dot" aria-hidden="true"></span>';
+    const SEUL = 'un seul élément attendu dans le lien, le point (span.status-dot)';
+    const lire = (html, lien = 'le lien') => {
+        const { point, ecarts } = pointDEtat(byTag(parseHTML(html), 'a')[0], lien);
+        return [point ? point.attrs.class : null, ecarts];
+    };
+    assert.deepEqual(lire(`<a>\n    ${POINT}En alternance</a>`), ['status-dot', []]);
+    assert.deepEqual(lire('<a>En alternance</a>'), [null, [SEUL]]);
+    assert.deepEqual(lire(`<a>${POINT}En <strong>alternance</strong></a>`), [null, [SEUL]]);
+    assert.deepEqual(lire('<a><i class="status-dot" aria-hidden="true"></i>En alternance</a>'), [null, [SEUL]], 'un span, pas une autre balise');
+    assert.deepEqual(lire('<a><span class="dot" aria-hidden="true"></span>En alternance</a>'), [null, [SEUL]]);
+    assert.deepEqual(lire('<a><span class="status-dot" aria-hidden="true"><i></i></span>En alternance</a>'), [null, [SEUL]], 'aucun élément dans le point non plus');
+    assert.deepEqual(lire('<a>x</a>', 'la pastille'), [null, ['un seul élément attendu dans la pastille, le point (span.status-dot)']], 'le lien est nommé par l\'appelant');
+    assert.deepEqual(lire('<a><span class="status-dot"></span>En alternance</a>'), ['status-dot', ['point sans aria-hidden="true"']]);
+    assert.deepEqual(lire('<a><span class="status-dot" aria-hidden="true">•</span>En alternance</a>'), ['status-dot', ['point avec du texte']]);
+    assert.deepEqual(lire(`<a>En alternance${POINT}</a>`), ['status-dot', ['le point doit précéder le texte']]);
+    assert.deepEqual(lire('<a>En <span class="status-dot">•</span></a>'),
+        ['status-dot', ['point sans aria-hidden="true"', 'point avec du texte', 'le point doit précéder le texte']]);
+});
+
+test('point d\'état : écrasé hors d\'un conteneur flex, son lien en flex ou inline-flex à la largeur lue', () => {
+    const doc = parseHTML('<a class="l"><span class="status-dot" aria-hidden="true"></span>En alternance</a>');
+    const [point] = byClass(doc, 'status-dot');
+    const lire = (css, width = 1000, lien = 'le lien') => pointEcrase(parseCSS(css), point, width, lien);
+    const POINT = '.status-dot { flex: none; width: 6px; height: 6px; }';
+    assert.equal(lire(`.l { display: inline-flex; } ${POINT}`), null);
+    assert.equal(lire(`.l { display: flex; } ${POINT}`), null);
+    assert.equal(lire(POINT), 'display: aucun sur le lien, flex ou inline-flex attendu', 'un <span> en ligne ignore width et height');
+    assert.equal(lire(`.l { display: inline; } ${POINT}`), 'display: inline sur le lien, flex ou inline-flex attendu');
+    assert.equal(lire(`.l { display: block; } ${POINT}`), 'display: block sur le lien, flex ou inline-flex attendu', 'un lien en bloc ne met pas son point en bloc');
+    assert.equal(lire(`.l { display: inline-block; } ${POINT}`, 1000, 'la pastille'), 'display: inline-block sur la pastille, flex ou inline-flex attendu', 'le lien est nommé par l\'appelant');
+    const etroit = `.l { display: inline-flex; } @media (max-width: 720px) { .l { display: block; } } ${POINT}`;
+    assert.equal(lire(etroit, 721), null);
+    assert.equal(lire(etroit, 720), 'display: block sur le lien, flex ou inline-flex attendu', 'à la largeur lue');
+    // Un point masqué est dit ailleurs (display: none) ; dans un conteneur
+    // flex, son propre display ne change rien à sa taille.
+    assert.equal(lire(`.l { display: inline-flex; } ${POINT} .status-dot { display: none; }`), null);
+    assert.equal(lire(`.l { display: flex; } ${POINT} .status-dot { display: inline; }`), null);
+    assert.equal(lire(`${POINT} .status-dot { display: none; }`), 'display: aucun sur le lien, flex ou inline-flex attendu');
+    assert.equal(lire(`.l { display: none; } ${POINT}`), 'display: none sur le lien, flex ou inline-flex attendu', 'un lien masqué n\'est pas un conteneur flex non plus');
+    // Hors de ce que le modèle sait dire : erreur, pas un verdict au hasard.
+    assert.throws(() => lire(`.l { display: grid; } ${POINT}`), /^Error: display non géré sur le lien : grid$/);
+    assert.throws(() => lire(`${POINT} .status-dot { display: inline-block; }`), /^Error: display du point non géré hors d'un conteneur flex : inline-block$/);
+});
+
 test('Markdown : titres, puces sur plusieurs lignes, code délimité, fins de ligne CRLF', () => {
     const md = ['# Titre', '', 'Intro.', '', '## Liste', '', '- un', '  suite', '- deux', '', '## Code', '',
         '```bash', 'node a.mjs', '', '# pas un titre', '```', 'Après.'].join('\n');
@@ -299,6 +377,18 @@ test('Markdown : images, liens et adresses nues, rien dans le code en ligne', ()
     const cadratin = String.fromCodePoint(0x2014);
     assert.ok(text.endsWith(`${cadratin} fin`), `entité &mdash; non décodée : ${text}`);
     assert.equal(decodeEntities('&#8212;&#x2014;&mdash;&inconnue;&#0;'), `${cadratin.repeat(3)}&inconnue;&#0;`);
+});
+
+test('entités : décodées une seule fois, noms sensibles à la casse, apostrophes et guillemets typographiques ; en mode strict, une entité inconnue lève une erreur', () => {
+    assert.equal(decodeEntities('d&rsquo;un &laquo;&nbsp;mot&nbsp;&raquo; &Eacute;t&eacute; &#39;x&#x27; &frac12;'), "d\u2019un \u00ab\u00a0mot\u00a0\u00bb \u00c9t\u00e9 'x' &frac12;");
+    // « &amp;mdash; » s'affiche « &mdash; » : pas de second passage.
+    assert.equal(decodeEntities('&amp;mdash; &amp;#8212;', { strict: true }), '&mdash; &#8212;');
+    // &MDASH; n'existe pas en HTML : le navigateur l'affiche tel quel.
+    assert.equal(decodeEntities('&MDASH;'), '&MDASH;');
+    assert.throws(() => decodeEntities('a &horbar; b', { strict: true }), /entité HTML non gérée : &horbar;/);
+    assert.throws(() => decodeEntities('&#0;', { strict: true }), /entité HTML non gérée : &#0;/);
+    // Un « & » qui n'ouvre pas une entité reste tel quel, même en mode strict.
+    assert.equal(decodeEntities('css2?family=A:wght@500;700&display=swap R&D ; a & b', { strict: true }), 'css2?family=A:wght@500;700&display=swap R&D ; a & b');
 });
 
 // MP4 minimal : boîtes [taille, type, contenu] ; tkhd version 0, 84 octets de contenu.
@@ -381,6 +471,74 @@ test('WebP : fauxWebp, en-tête VP8X de la taille voulue, fichier entier pour we
         assert.deepEqual(webpSize(lourd), { width: 1280, height: 800 });
         assert.doesNotThrow(() => webpChunks(lourd), `${octets} octets`);
     }
+});
+
+/* ─── PNG (helpers/png.mjs) ────────────────────────────────
+   Revue de la tâche 9 du lot 3 : le décodeur n'était jugé que par
+   og-banner.png, une image RVB dont les seuils tolèrent un filtre mal
+   défait (moyenne arrondie vers le haut, égalité de Paeth : tout restait
+   vert), et la branche RVBA n'était jamais lue. Les lignes ci-dessous
+   sont écrites filtrées, octet par octet, et les pixels attendus calculés
+   à la main d'après la spec PNG (filtres 1 à 4), pas par un encodeur qui
+   partagerait le calcul du décodeur. */
+const ligne = (filtre, ...pixels) => [filtre, ...pixels.flat()];
+const lu = (img, points) => points.map(([x, y]) => img.rgb(x, y));
+const RVBA = { type: 6 };
+
+test('PNG : RVBA, la transparence est passée et chaque pixel lu à son rang', () => {
+    const img = pngPixels(pngDeLignes(2, 2, [
+        ...ligne(0, [10, 20, 30, 40], [50, 60, 70, 80]),
+        ...ligne(0, [90, 100, 110, 120], [130, 140, 150, 160])
+    ], RVBA));
+    assert.deepEqual([img.width, img.height], [2, 2]);
+    assert.deepEqual(lu(img, [[0, 0], [1, 0], [0, 1], [1, 1]]), [[10, 20, 30], [50, 60, 70], [90, 100, 110], [130, 140, 150]]);
+});
+
+test('PNG : filtres gauche, haut et moyenne défaits, le voisin de gauche à un pixel entier (4 octets en RVBA)', () => {
+    const haut = ligne(0, [11, 21, 31, 255], [16, 24, 90, 255]);
+    const bas = filtre => lu(pngPixels(pngDeLignes(2, 2, [...haut, ...ligne(filtre, [1, 2, 3, 0], [4, 5, 6, 0])], RVBA)), [[0, 1], [1, 1]]);
+    // 1, gauche : le premier pixel tel quel, puis 4 + 1, 5 + 2, 6 + 3.
+    assert.deepEqual(bas(1), [[1, 2, 3], [5, 7, 9]], 'filtre 1');
+    // 2, haut : 1 + 11, 2 + 21, 3 + 31 ; 4 + 16, 5 + 24, 6 + 90.
+    assert.deepEqual(bas(2), [[12, 23, 34], [20, 29, 96]], 'filtre 2');
+    // 3, moyenne de la gauche et du haut, arrondie vers le bas : 1 + 5, 2 + 10,
+    // 3 + 15 (moitiés de 11, 21 et 31) ; puis 4 + 11, 5 + 18, 6 + 54 (moitiés
+    // de 6 + 16, 12 + 24 et 18 + 90).
+    assert.deepEqual(bas(3), [[6, 12, 18], [15, 23, 60]], 'filtre 3');
+    // En RVB, le voisin de gauche est à 3 octets : 4 + 1, 5 + 2, 6 + 3.
+    assert.deepEqual(lu(pngPixels(pngDeLignes(2, 1, ligne(1, [1, 2, 3], [4, 5, 6]))), [[1, 0]]), [[5, 7, 9]], 'filtre 1 en RVB');
+});
+
+test('PNG : filtre de Paeth défait, gauche, haut ou diagonale selon le plus proche, le haut avant la diagonale à égalité', () => {
+    // Premier pixel du bas : ni gauche ni diagonale, le haut sert de
+    // prédiction (29 + 21, 10 + 20, 1 + 2) : (50, 30, 3).
+    // Second pixel, avec gauche g, haut h, diagonale d et p = g + h - d :
+    //   rouge : g 50, h 20, d 21, p 49, écarts 1, 29, 28 : gauche, 4 + 50 ;
+    //   vert :  g 30, h 10, d 20, p 20, écarts 10, 10, 0 : diagonale, 5 + 20 ;
+    //   bleu :  g 3,  h 0,  d 2,  p 1,  écarts 2, 1, 1 :  haut, 6 + 0.
+    const img = pngPixels(pngDeLignes(2, 2, [
+        ...ligne(0, [21, 20, 2, 255], [20, 10, 0, 255]),
+        ...ligne(4, [29, 10, 1, 0], [4, 5, 6, 0])
+    ], RVBA));
+    assert.deepEqual(lu(img, [[0, 1], [1, 1]]), [[50, 30, 3], [54, 25, 6]]);
+});
+
+test('PNG : filtre inconnu, 16 bits, palette, niveaux de gris ou entrelacement, refusés avec leur raison', () => {
+    const lignes = ligne(0, [1, 2, 3], [4, 5, 6]);
+    assert.throws(() => pngPixels(pngDeLignes(2, 1, ligne(5, [1, 2, 3], [4, 5, 6]))), /filtre PNG inconnu : 5/);
+    assert.throws(() => pngPixels(pngDeLignes(2, 1, lignes, { profondeur: 16 })), /PNG non géré : profondeur 16, type 2, entrelacement 0/);
+    assert.throws(() => pngPixels(pngDeLignes(2, 1, lignes, { type: 3 })), /PNG non géré : profondeur 8, type 3, entrelacement 0/);
+    assert.throws(() => pngPixels(pngDeLignes(2, 1, lignes, { type: 0 })), /PNG non géré : profondeur 8, type 0, entrelacement 0/);
+    assert.throws(() => pngPixels(pngDeLignes(2, 1, lignes, { entrelacement: 1 })), /PNG non géré : profondeur 8, type 2, entrelacement 1/);
+    // Témoin : les mêmes lignes, en RVB 8 bits sans entrelacement, sont lues.
+    assert.deepEqual(lu(pngPixels(pngDeLignes(2, 1, lignes)), [[0, 0], [1, 0]]), [[1, 2, 3], [4, 5, 6]]);
+});
+
+test('PNG : fauxPng et pngSize, la taille et chaque pixel demandés', () => {
+    const png = fauxPng(3, 2, (x, y) => [x, y, 200]);
+    assert.deepEqual(pngSize(png), { width: 3, height: 2 });
+    assert.deepEqual(lu(pngPixels(png), [[0, 0], [2, 0], [1, 1]]), [[0, 0, 200], [2, 0, 200], [1, 1, 200]]);
+    assert.throws(() => pngSize(Buffer.from('pas une image')), /pas un PNG/);
 });
 
 /* ─── Scène exécutée (helpers/scene.mjs) ───────────────────

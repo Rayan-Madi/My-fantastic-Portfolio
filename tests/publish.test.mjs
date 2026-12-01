@@ -305,7 +305,7 @@ for (const [name, from, to, expected] of [
         ['p à 375px', 'p à 1440px']],
     ['paragraphe en #7b7f8b (4,491:1, 4,5 une fois arrondi)', 'p { margin: 0 0 24px; color: #8b95a3; }', 'p { margin: 0 0 24px; color: #7b7f8b; }',
         ['p à 375px', 'p à 1440px']],
-    ['fond du bouton en #d0335c (3,69:1)', 'background: #f43f6e;', 'background: #d0335c;', ['a à 375px', 'a à 1440px']],
+    ['fond du bouton en #d0335c (3,69:1)', 'background: #f5436f;', 'background: #d0335c;', ['a à 375px', 'a à 1440px']],
     ['contour de focus en #3a404a (1,72:1)', 'outline: 2px solid #e6e9ee;', 'outline: 2px solid #3a404a;',
         ['a:focus-visible à 375px', 'a:focus-visible à 1440px']]
 ]) {

@@ -22,7 +22,7 @@
     <meta property="og:image:height" content="630">
     <meta name="twitter:card" content="summary_large_image">
 </head>
-<body>
+<body data-page="projets">
     <header>
         <nav class="navbar">
             <a href="index.html" class="logo">RM</a>
@@ -31,7 +31,7 @@
                 <li><a href="mesprojets.html" class="active">Projets</a></li>
                 <li><a href="contact.html">Contact</a></li>
             </ul>
-            <a class="nav-status" href="contact.html">Disponible — alternance 2026</a>
+            <a class="nav-status" href="index.html#parcours"><span class="status-dot" aria-hidden="true"></span>En alternance · Maestro Media</a>
             <button class="hamburger" id="hamburger-icon" aria-label="Ouvrir le menu" aria-expanded="false">
                 <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-menu"></use></svg>
             </button>
@@ -52,22 +52,22 @@
 
         <div class="wrap">
 
-            <!-- ═══ Sniper ════════════════════════════════ -->
+            <!-- ═══ Line (identifiant sniper) ═════════════ -->
             <article class="project-section" id="sniper">
                 <div class="project-media">
                     <button type="button" class="play-demo"
                             data-video="assets/video/sniper.mp4"
                             data-poster="assets/img/sniper-poster.webp"
-                            data-title="Sniper, plans tournés dans le jeu"
-                            aria-label="Voir la démo vidéo de Sniper">
+                            data-title="Line, plans tournés dans le jeu"
+                            aria-label="Voir la démo vidéo de Line">
                         <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-play"></use></svg>
                         DÉMO <span class="play-demo-long">VIDÉO</span>
                     </button>
-                    <img src="assets/img/sniper.webp" alt="Sniper, jeu de tir 3D en Three.js" loading="eager" fetchpriority="high">
+                    <img src="assets/img/sniper.webp" alt="Line, jeu de tir 3D en Three.js" loading="eager" fetchpriority="high">
                 </div>
                 <div class="project-body">
                     <p class="project-kicker">JEU 3D · CAMPAGNE ET MULTIJOUEUR 1V1</p>
-                    <h2>Sniper</h2>
+                    <h2>LINE</h2>
                     <dl class="project-facts">
                         <dt>Contexte</dt>
                         <dd>Projet personnel : un jeu de tir 3D qui tourne dans le navigateur, écrit en Three.js sans moteur de jeu.</dd>
@@ -271,7 +271,7 @@
             host: document.getElementById('page-head'),
             camY: 118,
             radius: 300,
-            nodes: [{ hidden: true, color: '#f43f6e', x: 0, z: 0, h: 0, m: 46 }]
+            nodes: [{ hidden: true, color: '#f5436f', x: 0, z: 0, h: 0, m: 46 }]
         });
     </script>
 </body>

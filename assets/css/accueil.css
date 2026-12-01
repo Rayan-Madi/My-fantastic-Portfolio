@@ -9,7 +9,7 @@
     grid-template-columns: minmax(0, 1fr) 310px;
     gap: clamp(32px, 6vw, 90px);
     align-items: start;
-    padding: 72px 0 44px;
+    padding: 48px 0 32px;   /* 72/44 px avant le lot 3 : les projets remontent (spec 5.3) */
 }
 
 /* ─── Bandeau galaxie ──────────────────────────────────────
@@ -19,7 +19,7 @@
 .scene-band {
     position: relative;
     width: 100%;
-    height: clamp(300px, 36vw, 460px);
+    height: clamp(240px, 26vw, 330px);   /* 300 à 460 px avant le lot 3 (spec 5.3) ; 330 et non 360 : titre « Projets » à 1000 px au plus à 1440 × 900 */
     overflow: hidden;
     /* Le navigateur garde le défilement vertical et le zoom ; le
        glisser horizontal reste à la scène */
@@ -36,6 +36,20 @@ html:not(.js) .scene-band { display: none; }
     display: block;
 }
 
+/* Sur-titre : qui parle, avant ce qu'il fait (spec 5.1, 13 px au moins).
+   Gris de l'accroche, pas --muted : il est posé sur le halo turquoise du
+   fond, où --muted tombait à 3,95:1 (5,6:1 au moins avec ce gris).
+   Sur deux lignes (téléphone étroit), des lignes équilibrées : pas
+   « STACK » seul sous « FULL- ». */
+.hero-kicker {
+    margin: 0 0 14px;
+    font: 600 13px/1.4 var(--mono);
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: #a8b2c0;
+    text-wrap: balance;
+}
+
 .hero h1 {
     font-size: clamp(30px, 5.2vw, 60px);
     line-height: 1.05;
@@ -48,18 +62,38 @@ html:not(.js) .scene-band { display: none; }
     font-size: 15.5px;
     line-height: 1.75;
     color: #a8b2c0;
-    margin: 0 0 26px;
+    margin: 0 0 14px;
     max-width: 58ch;
 }
+
+/* Ligne d'état sous l'accroche, à toutes les largeurs (la pastille de la
+   barre disparaît sous 980 px) : mène au Parcours. Gris de l'accroche, comme
+   le sur-titre : en --muted, la ligne tombait à 3,99:1 dès qu'elle passait,
+   en défilant, sur le halo turquoise du fond. */
+.hero-status { margin: 0 0 24px; font-size: 13.5px; line-height: 1.5; }
+.hero-status a {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 4px 0;
+    color: #a8b2c0;
+    text-decoration: none;
+    transition: color .25s var(--ease);
+}
+.hero-status a:hover, .hero-status a:focus-visible { color: var(--text); }
 
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 
 /* Carte profil — le seul endroit de l'accueil où il y a
-   réellement quelque chose derrière à laisser voir */
+   réellement quelque chose derrière à laisser voir. Fond à .76 et non
+   plus .62 : à .62, sur le halo turquoise, ses libellés en --dim
+   tombaient à 4,41:1 (mesuré dans Edge) et sa ligne en --accent à
+   4,40:1 dans le modèle des tests ; à .76, 4,65:1 et 4,77:1 mesurés
+   (4,59:1 et 4,65:1 dans le modèle, plus sévère). */
 .profile-card {
     border-radius: 14px;
     padding: 16px 17px;
-    background: rgba(20, 23, 28, .62);
+    background: rgba(20, 23, 28, .76);
     border: 1px solid var(--line);
     backdrop-filter: blur(9px) saturate(1.2);
     -webkit-backdrop-filter: blur(9px) saturate(1.2);
@@ -75,7 +109,7 @@ html:not(.js) .scene-band { display: none; }
 .profile-card .nm { margin: 0 0 2px; font-size: 15px; font-weight: 700; }
 .profile-card .rl {
     margin: 0;
-    font: 500 9px/1 var(--mono);
+    font: 500 11px/1.2 var(--mono);
     letter-spacing: .1em;
     color: var(--accent);
 }
@@ -89,7 +123,7 @@ html:not(.js) .scene-band { display: none; }
     transform: translate(-50%, -100%);
     pointer-events: auto;
     text-decoration: none;
-    font: 600 10px/1 var(--mono);
+    font: 600 11px/1 var(--mono);
     letter-spacing: .09em;
     color: rgba(230, 233, 238, .78);
     padding: 6px 9px;
@@ -107,7 +141,7 @@ html:not(.js) .scene-band { display: none; }
     position: absolute;
     z-index: 2;
     pointer-events: none;
-    font: 600 9px/1.7 var(--mono);
+    font: 600 11px/1.7 var(--mono);
     letter-spacing: .09em;
     color: rgba(139, 149, 163, .58);
 }
@@ -130,9 +164,9 @@ section { padding: 54px 0; }
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    font: 600 10.5px/1 var(--mono);
+    font: 600 11px/1 var(--mono);
     letter-spacing: .1em;
-    color: var(--muted);
+    color: #a8b2c0;   /* à même le fond d'ambiance : pas --muted (3,8:1 sur un halo) */
     text-decoration: none;
     transition: color .25s var(--ease);
 }
@@ -164,7 +198,13 @@ section { padding: 54px 0; }
     outline: none;
 }
 
-.project-cover { position: relative; aspect-ratio: 16 / 10; overflow: hidden; background: var(--bg); }
+.project-cover {
+    position: relative;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    background: var(--bg);
+    container-type: inline-size;   /* pour le badge de démo, plus bas */
+}
 .project-cover img {
     width: 100%; height: 100%;
     object-fit: cover;
@@ -190,7 +230,7 @@ section { padding: 54px 0; }
     gap: 5px;
     border-radius: 999px;
     padding: 4px 10px;
-    font: 600 9px/1 var(--mono);
+    font: 600 11px/1 var(--mono);
     letter-spacing: .06em;
     color: var(--accent);
     border: 1px solid var(--accent);
@@ -199,33 +239,40 @@ section { padding: 54px 0; }
 }
 .badge .icon { font-size: 9px; }
 .badge.live { color: var(--green); border-color: var(--green); }
+/* Vignette de 280 px de large au plus (quatre ou trois colonnes : tablettes,
+   petits portables, et l'écran de 320 px) : « DÉMO », passé de 9 à 11 px au
+   lot 3, recouvrait la fin de « Roles », écrit dans l'image de Battle of
+   Roles (jusqu'à 15 px, mesuré dans Edge le 01/12). Le badge de démo n'y
+   garde que son icône, dans un rond de 21 px ; son mot reste dans la page
+   pour les lecteurs d'écran, sorti de la boîte. « EN LIGNE » garde le
+   sien : la carte de FEMED n'a pas de titre à recouvrir. */
+@container (max-width: 280px) {
+    .badge:not(.live) { padding: 5px; }
+    .badge:not(.live) .badge-label {
+        position: absolute;
+        width: 1px; height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+}
 .project-card:hover .badge { box-shadow: 0 0 0 3px rgba(244, 63, 110, .14); }
 .project-card:hover .badge.live { box-shadow: 0 0 0 3px rgba(125, 219, 146, .14); }
 
 .project-title { position: absolute; z-index: 2; left: 13px; right: 13px; bottom: 10px; }
 .project-title h3 { margin: 0; font-size: 14px; color: var(--text); }
+/* Gris des pastilles de technologies, pas --muted : sur la carte claire de
+   FEMED, sous le dégradé, --muted ne dépassait jamais 4,2:1 (3,40:1 au pire,
+   mesuré dans Edge). Avec ce gris : 5,61:1 au pire au repos, 4,93:1 quand
+   le survol éclaircit l'image. */
 .project-title p {
     margin: 2px 0 0;
-    font: 500 8.5px/1 var(--mono);
+    font: 500 11px/1.2 var(--mono);
     letter-spacing: .08em;
-    color: var(--muted);
+    color: #b6c0cd;
 }
 
 /* ─── Parcours ─────────────────────────────────────────── */
-.alternance-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font: 600 10.5px/1 var(--mono);
-    letter-spacing: .08em;
-    color: var(--accent);
-    border: 1px solid rgba(244, 63, 110, .4);
-    background: rgba(244, 63, 110, .07);
-    border-radius: 999px;
-    padding: 8px 14px;
-    margin: 0 0 24px;
-}
-
 .timeline { border-left: 1px solid var(--line); padding-left: 22px; }
 .timeline-item { position: relative; margin-bottom: 24px; }
 .timeline-item:last-child { margin-bottom: 0; }
@@ -241,16 +288,22 @@ section { padding: 54px 0; }
 }
 .timeline-item:hover::before { box-shadow: 0 0 0 4px rgba(244, 63, 110, .14); }
 
-.timeline-date { font: 600 9.5px/1 var(--mono); letter-spacing: .1em; color: var(--accent); }
+/* Frise posée à même le fond d'ambiance : en défilant, chaque ligne passe
+   sur le halo turquoise. Mesuré dans Edge avant correction : date en
+   --accent à 3,42:1, étiquette en --dim à 3,64:1, texte en --muted à
+   4,01:1. La date garde un rose, éclairci (#f985a1, l'accent à 35 % de
+   blanc : 4,93:1 au pire) ; texte et étiquette prennent le gris de
+   l'accroche (5,42:1 au pire). */
+.timeline-date { font: 600 11px/1 var(--mono); letter-spacing: .1em; color: #f985a1; }
 .timeline-item h3 { margin: 8px 0 4px; font-size: 15.5px; }
-.timeline-item p { margin: 0; font-size: 13px; line-height: 1.65; color: var(--muted); max-width: 64ch; }
+.timeline-item p { margin: 0; font-size: 13px; line-height: 1.65; color: #a8b2c0; max-width: 64ch; }
 
 .timeline-tag {
     display: inline-block;
     margin-left: 8px;
-    font: 600 8.5px/1 var(--mono);
+    font: 600 11px/1 var(--mono);
     letter-spacing: .1em;
-    color: var(--dim);
+    color: #a8b2c0;
     border: 1px solid var(--line);
     border-radius: 5px;
     padding: 4px 7px;

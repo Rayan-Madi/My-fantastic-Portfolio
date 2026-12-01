@@ -520,7 +520,7 @@ const LIGHTBOX_WITNESSES = [
         ['× : sous-titres : kind=captions srclang=fr label=Français src=assets/video/aithan.vtt default=']],
     ['piste d\'AITHAN posée sur toutes les démos',
         () => broken(LIGHTBOX_JS, 'setCaptions(captions);', "setCaptions('assets/video/aithan.vtt');"),
-        ['Sniper, plans tournés dans le jeu, fond : sous-titres : kind=captions']],
+        ['Line, plans tournés dans le jeu, fond : sous-titres : kind=captions']],
     ['repli sans <dialog> pris même quand showModal() existe',
         () => broken(LIGHTBOX_JS, "typeof lightbox.showModal !== 'function'", 'true'), ['reste fermé après Entrée', 'la page part vers assets/video/']],
     ['script de la lightbox absent de la page',
@@ -980,7 +980,9 @@ test('projets.css (mise en page) : ×, titre et vidéo avec ses commandes tienne
 
 // Témoins : chaque défaut, appliqué à projets.css, doit être signalé. Positions
 // de la boîte au titre de 32 px (26/11) ; avec l'ancien titre de 10,5 px, le ×
-// était en y -44 à -12 et le bas de la vidéo en y 886.
+// était en y -44 à -12 et le bas de la vidéo en y 886. Titre à 11 px depuis le
+// lot 3 (spec 5.4) : le × mord de 5 px (interligne 1) ou 5,15 px (1,35) sur la
+// vidéo quand le titre perd sa hauteur minimale.
 const BATTLE_1366 = '1366×768, battle-of-roles.mp4 (999×890)';
 const FIT_WITNESSES = [
     ['boîte sans max-height', () => brokenRule('.video-lightbox-inner', drop('max-height: 100%')),
@@ -993,11 +995,11 @@ const FIT_WITNESSES = [
         [`${BATTLE_1366} : bas de la vidéo en y 908, commandes sous la fenêtre (768)`]],
     // Revue finale du lot 2 : × à 12 px du haut, titre d'une ligne en interligne 1.
     ['ancien × et ancien titre', () => brokenRule('.video-lightbox-close', swap('top: 16px; right: 16px;', 'top: 12px; right: 12px;'),
-        brokenRule('.video-lightbox-title', rule => drop('display: flex', 'align-items: center', 'min-height: 32px')(rule).replace('10.5px/1.35', '10.5px/1'))[PROJETS_CSS]),
-        ['1440×900, sniper.mp4 (1280×720) : × sur la vidéo (5.5 px)', '375×667 : titre en interligne 1, ses lignes se touchent']],
+        brokenRule('.video-lightbox-title', rule => drop('display: flex', 'align-items: center', 'min-height: 32px')(rule).replace('11px/1.35', '11px/1'))[PROJETS_CSS]),
+        ['1440×900, sniper.mp4 (1280×720) : × sur la vidéo (5 px)', '375×667 : titre en interligne 1, ses lignes se touchent']],
     ['titre sans min-height', () => brokenRule('.video-lightbox-title', drop('min-height: 32px')),
-        ['1440×900, aithan.mp4 (1280×720) : × sur la vidéo (5.8']],
-    ['titre en interligne 1.2', () => brokenRule('.video-lightbox-title', swap('10.5px/1.35', '10.5px/1.2')),
+        ['1440×900, aithan.mp4 (1280×720) : × sur la vidéo (5.15 px)']],
+    ['titre en interligne 1.2', () => brokenRule('.video-lightbox-title', swap('11px/1.35', '11px/1.2')),
         ['375×667 : titre en interligne 1.2, ses lignes se touchent']],
     ['texte du titre sous le × (padding-right retiré)', () => brokenRule('.video-lightbox-title', drop('padding-right: 40px')),
         ['820×1180, battle-of-roles.mp4 (999×890) : × sur le texte du titre']]

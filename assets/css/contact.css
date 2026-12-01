@@ -47,7 +47,7 @@ html:not(.js) #scene { display: none; }
 .form-group { margin-bottom: 16px; }
 .form-group label {
     display: block;
-    font: 600 9.5px/1 var(--mono);
+    font: 600 11px/1 var(--mono);
     letter-spacing: .12em;
     color: var(--muted);
     margin-bottom: 7px;

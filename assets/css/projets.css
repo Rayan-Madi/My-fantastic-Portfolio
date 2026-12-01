@@ -19,11 +19,17 @@ html:not(.js) #scene { display: none; }
 
 .page-head-inner { position: relative; z-index: 2; padding: 38px 0 34px; }
 .page-head h1 { font-size: clamp(26px, 3.4vw, 34px); margin: 0 0 6px; }
+/* Gris de la phrase d'introduction, pas --muted : la ligne est posée, dès
+   le chargement, sur le halo turquoise du fond (3,93:1 mesuré dans Edge).
+   Interligne de 17 px et non de 1 : à 11 px, la ligne passe sur deux lignes
+   à 360 px (et à 375 px avec la police à chasse de 0,6 em des téléphones),
+   qui se touchaient. Les marges de -3 px rendent les 6 px ajoutés : sur une
+   ligne, rien ne bouge. */
 .page-head .count {
-    margin: 0;
-    font: 500 10px/1 var(--mono);
+    margin: -3px 0;
+    font: 500 11px/17px var(--mono);
     letter-spacing: .12em;
-    color: var(--muted);
+    color: #a8b2c0;
 }
 
 /* ─── Fiche projet ─────────────────────────────────────── */
@@ -68,7 +74,7 @@ html:not(.js) #scene { display: none; }
     gap: 6px;
     border-radius: 999px;
     padding: 6px 12px;
-    font: 600 9.5px/1 var(--mono);
+    font: 600 11px/1 var(--mono);
     letter-spacing: .06em;
     color: var(--accent);
     border: 1px solid var(--accent);
@@ -78,13 +84,15 @@ html:not(.js) #scene { display: none; }
 }
 /* Sans JavaScript, rien ne relie le bouton au lecteur : masqué. */
 html:not(.js) .play-demo { display: none; }
-/* Vignette de moins de 430 px de large (téléphone, ou colonne étroite
-   entre 821 et 900 px) : « DÉMO VIDÉO » recouvrait la fin de « Roles »,
-   écrit dans l'image de Battle of Roles (mesuré dans Edge le 26/11). Le
-   bouton y dit « DÉMO » et se place comme le badge des vignettes de
-   l'accueil ; son nom accessible (aria-label) ne change pas. */
-@container (max-width: 430px) {
-    .play-demo { top: 9px; right: 9px; padding: 6px 10px; }
+/* Vignette de 450 px de large au plus (téléphone, ou colonne étroite
+   entre 821 et 1000 px) : « DÉMO VIDÉO » recouvrait la fin de « Roles »,
+   écrit dans l'image de Battle of Roles (mesuré dans Edge le 26/11 ; le
+   seuil passe de 430 à 450 px avec le libellé à 11 px, lot 3). Le bouton y
+   dit « DÉMO » et se place comme le badge des vignettes de l'accueil ; son
+   nom accessible (aria-label) ne change pas. Padding de 9 px : à 10, il
+   touchait encore « Battle of Roles » dans un cadre de 274 à 279 px. */
+@container (max-width: 450px) {
+    .play-demo { top: 9px; right: 9px; padding: 6px 9px; }
     .play-demo-long { display: none; }
 }
 .play-demo:hover, .play-demo:focus-visible {
@@ -103,18 +111,24 @@ html:not(.js) .play-demo { display: none; }
     gap: 6px;
     border-radius: 999px;
     padding: 6px 12px;
-    font: 600 9.5px/1 var(--mono);
+    font: 600 11px/1 var(--mono);
     letter-spacing: .06em;
     color: var(--green);
     border: 1px solid var(--green);
     background: rgba(20, 23, 28, .97);   /* sur l'image : 4,5:1 même sur du blanc */
 }
 
+/* Sur-titre et libellés de la fiche, posés à même le fond d'ambiance : en
+   défilant, ils passent sur le halo turquoise, où --dim tombait à 3,31:1 et
+   --muted à 3,91:1 (mesuré dans Edge). Gris des entrées (5,42:1 au pire) ;
+   la chasse fixe en capitales les en distingue toujours. Interligne de
+   17 px et marges de -3 et 6 px (9 px avant), comme la ligne de compte : le
+   sur-titre de FEMED passe sur deux lignes sur téléphone. */
 .project-kicker {
-    font: 600 9.5px/1 var(--mono);
+    font: 600 11px/17px var(--mono);
     letter-spacing: .14em;
-    color: var(--dim);
-    margin: 0 0 9px;
+    color: #a8b2c0;
+    margin: -3px 0 6px;
 }
 .project-body h2 { font-size: 25px; margin: 0 0 10px; }
 /* Fiche lisible en diagonale : trois entrées courtes, libellé à gauche */
@@ -128,7 +142,7 @@ html:not(.js) .play-demo { display: none; }
     font: 600 11px/1.9 var(--mono);
     letter-spacing: .1em;
     text-transform: uppercase;
-    color: var(--muted);
+    color: #a8b2c0;
 }
 .project-facts dd {
     margin: 0;
@@ -181,7 +195,7 @@ html:not(.js) .play-demo { display: none; }
     border-radius: 13px;
     font: 600 11px/1 var(--mono);
     letter-spacing: .1em;
-    color: var(--muted);
+    color: #a8b2c0;   /* à même le fond d'ambiance : pas --muted (3,8:1 sur un halo) */
     text-decoration: none;
     transition: color .25s var(--ease), border-color .25s var(--ease);
 }
@@ -248,7 +262,7 @@ html:not(.js) .play-demo { display: none; }
     align-items: center;
     min-height: 32px;
     margin: 0 0 12px;
-    font: 600 10.5px/1.35 var(--mono);
+    font: 600 11px/1.35 var(--mono);
     letter-spacing: .1em;
     color: var(--muted);
     padding-right: 40px;

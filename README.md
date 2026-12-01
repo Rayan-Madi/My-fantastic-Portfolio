@@ -1,7 +1,7 @@
 # Portfolio de Rayan Madi
 
 Site personnel : projets, parcours et contact. Développeur full-stack à Paris,
-en recherche d'alternance 2026-2027.
+en alternance chez Maestro Media.
 
 En ligne : https://madirayanportfolio.netlify.app/
 
@@ -39,7 +39,7 @@ node --test "tests/**/*.test.mjs"
 
 - `index.html`, `mesprojets.html`, `contact.html`, `404.html` : les pages.
 - `assets/` : styles, scripts, images, vidéos et CV.
-- `tools/` : serveur de développement, captures d'écran et vignettes des projets.
+- `tools/` : serveur de développement, captures d'écran, vignettes des projets et bannière de partage.
 - `tests/` : tests automatiques, Node seul.
 - `package.json` : dit à Node que les `.js` importés par les tests sont des
   modules ES ; aucune dépendance, non publié.

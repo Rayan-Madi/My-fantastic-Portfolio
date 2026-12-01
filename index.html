@@ -4,25 +4,25 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <script>document.documentElement.classList.add('js');</script>
-    <title>Rayan Madi — Développeur Fullstack</title>
+    <title>Rayan Madi · Développeur full-stack</title>
     <link rel="icon" type="image/svg+xml" href="assets/img/favicon.svg">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
     <link rel="stylesheet" href="assets/css/base.css">
     <link rel="stylesheet" href="assets/css/accueil.css">
-    <meta name="description" content="Rayan Madi, développeur fullstack à Paris : applications web complètes, du front au back — interfaces, API, bases de données, mise en production. En recherche d'alternance 2026-2027.">
+    <meta name="description" content="Rayan Madi, développeur full-stack à Paris, en alternance chez Maestro Media. Applications web complètes, du front au back : interfaces, API, bases de données, mise en production.">
     <link rel="canonical" href="https://madirayanportfolio.netlify.app/">
     <meta property="og:type" content="website">
-    <meta property="og:title" content="Rayan Madi — Développeur Fullstack">
-    <meta property="og:description" content="Je construis des applications qui tiennent. Du front au back.">
+    <meta property="og:title" content="Rayan Madi · Développeur full-stack">
+    <meta property="og:description" content="Je construis des applications qui tiennent, du front au back. En alternance chez Maestro Media.">
     <meta property="og:url" content="https://madirayanportfolio.netlify.app/">
     <meta property="og:image" content="https://madirayanportfolio.netlify.app/assets/img/og-banner.png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta name="twitter:card" content="summary_large_image">
 </head>
-<body>
+<body data-page="accueil">
     <header>
         <nav class="navbar">
             <a href="index.html" class="logo">RM</a>
@@ -31,7 +31,7 @@
                 <li><a href="mesprojets.html">Projets</a></li>
                 <li><a href="contact.html">Contact</a></li>
             </ul>
-            <a class="nav-status" href="contact.html">Disponible — alternance 2026</a>
+            <a class="nav-status" href="#parcours"><span class="status-dot" aria-hidden="true"></span>En alternance · Maestro Media</a>
             <button class="hamburger" id="hamburger-icon" aria-label="Ouvrir le menu" aria-expanded="false">
                 <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-menu"></use></svg>
             </button>
@@ -44,11 +44,15 @@
             <div class="wrap">
                 <div class="hero-inner">
                     <div>
+                        <p class="hero-kicker">Rayan Madi · Développeur full-stack</p>
                         <h1>Je construis des applications <em>qui tiennent.</em></h1>
-                        <p class="lead">Je développe des applications web complètes, du front au back —
-                            interfaces, API, bases de données, mise en production. Parmi mes derniers projets :
+                        <p class="lead">Je développe des applications web complètes, du front au back&nbsp;:
+                            interfaces, API, bases de données, mise en production. Parmi mes derniers projets&nbsp;:
                             un jeu 3D multijoueur écrit sans moteur, le site d'une ONG présente dans 13 pays,
-                            un jeu de cartes en ligne avec sa base de données.</p>
+                            un assistant vocal à IA locale et un jeu de cartes en ligne avec sa base de données.</p>
+                        <p class="hero-status">
+                            <a href="#parcours"><span class="status-dot" aria-hidden="true"></span>En alternance chez Maestro Media · Paris</a>
+                        </p>
                         <div class="hero-actions">
                             <a href="mesprojets.html" class="btn">
                                 Voir les projets
@@ -74,7 +78,7 @@
                             <img src="assets/img/avatar.webp" class="avatar" alt="Rayan Madi" width="42" height="42">
                             <div>
                                 <p class="nm">Rayan Madi</p>
-                                <p class="rl">PARIS · ALTERNANCE 2026</p>
+                                <p class="rl">PARIS · EN ALTERNANCE</p>
                             </div>
                         </div>
                         <p class="lab">Front</p>
@@ -83,11 +87,11 @@
                         </div>
                         <p class="lab">Back &amp; données</p>
                         <div class="pills">
-                            <span>Node.js</span><span>Python</span><span>MySQL</span><span>PHP</span>
+                            <span>Node.js</span><span>Python</span><span>Django</span><span>MySQL</span><span>PHP</span>
                         </div>
                         <p class="lab">Outils</p>
                         <div class="pills">
-                            <span>Git</span><span>Netlify</span><span>Figma</span><span>Unreal</span>
+                            <span>Git</span><span>Docker</span><span>Netlify</span><span>Figma</span>
                         </div>
                     </div>
                 </div>
@@ -117,11 +121,11 @@
                         <div class="project-cover">
                             <span class="badge">
                                 <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-play"></use></svg>
-                                DÉMO
+                                <span class="badge-label">DÉMO</span>
                             </span>
-                            <img src="assets/img/sniper.webp" alt="Sniper, jeu de tir 3D en Three.js" loading="lazy">
+                            <img src="assets/img/sniper.webp" alt="Line, jeu de tir 3D en Three.js" loading="lazy">
                             <div class="project-title">
-                                <h3>Sniper</h3>
+                                <h3>LINE</h3>
                                 <p>THREE.JS · WEBGL</p>
                             </div>
                         </div>
@@ -130,7 +134,7 @@
                         <div class="project-cover">
                             <span class="badge">
                                 <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-play"></use></svg>
-                                DÉMO
+                                <span class="badge-label">DÉMO</span>
                             </span>
                             <img src="assets/img/aithan.webp" alt="AITHAN, interface de l'assistant vocal" loading="lazy">
                             <div class="project-title">
@@ -143,7 +147,7 @@
                         <div class="project-cover">
                             <span class="badge live">
                                 <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-live"></use></svg>
-                                EN LIGNE
+                                <span class="badge-label">EN LIGNE</span>
                             </span>
                             <img src="assets/img/femed.webp" alt="FEMED, carte des associations membres" loading="lazy">
                             <div class="project-title">
@@ -156,7 +160,7 @@
                         <div class="project-cover">
                             <span class="badge">
                                 <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-play"></use></svg>
-                                DÉMO
+                                <span class="badge-label">DÉMO</span>
                             </span>
                             <img src="assets/img/battle-of-roles.webp" alt="Battle of Roles, jeu de cartes multijoueur" loading="lazy">
                             <div class="project-title">
@@ -169,35 +173,37 @@
             </section>
 
             <!-- ═══ Parcours ══════════════════════════════ -->
-            <section>
+            <section id="parcours">
                 <div class="sec-head reveal"><h2>Parcours</h2></div>
-
-                <p class="alternance-pill reveal">
-                    EN RECHERCHE D'ALTERNANCE 2026-2027 · 3 SEMAINES ENTREPRISE / 1 SEMAINE ÉCOLE
-                </p>
 
                 <div class="timeline">
                     <div class="timeline-item reveal">
-                        <span class="timeline-date">2026 — 2027</span>
+                        <span class="timeline-date">Sept. 2026 – 2027</span>
+                        <h3>Développeur full-stack · Maestro Media <span class="timeline-tag">ALTERNANCE · EN COURS</span></h3>
+                        <p>Développement de MaestroCall, l'outil d'appels interne de l'équipe commerciale
+                            (Next.js, React, Twilio, PostgreSQL via Supabase). Rythme 3 semaines entreprise / 1 semaine école.</p>
+                    </div>
+                    <div class="timeline-item reveal">
+                        <span class="timeline-date">2026 – 2027</span>
                         <h3>Bachelor Développeur Full-Stack <span class="timeline-tag">3ᵉ ANNÉE · EN COURS</span></h3>
-                        <p>École IMIE Paris — conception et intégration d'API, architecture des systèmes,
+                        <p>École IMIE Paris : conception et intégration d'API, architecture des systèmes,
                             sécurisation des services, déploiement d'infrastructures.</p>
                     </div>
                     <div class="timeline-item reveal">
-                        <span class="timeline-date">Mars — Mai 2026</span>
-                        <h3>Développeur web — FEMED <span class="timeline-tag">STAGE</span></h3>
+                        <span class="timeline-date">Mars – Mai 2026</span>
+                        <h3>Développeur web · FEMED <span class="timeline-tag">STAGE</span></h3>
                         <p>Refonte complète du site WordPress/PHP d'une ONG internationale présente dans 13 pays,
                             sécurisation (anti-spam, injections SQL, XSS).</p>
                     </div>
                     <div class="timeline-item reveal">
-                        <span class="timeline-date">2024 — 2026</span>
+                        <span class="timeline-date">2024 – 2026</span>
                         <h3>Concepteur Développeur Web &amp; Mobile <span class="timeline-tag">DIPLÔMÉ</span></h3>
-                        <p>École IMIE Paris — développement d'applications web et mobiles, front-end et back-end,
+                        <p>École IMIE Paris : développement d'applications web et mobiles, front-end et back-end,
                             gestion de projet.</p>
                     </div>
                     <div class="timeline-item reveal">
-                        <span class="timeline-date">Juin — Août 2025</span>
-                        <h3>Technicien IT &amp; web — LDLC <span class="timeline-tag">STAGE</span></h3>
+                        <span class="timeline-date">Juin – Août 2025</span>
+                        <h3>Technicien IT &amp; web · LDLC <span class="timeline-tag">STAGE</span></h3>
                         <p>Diagnostic et réparation matériel/logiciel, maintenance d'un site web,
                             assistance aux utilisateurs.</p>
                     </div>
@@ -235,7 +241,7 @@
             drag: true,
             hud: { left: document.getElementById('hud-l'), right: document.getElementById('hud-r') },
             nodes: [
-                { id: 'sniper', name: 'SNIPER',          stack: 'Three.js, WebGL, multijoueur', url: 'mesprojets.html#sniper', color: '#35d6e8', x: -235, z: -25, h: 48, m: 46 },
+                { id: 'sniper', name: 'LINE',            stack: 'Three.js, WebGL, multijoueur', url: 'mesprojets.html#sniper', color: '#35d6e8', x: -195, z: -25, h: 48, m: 46 },
                 { id: 'aithan', name: 'AITHAN',          stack: 'Python, Ollama, IA locale',    url: 'mesprojets.html#aithan', color: '#9a58eb', x:   60, z: 165, h: 40, m: 40 },
                 { id: 'femed',  name: 'FEMED',           stack: 'PHP, WordPress, en ligne',     url: 'mesprojets.html#femed',  color: '#f5436f', x:  -80, z:  85, h: 30, m: 40 },
                 { id: 'battle', name: 'BATTLE OF ROLES', stack: 'Python, Flask, MySQL',         url: 'mesprojets.html#battle', color: '#35d6e8', x:   95, z: -50, h: 38, m: 34 }

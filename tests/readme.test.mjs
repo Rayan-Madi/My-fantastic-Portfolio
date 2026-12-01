@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROOT, EXTERNAL, PAGES, readText, loadPage, parseHTML, byTag, fileExists } from './helpers/html.mjs';
@@ -13,7 +13,7 @@ import { parseRedirects } from '../tools/serve.mjs';
 // contre le dépôt, en lançant ce qui peut l'être, pas contre un texte figé.
 
 const README = readText('README.md');
-const SECTION = { stack: 'Stack', local: 'Lancer en local', tests: 'Tests' };
+const SECTION = { stack: 'Stack', local: 'Lancer en local', tests: 'Tests', organisation: 'Organisation' };
 // Spec 8.1 : « La même commande figure dans le README ».
 const TEST_COMMAND = 'node --test "tests/**/*.test.mjs"';
 // Plan : tout le code doit tourner sur Node 22 ; `node --test` suivi d'un
@@ -220,6 +220,29 @@ function commandeDeTest(md) {
         `commande de test absente des blocs de code de « ${SECTION.tests} » (trouvé : ${cmds.join(' | ') || 'rien'})`);
 }
 
+// Outils : chaque fichier de tools/ a ses mots dans la puce `tools/` de
+// « Organisation ». Revue de la tâche 9 du lot 3 : la puce pouvait revenir
+// à son texte d'avant la bannière sans qu'aucun test ne tombe. Un outil
+// ajouté sans mots ici, ou tu par le README, fait tomber le test.
+const OUTILS = {
+    'serve.mjs': /serveur de développement/,
+    'capture.mjs': /captures d'écran/,
+    'vignette.mjs': /vignettes des projets/,
+    'banniere.mjs': /bannière de partage/
+};
+
+function outilsNommes(md, fichiers = readdirSync(new URL('tools/', ROOT)).sort()) {
+    const puce = sectionBlocks(parseMarkdown(md), SECTION.organisation)
+        .find(b => b.type === 'text' && b.item && b.text.startsWith('`tools/`'))?.text.replace(/\s+/g, ' ');
+    assert.ok(puce, `outils : pas de puce \`tools/\` dans « ${SECTION.organisation} »`);
+    const sansMots = fichiers.filter(f => !OUTILS[f]);
+    assert.deepEqual(sansMots, [], `outils : ${sansMots.join(', ')} dans tools/, sans mots attendus dans ce test`);
+    const disparus = Object.keys(OUTILS).filter(f => !fichiers.includes(f));
+    assert.deepEqual(disparus, [], `outils : ${disparus.join(', ')} attendu dans tools/, absent du dépôt`);
+    const tus = fichiers.filter(f => !OUTILS[f].test(puce));
+    assert.deepEqual(tus, [], `outils : la puce \`tools/\` ne dit rien de ${tus.map(f => `${f} (${OUTILS[f].source})`).join(', ')}`);
+}
+
 /** Aucun tiret cadratin, ni écrit tel quel, ni en entité (&mdash;, &#8212;, &#x2014;). */
 function sansTiretCadratin(md) {
     const rendu = decodeEntities(md);
@@ -234,6 +257,7 @@ const VERIFS = [
     ['lancement local, la commande sert le site à l\'adresse donnée', lancementLocal],
     ['version de Node, celle que le dépôt exige', versionDeNode],
     ['commande de test, celle de la spec', commandeDeTest],
+    ['outils, chaque fichier de tools/ nommé dans « Organisation »', outilsNommes],
     ['sans tiret cadratin, même en entité', sansTiretCadratin]
 ];
 
@@ -293,6 +317,10 @@ const TEMOINS = [
     ['D3 commande de test retirée', commandeDeTest, remplace(`\`\`\`bash\n${TEST_COMMAND}\n\`\`\`\n`, ''), /commande de test absente/],
     ['motif de test sans guillemets', commandeDeTest,
         remplace(TEST_COMMAND, 'node --test tests/**/*.test.mjs'), /commande de test absente/],
+    ['puce tools/ d\'avant la bannière de partage', outilsNommes,
+        remplace('captures d\'écran, vignettes des projets et bannière de partage.', 'captures d\'écran et vignettes des projets.'),
+        /la puce `tools\/` ne dit rien de banniere\.mjs \(bannière de partage\)/],
+    ['puce tools/ retirée', outilsNommes, md => md.replace(/^- `tools\/` :.*\n/m, ''), /pas de puce `tools\/` dans « Organisation »/],
     ['D4 tiret cadratin', sansTiretCadratin, remplace('Site personnel : projets', `Site personnel ${CADRATIN} projets`), /tiret cadratin/],
     ['X4 tiret cadratin en entité nommée', sansTiretCadratin, remplace('Site personnel : projets', 'Site personnel &mdash; projets'), /tiret cadratin/],
     ['tiret cadratin en entité numérique', sansTiretCadratin, remplace('Site personnel : projets', 'Site personnel &#x2014; projets'), /tiret cadratin/]
@@ -305,3 +333,10 @@ for (const [nom, verif, defaut, raison] of TEMOINS) {
         await assert.rejects(async () => verif(md), { name: 'AssertionError', message: raison });
     });
 }
+
+test('témoin : un fichier de tools/ sans mots attendus, ou un outil attendu absent de tools/, est signalé', () => {
+    const outils = Object.keys(OUTILS).sort();
+    assert.doesNotThrow(() => outilsNommes(LF, outils));
+    assert.throws(() => outilsNommes(LF, [...outils, 'nouveau.mjs']), { name: 'AssertionError', message: /nouveau\.mjs dans tools\/, sans mots attendus/ });
+    assert.throws(() => outilsNommes(LF, outils.filter(f => f !== 'serve.mjs')), { name: 'AssertionError', message: /serve\.mjs attendu dans tools\/, absent du dépôt/ });
+});

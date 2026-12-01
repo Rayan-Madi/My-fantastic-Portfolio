@@ -323,12 +323,13 @@ test('témoin des halos : AITHAN posé sur FEMED est signalé', () => {
 
    Approximations, faute de navigateur :
    - la boîte du texte est calculée, pas mesurée. Police à chasse fixe de
-     10 px, interlettrage 0,09 em (.node-link, accueil.css) : 6,9 px par
-     caractère avec une chasse de 0,6 em, celle des polices de téléphone
-     (SF Mono, Roboto Mono, Droid Sans Mono) ; Consolas, sous Windows,
-     n'en fait que 6,4 (AITHAN : 38,4 px mesurés dans Edge). Hauteur
-     12 px, celle qu'Edge mesure ; centrée horizontalement sur le nœud,
-     de 17 à 5 px au-dessus du `top` que scene.js pose.
+     11 px depuis le lot 3 (spec 5.4 ; 10 px avant), interlettrage 0,09 em
+     (.node-link, accueil.css) : 7,59 px par caractère avec une chasse de
+     0,6 em, celle des polices de téléphone (SF Mono, Roboto Mono, Droid
+     Sans Mono) ; Consolas, sous Windows, n'en fait que 0,55 em. Hauteur
+     13 px (12 px mesurés dans Edge à 10 px, à l'échelle) ; centrée
+     horizontalement sur le nœud, de 18 à 5 px au-dessus du `top` que
+     scene.js pose (padding de 6 px sous le texte).
    - les cadres sont ceux de #labels mesurés dans Edge à chaque largeur.
    - seuls les textes comptent : les zones cliquables (padding de 6 et
      9 px) de deux étiquettes se touchent encore sous certains angles à
@@ -345,17 +346,18 @@ test('témoin des halos : AITHAN posé sur FEMED est signalé', () => {
      phases forcées en opposition, au plus 0,9 % des échantillons et
      19 px². */
 const three = await import('../assets/vendor/three.module.min.js');
-const CADRES = [[375, 329, 238], [768, 696.9, 238], [820, 744.2, 238], [1024, 1024, 368.6], [1440, 1440, 460]];
-const CHASSE = 6.9;
+// Bande de galaxie du lot 3 (spec 5.3) : clamp(240px, 26vw, 330px) au-dessus de 820 px
+// (360 px au plus dans la spec, ramené à 330 par la mesure d'acceptation).
+const CADRES = [[375, 329, 238], [768, 696.9, 238], [820, 744.2, 238], [1024, 1024, 266.2], [1440, 1440, 330]];
+const CHASSE = 7.59;   // 11 px × (0,6 + 0,09)
+const HAUT_TEXTE = 18, BAS_TEXTE = 5;   // au-dessus du top posé par scene.js
 const PAS_PAR_TOUR = Math.ceil(2 * Math.PI / .006);   // pas de 1 px glissé
 
-/* SNIPER (x -235, en ligne depuis juillet) sort du cadre de 329 px à
-   375 px, nœud compris, sur un quart du tour environ : écart antérieur au
-   lot 2 et hors du périmètre de ces finitions, où seul AITHAN bouge. Il
-   est attendu ici pour que tout autre nœud, à toute autre largeur, soit
-   signalé ; le jour où SNIPER rentre dans le cadre, ce test tombe et
-   l'exception part. */
-const HORS_CADRE_CONNU = ['375 px : sniper'];
+/* Le nœud de Line (identifiant sniper) était à x -235 et sortait du
+   cadre de 329 px à 375 px (écart antérieur au lot 2, l'étiquette plus
+   courte n'y suffisait pas). Rapproché du centre le 27/11 (spec 5.8), il
+   y rentre : plus aucune exception, tout nœud hors cadre est signalé. */
+const HORS_CADRE_CONNU = [];
 
 function tourDeCamera(src = moduleAccueil()) {
     const appel = optionsAccueil(src);
@@ -373,7 +375,7 @@ function tourDeCamera(src = moduleAccueil()) {
             scene.step(); scene.step();
             const boites = scene.labels.map((a, i) => {
                 const x = parseFloat(a.style.left), top = parseFloat(a.style.top), demi = a.textContent.length * CHASSE / 2;
-                const b = { id: appel.nodes[i].id, gauche: x - demi, droite: x + demi, haut: top - 17, bas: top - 5 };
+                const b = { id: appel.nodes[i].id, gauche: x - demi, droite: x + demi, haut: top - HAUT_TEXTE, bas: top - BAS_TEXTE };
                 // Texte entier dans le cadre (côtés et haut), centre du nœud au-dessus du bas.
                 if (!(b.gauche >= 0 && b.droite <= w && b.haut >= 0 && top + 12 <= h)) horsCadre.add(`${largeur} px : ${b.id}`);
                 return b;
@@ -391,7 +393,7 @@ test('étiquettes de la galaxie, scène exécutée sur un tour complet : aucun t
     assert.deepEqual(tourDeCamera().recouvrements, []);
 });
 
-test('nœuds de la galaxie, scène exécutée sur un tour complet : chaque nœud et le texte de son étiquette restent dans le cadre, de 375 à 1440 px (SNIPER à 375 px excepté)', () => {
+test('nœuds de la galaxie, scène exécutée sur un tour complet : chaque nœud et le texte de son étiquette restent dans le cadre, de 375 à 1440 px', () => {
     assert.deepEqual(tourDeCamera().horsCadre, HORS_CADRE_CONNU);
 });
 
@@ -404,8 +406,9 @@ const aithanEn = (vers, de = PLACE_AITHAN) => {
 const LARGEURS = CADRES.map(([largeur]) => largeur);
 const aithanHorsCadre = ({ horsCadre }) => horsCadre.filter(p => !HORS_CADRE_CONNU.includes(p));
 
+// Bande de 266 px à 1024 px depuis le lot 3 : le recouvrement s'y voit aussi.
 test('témoin des étiquettes à l\'écran : AITHAN remis à x 150, z 95 (bande de 240 px), son texte recouvre celui de BATTLE OF ROLES', () => {
-    assert.deepEqual(aithanEn('x:  150, z:  95').recouvrements, ['375 px : aithan et battle', '768 px : aithan et battle', '820 px : aithan et battle']);
+    assert.deepEqual(aithanEn('x:  150, z:  95').recouvrements, ['375 px : aithan et battle', '768 px : aithan et battle', '820 px : aithan et battle', '1024 px : aithan et battle']);
 });
 
 test('témoin du cadre : AITHAN posé hors champ (x 2500, z 2500) est signalé à chaque largeur', () => {

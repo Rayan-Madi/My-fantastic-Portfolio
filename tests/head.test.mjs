@@ -29,3 +29,12 @@ for (const page of PAGES) {
 test('base.css sans @import', () => {
     assert.doesNotMatch(readText('assets/css/base.css'), /@import/);
 });
+
+// Spec 6.2 : chaque <body> dit sa page à Dédale (lot 4), qui ne la déduit
+// jamais de l'adresse (Netlify réécrit les URL).
+const DATA_PAGE = { 'index.html': 'accueil', 'mesprojets.html': 'projets', 'contact.html': 'contact' };
+for (const page of PAGES) {
+    test(`${page} : <body data-page="${DATA_PAGE[page]}">`, () => {
+        assert.deepEqual(byTag(loadPage(page), 'body').map(b => b.attrs['data-page']), [DATA_PAGE[page]]);
+    });
+}

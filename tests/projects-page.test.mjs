@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { ROOT, loadPage, byClass, byTag, byId, all, hasClass, text, norm, parseHTML, fileExists, readText, projetDe } from './helpers/html.mjs';
-import { rgb, contraste } from './helpers/couleurs.mjs';
+import { loadPage, byClass, byTag, byId, all, hasClass, text, norm, parseHTML, fileExists, readText, projetDe } from './helpers/html.mjs';
+import { rgb, rgba, composer, contraste } from './helpers/couleurs.mjs';
 import { loadCSS, pageRules } from './helpers/css.mjs';
 import { cascaded } from './helpers/cascade.mjs';
+import { herite, resoudre } from './helpers/valeurs.mjs';
+import { TEXTES_VIGNETTES, touches, vignetteNonLue } from './helpers/vignettes.mjs';
 
 export const FICHES = ['sniper', 'aithan', 'femed', 'battle', 'toutnight'];
 const LIBELLES = ['Contexte', 'Mon rôle', 'Résultat'];
@@ -60,7 +60,7 @@ test('témoin : une fiche à pavé ou trop longue est refusée', () => {
     assert.deepEqual(problemesFiche(desordre), ['libellés et entrées pas en paires (dt dt dd dd dt dd)']);
 });
 
-test('cinq fiches dans l\'ordre, Sniper en tête sans reveal', () => {
+test('cinq fiches dans l\'ordre, Line (#sniper) en tête sans reveal', () => {
     const fiches = byClass(page(), 'project-section');
     assert.deepEqual(fiches.map(f => f.attrs.id), FICHES);
     assert.ok(!(fiches[0].attrs.class ?? '').includes('reveal'));
@@ -164,9 +164,9 @@ const COMPTAGE = '5 PROJETS · 3 DÉMOS VIDÉO · 1 EN PRODUCTION';
 
 const FICHE = {
     sniper: {
-        reveal: false, surTitre: 'JEU 3D · CAMPAGNE ET MULTIJOUEUR 1V1', titre: 'Sniper',
-        image: { src: 'assets/img/sniper.webp', alt: 'Sniper, jeu de tir 3D en Three.js' },
-        demo: { video: 'assets/video/sniper.mp4', titre: 'Sniper, plans tournés dans le jeu', label: 'Voir la démo vidéo de Sniper' },
+        reveal: false, surTitre: 'JEU 3D · CAMPAGNE ET MULTIJOUEUR 1V1', titre: 'LINE',
+        image: { src: 'assets/img/sniper.webp', alt: 'Line, jeu de tir 3D en Three.js' },
+        demo: { video: 'assets/video/sniper.mp4', titre: 'Line, plans tournés dans le jeu', label: 'Voir la démo vidéo de Line' },
         enLigne: false,
         pastilles: ['Three.js', 'WebGL', 'JavaScript', 'Web Audio API', 'Node.js', 'WebSocket', 'Vite'],
         liens: ['https://github.com/Rayan-Madi/Sniper-Game']
@@ -278,7 +278,8 @@ const DEFAUTS_PAGE = [
     ['pastille Polylang revenue (décision du 07/10)', remplace('<span>GTranslate</span>', '<span>Polylang</span>'), 'femed : pastilles'],
     ['vignette d\'AITHAN remplacée', remplace('src="assets/img/aithan.webp"', 'src="assets/img/sniper.webp"'), 'aithan : image'],
     ['ancienne vignette de Sniper (sniper.jpg)', remplace('src="assets/img/sniper.webp"', 'src="assets/img/sniper.jpg"'), 'sniper : image'],
-    ['ancien titre de la démo de Sniper', remplace('data-title="Sniper, plans tournés dans le jeu"', 'data-title="Sniper, plans filmés dans le moteur du jeu"'), 'sniper : demo'],
+    ['ancien titre de la démo (Sniper, « moteur »)', remplace('data-title="Line, plans tournés dans le jeu"', 'data-title="Sniper, plans filmés dans le moteur du jeu"'), 'sniper : demo'],
+    ['ancien nom du jeu dans le titre de la fiche (Sniper, avant le 26/11)', remplace('<h2>LINE</h2>', '<h2>Sniper</h2>'), 'sniper : titre'],
     ['reveal retiré de Tout Night', remplace('class="project-section reveal" id="toutnight"', 'class="project-section" id="toutnight"'), 'toutnight : reveal'],
     ['titre d\'AITHAN remplacé', remplace('<h2>AITHAN</h2>', '<h2>JARVIS</h2>'), 'aithan : titre'],
     ['lien d\'AITHAN vers le dépôt d\'origine', remplace('https://github.com/Rayan-Madi/AITHAN"', 'https://github.com/FatihMakes/Mark-XLIX"'), 'aithan : liens'],
@@ -307,25 +308,8 @@ const ORDINATEUR = [1024, 1440];   // au-dessus de la @media (max-width: 820px)
 const FONDS = ['--bg', '--surface'];   // spec 8.1 : contraste sur --bg et --surface
 const SEUIL = 4.5;   // AA, sans arrondi
 
-// Valeur de `prop` pour `el`, déclarée sur lui ou héritée du plus proche ancêtre qui la fixe.
-function herite(rules, el, prop, width) {
-    for (let n = el; n && n.tag !== '#root'; n = n.parent) {
-        const v = cascaded(rules, n, prop, { width });
-        if (v !== undefined && v !== 'inherit') return { el: n, v };
-    }
-    return null;
-}
-
-// Remplace chaque var(--x) par la valeur que l'élément reçoit (propriétés personnalisées héritées).
-function resoudre(rules, el, valeur, width, prof = 0) {
-    if (prof > 8) throw new Error(`var() en boucle : ${valeur}`);
-    return valeur.replace(/var\((--[\w-]+)\s*(?:,\s*([^()]*))?\)/g, (_, nom, repli) => {
-        const d = herite(rules, el, nom, width);
-        if (!d && repli === undefined) throw new Error(`${nom} jamais définie`);
-        return resoudre(rules, d ? d.el : el, d ? d.v : repli.trim(), width, prof + 1);
-    });
-}
-
+// herite() et resoudre() : helpers/valeurs.mjs (valeur héritée et var()
+// résolues, partagées avec la pastille de la barre et le héros).
 // rgb() et contraste() : helpers/couleurs.mjs (calcul partagé avec la page 404).
 
 const textesNeufs = doc => [
@@ -374,7 +358,9 @@ const MISE_EN_PAGE = [
     ['dt', 'line-height', '1.9', '1.9'],
     ['dt', 'letter-spacing', '.1em', '.1em'],
     ['dt', 'text-transform', 'uppercase', 'uppercase'],
-    ['dt', 'color', 'var(--muted)', 'var(--muted)'],
+    // Gris des entrées, pas --muted : le libellé passe sur le halo turquoise du
+    // fond en défilant (3,91:1 mesuré dans Edge, revue finale du lot 3).
+    ['dt', 'color', '#a8b2c0', '#a8b2c0'],
     ['dd', 'margin-left', '0', '0'],
     ['dd', 'margin-bottom', '0', '10px'],
     ['dd', 'font-size', '13.5px', '13.5px'],
@@ -465,7 +451,7 @@ const DEFAUTS_CSS = [
         ['1440 px, dt : 9.5 px'], []],
     ['entrée à 10 px et peu contrastée', remplace(/(\.project-facts dd \{[^}]*?)font-size: 13\.5px;([^}]*?)color: #a8b2c0;/, '$1font-size: 10px;$2color: #4b5361;'), lis,
         ['1440 px, dd : 10 px', '1440 px, dd : contraste'], []],
-    ['phrase sur l\'IA en var(--dim)', remplace(/(\.page-head \.page-intro \{[^}]*?)color: #a8b2c0;/, '$1color: var(--dim);'), lis,
+    ['phrase sur l\'IA dans l\'ancien --dim (#5f6b7a, avant le lot 3)', remplace(/(\.page-head \.page-intro \{[^}]*?)color: #a8b2c0;/, '$1color: #5f6b7a;'), lis,
         ['1440 px, .page-intro : contraste 3.31:1 sur --bg'], []],
     ['règles du téléphone retirées', remplace(/\s*\.project-facts \{ grid-template-columns: 1fr; gap: 2px; \}\s*\.project-facts dd \{ margin-bottom: 10px; \}/, ''), place,
         ['375 px, .project-facts : grid-template-columns = max-content minmax(0, 1fr), attendu 1fr', '768 px, dd : margin-bottom = 0, attendu 10px'], ['1024 px', '1440 px']],
@@ -477,11 +463,11 @@ const DEFAUTS_CSS = [
         ['1440 px, .page-intro : max-width = undefined, attendu 60ch'], []],
     ['règle des libellés retirée (police, taille et couleur du body)', remplace(/\.project-facts dt \{[^}]*\}/, ''), place,
         ['1440 px, dt : font-family = var(--sans), attendu var(--mono)', '375 px, dt : font-size = 15px, attendu 11px',
-            '1440 px, dt : text-transform = undefined, attendu uppercase', '1440 px, dt : color = var(--text), attendu var(--muted)'], []],
+            '1440 px, dt : text-transform = undefined, attendu uppercase', '1440 px, dt : color = var(--text), attendu #a8b2c0'], []],
     ['libellés sans capitales', remplace(/(\.project-facts dt \{[^}]*?)\s*text-transform: uppercase;/, '$1'), place,
         ['375 px, dt : text-transform = undefined, attendu uppercase', '1440 px, dt : text-transform = undefined, attendu uppercase'], []],
-    ['libellés dans la couleur du texte (contrastée, mais pas celle du brief)', remplace(/(\.project-facts dt \{[^}]*?)color: var\(--muted\);/, '$1color: var(--text);'), place,
-        ['1440 px, dt : color = var(--text), attendu var(--muted)'], []],
+    ['libellés dans la couleur du texte (contrastée, mais pas celle du brief)', remplace(/(\.project-facts dt \{[^}]*?)color: #a8b2c0;/, '$1color: var(--text);'), place,
+        ['1440 px, dt : color = var(--text), attendu #a8b2c0'], []],
     ['libellés dans la police du texte', remplace(/(\.project-facts dt \{[^}]*?)var\(--mono\)/, '$1var(--sans)'), place,
         ['1440 px, dt : font-family = var(--sans), attendu var(--mono)'], []],
     ['libellés en graisse 400', remplace('font: 600 11px/1.9 var(--mono);', 'font: 400 11px/1.9 var(--mono);'), place,
@@ -527,7 +513,7 @@ const SANS_EFFET = [
     line-height: 1.9;
     letter-spacing: .1em;
     text-transform: uppercase;
-    color: rgb(${rgb(valeurDe('--muted')).join(', ')});
+    color: rgb(168, 178, 192);
 }`)],
     ['taille du libellé redonnée en font-size après le raccourci',
         remplace('font: 600 11px/1.9 var(--mono);', 'font: 600 10px/1.9 var(--mono);\n    font-size: 11px;')],
@@ -556,14 +542,7 @@ const PASTILLES = {
 };
 const BLANC = [255, 255, 255];
 
-// Couleur en [r, g, b, a] : formes de rgb(), ou rgba() ; null sinon.
-function rgba(c) {
-    const opaque = rgb(c);
-    if (opaque) return [...opaque, 1];
-    const m = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d*\.?\d+)\s*\)$/i.exec(c);
-    return m ? [...m.slice(1, 4).map(Number), Number(m[4])] : null;
-}
-const composer = ([r, g, b, a], dessous) => [r, g, b].map((c, i) => c * a + dessous[i] * (1 - a));
+// rgba() et composer() : helpers/couleurs.mjs (partagés avec la pastille de la barre).
 
 export function problemesPastilles(page, doc = loadPage(page), rules = pageRules(doc)) {
     const { cadre, classes } = PASTILLES[page];
@@ -658,89 +637,22 @@ for (const [nom, edit, attendus] of DEFAUTS_PLUS) {
    dont le canal le plus fort dépasse 70 sur leur fond sombre, dans chaque
    bloc de texte repéré à l'œil), en px de l'image d'origine : une vignette
    changée doit être relevée de nouveau, d'où l'empreinte de chaque
-   fichier. Sniper n'a aucun texte dans son image. */
-const TEXTES_VIGNETTES = {
-    sniper: { image: 'assets/img/sniper.webp', sha256: 'cb3e77b4524f', taille: [1280, 800], textes: {} },
-    aithan: { image: 'assets/img/aithan.webp', sha256: '6883be33d334', taille: [1152, 720], textes: {
-        '◆ RÉFLEXION': [551, 31, 620, 42], recall_memory: [531, 277, 642, 298] } },
-    battle: { image: 'assets/img/battle-of-roles.webp', sha256: 'dc5ff5dd7999', taille: [1280, 800], textes: {
-        'TROIS RÔLES · UN TRÔNE': [510, 33, 764, 40], 'Battle of Roles': [364, 70, 918, 150],
-        'Chaque carte jouée…': [397, 166, 884, 183], "SE CONNECTER · S'INSCRIRE · JOUER EN INVITÉ": [339, 216, 907, 264],
-        'Contempler le panthéon…': [510, 289, 769, 302], "L'ARÈNE DES RÔLES": [516, 402, 759, 418],
-        'Survole-les…': [561, 433, 719, 445], 'MAGE': [317, 630, 468, 696], 'CHEVALIER': [542, 630, 739, 700], 'LOUP': [766, 630, 902, 700] } }
-};
-const CADRES = [274, 760], CHASSE = 0.6, MARGE_TEXTE = 2;
-const empreinte = rel => createHash('sha256').update(readFileSync(new URL(rel, ROOT))).digest('hex').slice(0, 12);
-const longueur = (v, em) => {
-    const m = /^(-?\d*\.?\d+)(px|em)?$/.exec(v ?? '');
-    if (!m || (m[2] === undefined && Number(m[1]) !== 0)) throw new Error(`longueur non gérée : ${v}`);
-    return Number(m[1]) * (m[2] === 'em' ? em : 1);
-};
-
-// Le bouton dans un cadre de largeur `container` : largeur, haut, retrait à
-// droite, hauteur et libellé visible.
-function bouton(rules, b, width, container) {
-    const env = { width, container }, get = (el, p) => cascaded(rules, el, p, env);
-    const fs = longueur(get(b, 'font-size'), 16);
-    const lh = get(b, 'line-height'), ligne = /^\d*\.?\d+$/.test(lh) ? Number(lh) * fs : longueur(lh, fs);
-    const ls = get(b, 'letter-spacing') === undefined ? 0 : longueur(get(b, 'letter-spacing'), fs);
-    const bord = Number(/(\d*\.?\d+)px/.exec(get(b, 'border') ?? '0px')[1]);
-    const pad = cote => longueur(get(b, `padding-${cote}`) ?? '0', fs);
-    // Éléments flex : enfants affichés, et chaque suite de texte entre eux.
-    const items = [];
-    let suite = '';
-    const fin = () => { if (norm(suite)) items.push({ texte: norm(suite) }); suite = ''; };
-    for (const n of b.children) {
-        if (n.tag === '#text') { suite += n.text; continue; }
-        fin();
-        if (get(n, 'display') === 'none') continue;
-        items.push(n.tag === 'svg' ? { icone: longueur(get(n, 'width'), fs) } : { texte: norm(text(n)) });
-    }
-    fin();
-    const largeur = 2 * bord + pad('left') + pad('right') + longueur(get(b, 'gap') ?? '0', fs) * (items.length - 1)
-        + items.reduce((t, it) => t + (it.icone ?? [...it.texte].length * (CHASSE * fs + ls)), 0);
-    return { largeur, haut: longueur(get(b, 'top'), fs), retrait: longueur(get(b, 'right'), fs),
-             hauteur: 2 * bord + pad('top') + pad('bottom') + ligne, libelle: items.filter(it => it.texte).map(it => it.texte).join(' ') };
-}
-
-// Seuils des @container de la feuille : entre deux seuils, la cascade ne
-// change pas ; le bouton n'est donc lu qu'une fois par plage (sinon, des
-// dizaines de milliers de lectures de la cascade).
-const seuilsConteneur = rules => [...new Set(rules.flatMap(r => r.at).filter(a => a.startsWith('@container'))
-    .flatMap(a => [...a.matchAll(/(\d+(?:\.\d+)?)px/g)].map(m => Number(m[1]))))];
-function boiteBouton(rules, b, width, container, memo) {
-    const cle = [width, ...memo.seuils.map(s => (container <= s ? 1 : 0) + (container >= s ? 2 : 0))].join();
-    if (!memo.lus.has(cle)) memo.lus.set(cle, bouton(rules, b, width, container));
-    const { largeur, haut, retrait, hauteur, libelle } = memo.lus.get(cle);
-    return { boite: [container - retrait - largeur, haut, container - retrait, haut + hauteur], libelle };
-}
+   fichier. Sniper n'a aucun texte dans son image. Le modèle et les boîtes
+   relevées sont dans helpers/vignettes.mjs, partagés depuis la revue finale
+   du lot 3 avec le badge des vignettes de l'accueil
+   (tests/badges-accueil.test.mjs). */
+const CADRES = [274, 760];
 
 export function boutonsSurTexte(doc = page(), rules = pageRules(doc), cadres = CADRES) {
     const out = [];
     for (const fiche of byClass(doc, 'project-section')) {
         const [b] = byClass(fiche, 'play-demo');
         if (!b) continue;
-        const id = fiche.attrs.id, v = TEXTES_VIGNETTES[id];
+        const id = fiche.attrs.id;
         const img = byTag(byClass(fiche, 'project-media')[0] ?? fiche, 'img')[0];
-        if (!v) { out.push(`${id} : textes de la vignette jamais relevés`); continue; }
-        if (img?.attrs.src !== v.image) { out.push(`${id} : vignette ${img?.attrs.src}, textes relevés sur ${v.image}`); continue; }
-        if (empreinte(v.image) !== v.sha256) { out.push(`${id} : ${v.image} a changé, ses textes sont à relever de nouveau`); continue; }
-        const touches = new Map();   // « libellé sur texte » -> largeurs de cadre
-        const memo = { seuils: seuilsConteneur(rules), lus: new Map() };
-        for (const width of LARGEURS) {
-            for (let w = cadres[0]; w <= cadres[1]; w++) {
-                const { boite: [x0, y0, x1, y1], libelle } = boiteBouton(rules, b, width, w, memo);
-                const k = w / v.taille[0];
-                for (const [nom, [a0, b0, a1, b1]] of Object.entries(v.textes)) {
-                    const dx = Math.max(a0 * k - x1, x0 - a1 * k), dy = Math.max(b0 * k - y1, y0 - b1 * k);
-                    if (Math.max(dx, dy) < MARGE_TEXTE) {
-                        const cle = `« ${libelle} » sur « ${nom} »`;
-                        touches.set(cle, [...(touches.get(cle) ?? []), w]);
-                    }
-                }
-            }
-        }
-        for (const [cle, ws] of touches) out.push(`${id} : ${cle}, cadres de ${Math.min(...ws)} à ${Math.max(...ws)} px`);
+        const nonLue = vignetteNonLue(id, img);
+        if (nonLue) { out.push(nonLue); continue; }
+        for (const [cle, ws] of touches(rules, b, TEXTES_VIGNETTES[id], LARGEURS, cadres)) out.push(`${id} : ${cle}, cadres de ${Math.min(...ws)} à ${Math.max(...ws)} px`);
     }
     return out;
 }
@@ -750,10 +662,14 @@ test('Projets : le bouton de démo reste à 2 px au moins du texte écrit dans s
 });
 
 const DEFAUTS_BOUTON_TEXTE = [
-    ['libellé long gardé partout (bloc @container retiré)', () => avecFeuille(remplace(/@container \(max-width: 430px\) \{[\s\S]*?\n\}/, '')),
-        'battle : « DÉMO VIDÉO » sur « Battle of Roles », cadres de 274 à 413 px'],
-    ['libellé court seulement sous 380 px', () => avecFeuille(remplace('@container (max-width: 430px)', '@container (max-width: 380px)')),
-        'battle : « DÉMO VIDÉO » sur « Battle of Roles », cadres de 381 à 413 px'],
+    ['libellé long gardé partout (bloc @container retiré)', () => avecFeuille(remplace(/@container \(max-width: 450px\) \{[\s\S]*?\n\}/, '')),
+        'battle : « DÉMO VIDÉO » sur « Battle of Roles », cadres de 274 à 450 px'],
+    ['libellé court seulement sous 380 px', () => avecFeuille(remplace('@container (max-width: 450px)', '@container (max-width: 380px)')),
+        'battle : « DÉMO VIDÉO » sur « Battle of Roles », cadres de 381 à 450 px'],
+    ['seuil d\'avant le lot 3 (430 px) avec le libellé à 11 px', () => avecFeuille(remplace('@container (max-width: 450px)', '@container (max-width: 430px)')),
+        'battle : « DÉMO VIDÉO » sur « Battle of Roles », cadres de 431 à 450 px'],
+    ['libellé court avec son padding d\'avant (10 px)', () => avecFeuille(remplace('.play-demo { top: 9px; right: 9px; padding: 6px 9px; }', '.play-demo { top: 9px; right: 9px; padding: 6px 10px; }')),
+        'battle : « DÉMO » sur « Battle of Roles », cadres de 274 à 279 px'],
     ['vignette de Battle of Roles remplacée', () => [pageModifiee(remplace('src="assets/img/battle-of-roles.webp"', 'src="assets/img/sniper.webp"'))],
         'battle : vignette assets/img/sniper.webp, textes relevés sur assets/img/battle-of-roles.webp']
 ];

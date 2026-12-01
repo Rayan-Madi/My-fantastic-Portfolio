@@ -11,10 +11,18 @@
     --line-2:  #3a424e;
     --text:    #e6e9ee;
     --muted:   #8b95a3;
-    --dim:     #5f6b7a;
-    --accent:  #f43f6e;
+    /* --muted, --dim et --accent tiennent 4,5:1 sur --bg et --surface, pas
+       sur les halos du fond d'ambiance (body::before, plus bas), où le fond
+       peint monte à rgb(31, 59, 68) : --muted y tombe à 3,9:1, --dim et
+       --accent à 3,3:1. Un petit texte posé à même ce fond prend donc
+       #a8b2c0 (5,4:1 au pire), une date du Parcours #f985a1 ; ces trois
+       jetons restent aux fonds opaques ou assez couverts (pastilles, cartes,
+       barre). Gardé par tests/contraste-fond.test.mjs. */
+    --dim:     #7d8897;   /* 5,00:1 sur --bg, 4,54:1 sur --surface (spec 5.4) */
+    --accent:  #f5436f;   /* 4,60:1 sur --surface, 5,06:1 sur --bg (spec 5.4) */
     --cyan:    #35d6e8;
     --green:   #7ddb92;
+    --orange:  #f5a524;   /* état « en poste » : pastille de la barre, ligne du héros */
 
     --wrap: 1340px;
     --gut: clamp(22px, 4.5vw, 64px);
@@ -96,7 +104,7 @@ img { max-width: 100%; }
 .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 var(--gut); }
 
 .lab {
-    font: 600 9.5px/1 var(--mono);
+    font: 600 11px/1 var(--mono);
     letter-spacing: .16em;
     color: var(--dim);
     margin: 0 0 10px;
@@ -183,7 +191,7 @@ header.stuck { border-bottom-color: var(--line); }
     padding: 0;
 }
 
-/* Indicateur de disponibilité, à droite */
+/* État, à droite : en alternance chez Maestro Media (spec 5.7) */
 .nav-status {
     justify-self: end;
     display: inline-flex;
@@ -198,23 +206,20 @@ header.stuck { border-bottom-color: var(--line); }
     text-decoration: none;
     transition: color .25s var(--ease), border-color .25s var(--ease);
 }
+/* Au clavier, le contour commun (:focus-visible, en fin de feuille) reste :
+   la bordure seule ne changeait que de 1,31:1. */
 .nav-status:hover, .nav-status:focus-visible {
     color: var(--text);
     border-color: var(--line-2);
-    outline: none;
 }
-.nav-status::before {
-    content: "";
+/* Point d'état orange : en poste, et non plus « disponible ». Décoratif
+   (aria-hidden dans la page) : le texte porte seul le sens. Fixe : un
+   point qui pulse dirait « joignable tout de suite ». */
+.status-dot {
+    flex: none;
     width: 6px; height: 6px;
     border-radius: 50%;
-    background: var(--green);
-    box-shadow: 0 0 0 0 rgba(125, 219, 146, .55);
-    animation: pulse 2.6s ease-out infinite;
-}
-@keyframes pulse {
-    0%   { box-shadow: 0 0 0 0 rgba(125, 219, 146, .5); }
-    70%  { box-shadow: 0 0 0 7px rgba(125, 219, 146, 0); }
-    100% { box-shadow: 0 0 0 0 rgba(125, 219, 146, 0); }
+    background: var(--orange);
 }
 @media (max-width: 980px) { .nav-status { display: none; } }
 
@@ -238,8 +243,10 @@ header.stuck { border-bottom-color: var(--line); }
     transform-origin: right;
     transition: transform .32s var(--ease);
 }
+/* Pas d'outline: none ici : sur le lien de la page courante, déjà rose et
+   souligné, le focus clavier ne changeait rien du tout. */
 .nav-links a:hover,
-.nav-links a:focus-visible { color: var(--text); outline: none; }
+.nav-links a:focus-visible { color: var(--text); }
 .nav-links a:hover::after,
 .nav-links a:focus-visible::after { transform: scaleX(1); transform-origin: left; }
 .nav-links a.active { color: var(--accent); }
@@ -306,10 +313,11 @@ header.stuck { border-bottom-color: var(--line); }
     transition: transform .25s var(--ease), box-shadow .25s var(--ease), border-color .25s var(--ease);
 }
 .btn .icon { transition: transform .3s var(--ease); }
+/* Le contour commun du focus clavier s'ajoute à la levée : 2 px et une
+   ombre douce ne suffisaient pas à le montrer. */
 .btn:hover, .btn:focus-visible {
     transform: translateY(-2px);
     box-shadow: 0 8px 22px rgba(244, 63, 110, .26);
-    outline: none;
 }
 .btn:hover .icon, .btn:focus-visible .icon { transform: translateX(4px); }
 
@@ -368,10 +376,10 @@ footer { border-top: 1px solid #22272f; padding: 22px 0; margin-top: auto; flex:
     gap: 14px;
     flex-wrap: wrap;
     font: 400 13px/1.6 var(--sans);
-    color: var(--dim);
+    color: #a8b2c0;   /* posé à même le fond d'ambiance : pas --dim (3,2:1 sur un halo) */
 }
 .footer-links { display: flex; gap: 18px; }
-.footer-links a { color: var(--dim); text-decoration: none; transition: color .25s var(--ease); }
+.footer-links a { color: #a8b2c0; text-decoration: none; transition: color .25s var(--ease); }
 .footer-links a:hover { color: var(--accent); }
 
 ::selection { background: rgba(244, 63, 110, .3); color: #fff; }
