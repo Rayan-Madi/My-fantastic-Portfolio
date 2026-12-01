@@ -126,3 +126,35 @@ test('site : mouvement réduit, aucune transition', { skip: SANS_EDGE }, async t
     await edge.apresNavigation(() => edge.clic('.project-card[data-project="aithan"]'));
     assert.deepEqual(await vt(), ['non', '', '', null]);
 });
+
+// Aperçu vidéo au survol (7.2). Le pointeur est amené au centre de la vignette par le protocole DevTools.
+const SURVOL_FIN = `matchMedia('(hover: hover) and (pointer: fine)').matches`;
+const APERCU = `document.querySelector('[data-project="battle"] video.project-preview')`;
+async function survoler(id) {
+    const c = await edge.ev(`(() => { const r = document.querySelector('[data-project="${id}"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await edge.souris(c.x, c.y);
+}
+
+test('site : survol de la vignette Battle of Roles, aperçu vidéo muet en lecture, sous le titre et le badge, retiré à la sortie', { skip: SANS_EDGE }, async t => {
+    await depuis('index.html', { vignette: 'battle' });
+    if (!(await edge.ev(SURVOL_FIN))) return t.skip('survol fin non émulé par Edge sans interface');
+    await survoler('battle');
+    await edge.attendre(`(() => { const v = ${APERCU}; return !!v && v.muted && v.loop && v.getAttribute('src') === 'assets/video/battle-of-roles.mp4'; })()`, 'aperçu posé');
+    await edge.attendre(`!${APERCU}.paused && ${APERCU}.currentTime > 0`, 'aperçu en lecture');
+    assert.deepEqual(await edge.ev(`(() => {
+        const c = document.querySelector('[data-project="battle"]'), a = c.querySelector('.project-cover').getBoundingClientRect(), v = ${APERCU}.getBoundingClientRect();
+        const dessus = e => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); };
+        return [[v.x - a.x, v.y - a.y, v.width - a.width, v.height - a.height].every(n => Math.abs(n) < 1), dessus(c.querySelector('.project-title h3')), dessus(c.querySelector('.badge'))];
+    })()`), [true, true, true], 'la vidéo couvre l\'image ; le titre et le badge restent dessus');
+    await edge.souris(1, 1);
+    await edge.attendre(`!document.querySelector('video.project-preview')`, 'aperçu retiré');
+});
+
+test('site : mouvement réduit, survol sans aperçu', { skip: SANS_EDGE }, async t => {
+    await depuis('index.html', { reduit: true, vignette: 'battle' });
+    if (!(await edge.ev(SURVOL_FIN))) return t.skip('survol fin non émulé par Edge sans interface');
+    await survoler('battle');
+    await edge.attendre(`document.querySelector('[data-project="battle"]').matches(':hover')`, 'vignette survolée');
+    // Minuterie posée dans la page une fois la vignette survolée : elle sonne après celle de l'aperçu (150 ms), jamais avant.
+    assert.equal(await edge.ev(`new Promise(r => setTimeout(() => r(document.querySelectorAll('video.project-preview').length), 400))`), 0);
+});

@@ -212,6 +212,8 @@ section { padding: 54px 0; }
     filter: saturate(.68) brightness(.84);
     transition: filter .45s var(--ease), transform .6s var(--ease);
 }
+/* Aperçu de la démo au survol (spec 7.2) : sous le dégradé et le titre */
+.project-preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .project-card:hover .project-cover img,
 .project-card:focus-visible .project-cover img { filter: none; transform: scale(1.05); }
 .project-cover::after {

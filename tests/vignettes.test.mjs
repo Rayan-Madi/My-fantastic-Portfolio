@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { readText } from './helpers/html.mjs';
+import { readText, loadPage, byClass, all, hasClass } from './helpers/html.mjs';
+import { loadCSS, rulesFor } from './helpers/css.mjs';
 
 export const APERCUS = { sniper: 'assets/video/sniper.mp4', aithan: 'assets/video/aithan.mp4', battle: 'assets/video/battle-of-roles.mp4' };
 
@@ -115,4 +116,61 @@ test('retour depuis le cache d\'historique, puis Suivant vers la même fiche : l
     const e = depart('http://x/mesprojets#sniper');
     a.fenetre.emettre('pageswap', e);
     assert.deepEqual([e.viewTransition.sauts, a.cartes[0].style.viewTransitionName], [1, '']);
+});
+
+test('survol de 150 ms : vidéo muette en boucle sur la vignette, retirée à la sortie', () => {
+    const a = accueil(), c = a.cartes[0];
+    c.emettre('mouseenter');
+    a.avancer(149);
+    assert.equal(c.cover.enfants.length, 0, 'rien avant 150 ms');
+    a.avancer(1);
+    const [v] = c.cover.enfants;
+    assert.ok(v, 'vidéo posée à 150 ms');
+    assert.deepEqual([v.tagName, v.className, v.src, v.muted, v.loop, v.playsInline, v.lecture], ['VIDEO', 'project-preview', APERCUS.sniper, true, true, true, true]);
+    assert.deepEqual(v.attrs, { muted: '', loop: '', playsinline: '', 'aria-hidden': 'true' });
+    c.emettre('mouseleave');
+    assert.equal(c.cover.enfants.length, 0, 'retirée à la sortie');
+});
+
+test('sortie avant 150 ms : aucune vidéo', () => {
+    const a = accueil(), c = a.cartes[3];
+    c.emettre('mouseenter');
+    a.avancer(100);
+    c.emettre('mouseleave');
+    a.avancer(500);
+    assert.equal(c.cover.enfants.length, 0);
+});
+
+test('vignette dont la fiche n\'a pas de démo (FEMED) : aucun aperçu', () => {
+    const a = accueil();
+    assert.equal(a.cartes[2].l.mouseenter, undefined);
+});
+
+test('pas d\'aperçu sans survol fin, en mouvement réduit ou en économie de données ; sans navigator.connection, aperçu', () => {
+    for (const [cas, options, attendu] of [
+        ['écran tactile', { media: { '(hover: hover) and (pointer: fine)': false } }, 0],
+        ['mouvement réduit', { media: { '(prefers-reduced-motion: reduce)': true } }, 0],
+        ['économie de données', { saveData: true }, 0],
+        ['saveData à false', { saveData: false }, 1],
+        ['sans navigator.connection (Safari, Firefox)', {}, 1]
+    ]) {
+        const a = accueil(options);
+        a.cartes[0].emettre('mouseenter');
+        a.avancer(150);
+        assert.equal(a.cartes[0].cover.enfants.length, attendu, cas);
+    }
+});
+
+test('data-preview des vignettes = data-video de leur fiche (la fiche reste la source de vérité)', () => {
+    const fiches = Object.fromEntries(byClass(loadPage('mesprojets.html'), 'project-section')
+        .map(f => [f.attrs.id, all(f, n => hasClass(n, 'play-demo'))[0]?.attrs['data-video'] ?? null]));
+    const cartes = byClass(loadPage('index.html'), 'project-card').map(c => [c.attrs['data-project'], c.attrs['data-preview'] ?? null]);
+    assert.deepEqual(cartes, cartes.map(([id]) => [id, fiches[id]]));
+    assert.deepEqual(Object.fromEntries(cartes.filter(([, v]) => v)), APERCUS);
+});
+
+test('accueil.css : l\'aperçu couvre l\'image, sous le dégradé et le titre', () => {
+    const d = rulesFor(loadCSS('assets/css/accueil.css'), '.project-preview', { media: null })[0]?.decls ?? {};
+    assert.deepEqual([d.position, d.inset, d.width, d.height, d['object-fit']], ['absolute', '0', '100%', '100%', 'cover']);
+    assert.equal(d['z-index'], undefined, 'pas de z-index : le dégradé et le titre restent dessus');
 });

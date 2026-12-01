@@ -6,6 +6,12 @@
    /mesprojets.html, sous-chemin du miroir) ; sinon la
    transition est sautée. Au retour depuis le cache
    d'historique, le nom est retiré et le clic oublié.
+   Aperçu au survol (spec 7.2) : après 150 ms, la démo muette
+   en boucle couvre l'image ; retirée à la sortie. Seulement
+   avec un pointeur fin qui survole, sans mouvement réduit ni
+   économie de données (saveData n'existe que dans Chromium).
+   data-preview répète le data-video de la fiche (un test les
+   compare).
    ═══════════════════════════════════════════════════════ */
 
 (() => {
@@ -32,5 +38,30 @@
         if (!e.persisted) return;
         cliquee = null;
         document.querySelectorAll('.project-card').forEach(c => { c.style.viewTransitionName = ''; });
+    });
+
+    const apercu = matchMedia('(hover: hover) and (pointer: fine)').matches
+        && !matchMedia('(prefers-reduced-motion: reduce)').matches
+        && !navigator.connection?.saveData;
+    if (!apercu) return;
+    document.querySelectorAll('.project-card[data-preview]').forEach(carte => {
+        let minuteur = 0, video = null;
+        carte.addEventListener('mouseenter', () => {
+            minuteur = setTimeout(() => {
+                video = document.createElement('video');
+                video.className = 'project-preview';
+                video.muted = video.loop = video.playsInline = true;
+                for (const a of ['muted', 'loop', 'playsinline']) video.setAttribute(a, '');
+                video.setAttribute('aria-hidden', 'true');
+                video.src = carte.dataset.preview;
+                carte.querySelector('.project-cover').append(video);
+                video.play().catch(() => { /* lecture refusée : l'image reste */ });
+            }, 150);
+        });
+        carte.addEventListener('mouseleave', () => {
+            clearTimeout(minuteur);
+            video?.remove();
+            video = null;
+        });
     });
 })();
