@@ -1,4 +1,4 @@
-import { test, beforeEach, after } from 'node:test';
+import { test, beforeEach, afterEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { monterBanc, ouvrirEdge, ETAT, SANS_EDGE } from './helpers/dedale-banc.mjs';
 import { scenario } from '../assets/js/bot/scenario.js';
@@ -8,6 +8,8 @@ let banc, edge;
 // Montés devant le premier test qui tourne, pas dans before (voir dedale-fichiers.test.mjs).
 beforeEach(async () => { if (SANS_EDGE) return; banc ??= await monterBanc(); edge ??= await ouvrirEdge(); });
 after(async () => { await edge?.fermer(); await banc?.fermer(); });
+// Aucune erreur de page pendant un test (exception, rejet, console.error, « ResizeObserver loop »), d'une page à l'autre.
+afterEach(async () => { if (edge) assert.deepEqual(await edge.erreursNeuves(), [], 'erreurs de la page'); });
 const etat = () => edge.ev(ETAT);
 async function neuf(page = 'index.html', largeur = 1440, { reduit = false } = {}) {
     await edge.taille(largeur);
@@ -18,8 +20,8 @@ async function neuf(page = 'index.html', largeur = 1440, { reduit = false } = {}
     await edge.aller(banc.base + page);
 }
 // Visite reprise à l'étape `step` (index 0 à 6) de la page, comme après un changement de page.
-async function aEtape(page, step, largeur = 1440) {
-    await neuf(page, largeur);
+async function aEtape(page, step, largeur = 1440, options) {
+    await neuf(page, largeur, options);
     await edge.ev(`sessionStorage.setItem('dedale-tour', JSON.stringify({ step: ${step}, page: document.body.dataset.page, saut: 0 }))`);
     await edge.aller(banc.base + page);
 }
@@ -30,18 +32,62 @@ async function lancer(page = 'index.html', largeur = 1440) {
 }
 // Dédale arrêté pour la cible dans le mode attendu : 'cote' (aligné sur le haut ou le bas de la cible) ou 'bas'.
 // Le mode est attendu, pas lu : jusqu'à scrollend, Dédale garde le mode de l'étape d'avant.
+// Arrêté : la minuterie des jambes est passée ET la transition de la boîte est finie (la minuterie de 400 ms
+// peut sonner avant la fin réelle de la transition) ; une mesure prise ensuite est celle de la place finale.
 const pose = (sel, mode = 'cote') => edge.attendre(`(() => {
-    const r = document.querySelector('.dedale');
-    if (r.hasAttribute('data-marche') || r.dataset.mode !== ${JSON.stringify(mode)}) return null;
+    const r = document.querySelector('.dedale'), boite = document.querySelector('.dedale-boite');
+    if (r.hasAttribute('data-marche') || boite.getAnimations().length || r.dataset.mode !== ${JSON.stringify(mode)}) return null;
     if (r.dataset.mode === 'bas') return 'bas';
-    const b = document.querySelector('.dedale-boite').getBoundingClientRect(), c = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();
+    const b = boite.getBoundingClientRect(), c = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();
     return Math.abs(b.top - c.top) < 2 || Math.abs(b.bottom - c.bottom) < 2 ? 'cote' : null;
 })()`, `Dédale arrêté pour ${sel}, mode ${mode}`);
+// Sondes posées dans la page par un test, sans code de production : observateurs de taille vivants (__ro),
+// instant de chaque marche lancée (__marches) et durée de chacune (__pas), fin du premier défilement (__fin),
+// en ms depuis la pose des sondes (__t0).
+const SONDES = `(() => {
+    window.__ro = 0;
+    window.ResizeObserver = class extends ResizeObserver {
+        constructor(f) { super(f); this.vivant = true; window.__ro++; }
+        disconnect() { if (this.vivant) window.__ro--; this.vivant = false; super.disconnect(); }
+    };
+    window.__marches = []; window.__pas = []; window.__t0 = performance.now();
+    addEventListener('scrollend', () => { window.__fin ??= performance.now() - window.__t0; });
+    const r = document.querySelector('.dedale');
+    new MutationObserver(vus => {
+        const t = performance.now() - window.__t0;
+        for (const _ of vus) { if (r.hasAttribute('data-marche')) window.__marches.push(t); else if (window.__marches.length) window.__pas.push(t - window.__marches.at(-1)); }
+    }).observe(r, { attributes: true, attributeFilter: ['data-marche'] });
+})()`;
+// Horloge de la page : `ms` écoulées depuis la pose des sondes (un horizon, pour constater qu'il ne s'est rien passé).
+const passe = ms => edge.attendre(`performance.now() - window.__t0 > ${ms}`, `${ms} ms écoulées dans la page`);
+// Geste au clavier et départ de la page, notés par la page qui part : délai entre les deux, sortie par le bord demandée ou non.
+const DEPART = `addEventListener('keydown', () => { window.__geste = performance.now(); }, true);
+    navigation.addEventListener('navigate', () => sessionStorage.setItem('__depart', JSON.stringify([Math.round(performance.now() - window.__geste), document.querySelector('.dedale').hasAttribute('data-sortie')])));`;
+// Contour d'un goto sur #parcours : instant où il est posé, instant où il est retiré (ms de la page).
+const CONTOUR = `window.__contour = []; new MutationObserver(() => { const p = document.getElementById('parcours'); if (p && p.classList.contains('dedale-cible') !== (window.__contour.length === 1)) window.__contour.push(performance.now()); }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });`;
+// 6.7 : le contour d'un goto tient 3 s. Attente bornée sur son retrait, durée mesurée dans la page.
+const contourTenu = async () => {
+    const [pose, retire] = await edge.attendre(`window.__contour.length === 2 && window.__contour`, 'contour retiré');
+    assert.ok(retire - pose >= 2500 && retire - pose <= 4500, `contour gardé 3 s (${Math.round(retire - pose)} ms)`);
+};
 const auRepos = `(() => { const r = document.querySelector('.dedale'); return r.dataset.mode === 'repos' && !r.hasAttribute('data-marche'); })()`;
 const parcoursSousLaBarre = `(() => {
     const p = document.getElementById('parcours'), t = p.getBoundingClientRect().top, h = document.querySelector('header').getBoundingClientRect().bottom;
     return p.classList.contains('dedale-cible') && t >= h && t <= h + 24;
 })()`;
+
+// Les minuteries sans délai déjà posées dans la page (focus rendu après la fermeture de la lightbox) sont passées :
+// une minuterie posée après elles sonne après elles. Attente d'un état, pas une pause.
+const minuteriesPassees = () => edge.ev('new Promise(fin => setTimeout(() => setTimeout(fin)))');
+const LIGHTBOX_OUVERTE = `document.getElementById('video-lightbox').open`;
+// Le visiteur fait défiler la page pendant une étape : nombre de fois où Dédale a été replacé (mode, côté ou marche
+// réécrits) quand ce défilement finit. À côté d'une cible, il la suit sans JavaScript (6.5) : 0 attendu.
+const replaceAuDefilement = () => edge.ev(`new Promise(fin => {
+    let n = 0;
+    new MutationObserver(vus => { n += vus.length; }).observe(document.querySelector('.dedale'), { attributes: true, attributeFilter: ['data-mode', 'data-dessous', 'data-marche'] });
+    addEventListener('scrollend', () => requestAnimationFrame(() => fin(n)), { once: true });
+    scrollBy({ top: 40, behavior: 'instant' });
+})`);
 
 // Robot et bulle entiers dans la fenêtre, sous la barre.
 const DANS_LA_FENETRE = `(() => {
@@ -51,8 +97,8 @@ const DANS_LA_FENETRE = `(() => {
 
 test('visite à 1440 px : étape 1 tout de suite, puis marche de 400 ms jusqu\'au coin de la carte profil, bulle dans l\'écran sans cacher la cible', { skip: SANS_EDGE }, async () => {
     await neuf();
-    // Durée de la marche, et instants de la fin du défilement et du départ de Dédale.
-    await edge.ev(`window.__marche = []; addEventListener('scrollend', () => { window.__fin ??= performance.now(); }); new MutationObserver(() => { const r = document.querySelector('.dedale'); if (r?.hasAttribute('data-marche')) { window.__depart ??= performance.now(); __marche.push(getComputedStyle(r.querySelector('.dedale-boite')).transitionDuration); } }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-marche'] })`);
+    // Durée de la marche (transition lue au moment où Dédale part), instants de la fin du défilement et du départ de Dédale.
+    await edge.ev(`${SONDES}; window.__marche = []; new MutationObserver(() => { const r = document.querySelector('.dedale'); if (r.hasAttribute('data-marche')) __marche.push(getComputedStyle(r.querySelector('.dedale-boite')).transitionDuration); }).observe(document.querySelector('.dedale'), { attributes: true, attributeFilter: ['data-marche'] })`);
     await edge.clic('.dedale-robot');
     await edge.clic('.dedale-choix > *', 'Visite guidée (1 min)');
     const e = await etat();
@@ -60,8 +106,10 @@ test('visite à 1440 px : étape 1 tout de suite, puis marche de 400 ms jusqu\'a
         ['visite', '1 / 7', V[0], ['Suivant'], 'Quitter la visite', ['profile-card'], 'Suivant']);
     assert.equal(await pose('.profile-card'), 'cote');
     assert.ok((await edge.ev('window.__marche')).includes('0.4s'), 'marche de 400 ms');
-    const [fin, depart, defile] = await edge.ev('[window.__fin ?? null, window.__depart ?? null, scrollY]');
-    assert.ok(defile > 0 && fin !== null && Math.abs(depart - fin) < 100, `la marche part à scrollend, pas au repli de 600 ms (défilé de ${defile} px, écart de ${Math.round(depart - fin)} ms)`);
+    const [fin, departs, pas, defile] = await edge.ev('[window.__fin ?? null, window.__marches, window.__pas, scrollY]');
+    assert.ok(defile > 0 && fin !== null && departs.length === 1 && Math.abs(departs[0] - fin) < 100, `une seule marche, partie à scrollend, pas au repli de 600 ms (défilé de ${defile} px, fin à ${Math.round(fin)} ms, départs à ${departs.map(Math.round)} ms)`);
+    // Les jambes s'arrêtent avec la marche (400 ms) : elles ne marchent pas sur place ensuite.
+    assert.ok(pas.length === 1 && pas[0] >= 300 && pas[0] <= 1500, `jambes en marche 400 ms (${pas.map(Math.round)} ms)`);
     const g = await edge.ev(`(() => {
         const b = document.querySelector('.dedale-robot').getBoundingClientRect(), u = document.querySelector('.dedale-bulle').getBoundingClientRect();
         const w = document.querySelector('.hero .wrap'), bord = w.getBoundingClientRect().right - parseFloat(getComputedStyle(w).paddingRight);
@@ -88,7 +136,7 @@ test('→ : étape 2 (galaxie pleine largeur) en bas de l\'écran, étape 3 au p
     // Cible plus haute que l'écran : Dédale à son coin haut, sous la barre, bulle à sa gauche.
     const [dessous, , , , aGauche, robotVu, bulleVue] = await edge.ev(coin);
     assert.deepEqual([dessous, aGauche, robotVu, bulleVue], [false, true, true, true]);
-    assert.equal(await edge.ev(`Math.round(document.querySelector('.dedale-robot').getBoundingClientRect().top - document.getElementById('parcours').getBoundingClientRect().top)`), 0);
+    assert.equal(await edge.ev(`Math.abs(Math.round(document.querySelector('.dedale-robot').getBoundingClientRect().top - document.getElementById('parcours').getBoundingClientRect().top))`), 0);
 });
 
 test('changement de page : sortie par le bord, entrée sur Projets à l\'étape 4, focus sur Suivant', { skip: SANS_EDGE }, async () => {
@@ -97,7 +145,7 @@ test('changement de page : sortie par le bord, entrée sur Projets à l\'étape 
     // Notée par la page de départ quand elle part (200 ms après le geste) : sortie demandée depuis le côté
     // de la cible, Dédale passé sous le bord droit, sans élargir la page.
     await edge.ev(`addEventListener('pagehide', () => { const r = document.querySelector('.dedale'), h = document.documentElement;
-        sessionStorage.setItem('__sortie', JSON.stringify([r.hasAttribute('data-sortie'), r.dataset.mode, r.querySelector('.dedale-boite').getBoundingClientRect().left >= innerWidth, h.scrollWidth <= h.clientWidth])); })`);
+        sessionStorage.setItem('__sortie', JSON.stringify([r.hasAttribute('data-sortie'), r.dataset.mode, r.querySelector('.dedale-boite').getBoundingClientRect().left >= innerWidth, h.scrollWidth <= h.clientWidth])); }); ${DEPART}`);
     // Posée avant les scripts de la page d'arrivée : où est Dédale dès qu'il est construit.
     const ENTREE = `new MutationObserver((_, o) => { const b = document.querySelector('.dedale-boite'); if (!b) return; o.disconnect(); window.__entree = [b.getBoundingClientRect().left >= innerWidth, document.querySelector('.dedale').hasAttribute('data-marche')]; }).observe(document, { subtree: true, childList: true });`;
     const { identifier } = await edge.page.send('Page.addScriptToEvaluateOnNewDocument', { source: ENTREE });
@@ -107,6 +155,9 @@ test('changement de page : sortie par le bord, entrée sur Projets à l\'étape 
         await edge.page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
     }
     assert.deepEqual(JSON.parse(await edge.ev(`sessionStorage.getItem('__sortie')`)), [true, 'cote', true, true], 'sortie par le bord, sans défilement horizontal');
+    // 6.5 : la sortie dure 200 ms au plus, puis la navigation part (ni tout de suite, ni après une attente).
+    const [delai, sortie] = JSON.parse(await edge.ev(`sessionStorage.getItem('__depart')`));
+    assert.ok(sortie && delai >= 150 && delai <= 900, `la navigation part 200 ms après le geste (${delai} ms, sortie demandée : ${sortie})`);
     assert.deepEqual(await edge.ev('window.__entree'), [true, true], 'entrée par le bord droit, en marchant');
     const e = await etat();
     assert.deepEqual([e.etat, e.compteur, e.choix, e.focus, e.cible], ['visite', '4 / 7', ['Voir la démo', 'Suivant'], 'Suivant', ['sniper']]);
@@ -128,6 +179,33 @@ test('« Voir la démo » : lightbox ouverte, Dédale effacé ; Échap la ferme,
     await edge.attendre(`!document.getElementById('video-lightbox').open && document.activeElement.textContent === 'Suivant'`, 'focus rendu à Suivant');
     const e = await etat();
     assert.deepEqual([e.etat, e.compteur, e.efface], ['visite', '4 / 7', false]);
+    // Démo suivante ouverte par le visiteur depuis la page, plus par Dédale : à la fermeture, le focus reste à la page.
+    await edge.ev(`document.querySelector('#sniper .play-demo').click()`);
+    await edge.attendre(LIGHTBOX_OUVERTE, 'lightbox rouverte depuis la page');
+    await edge.touche('Escape');
+    await edge.attendre(`!${LIGHTBOX_OUVERTE}`, 'lightbox refermée');
+    await minuteriesPassees();
+    assert.equal(await edge.ev(`document.activeElement.className`), 'play-demo', 'le focus n\'est pas repris par Dédale');
+});
+
+test('« Voir la démo » à l\'étape AITHAN : c\'est la démo de la cible de l\'étape qui s\'ouvre, pas la première de la page', { skip: SANS_EDGE }, async () => {
+    await aEtape('mesprojets.html', 4);
+    await pose('#aithan');
+    await edge.clic('.dedale-choix > *', 'Voir la démo');
+    await edge.attendre(LIGHTBOX_OUVERTE, 'lightbox ouverte');
+    assert.deepEqual(await edge.ev(`[document.getElementById('video-lightbox-title').textContent, new URL(document.getElementById('video-lightbox-player').src).pathname]`),
+        ['Démo AITHAN', '/assets/video/demo-aithan.mp4']);
+    await edge.touche('Escape');
+    await edge.attendre(`!${LIGHTBOX_OUVERTE} && document.activeElement.textContent === 'Suivant'`, 'focus rendu à Suivant');
+});
+
+test('clic sur Dédale pendant la visite : rien ne se ferme, le focus revient au bouton principal (Suivant), pas au premier choix', { skip: SANS_EDGE }, async () => {
+    await aEtape('mesprojets.html', 3);
+    await pose('#sniper');
+    await edge.ev(`document.querySelector('.dedale-x').focus()`);
+    await edge.clic('.dedale-robot');
+    const e = await etat();
+    assert.deepEqual([e.etat, e.compteur, e.ouvert, e.choix, e.focus], ['visite', '4 / 7', true, ['Voir la démo', 'Suivant'], 'Suivant']);
 });
 
 test('fenêtre redimensionnée pendant la démo (Dédale effacé, mesures nulles) : replacé à la fermeture de la lightbox', { skip: SANS_EDGE }, async () => {
@@ -190,8 +268,8 @@ test('au repos, menu ouvert, fenêtre redimensionnée pendant une démo de la pa
     await edge.attendre(`window.__resize > 0 && innerHeight === 600`, 'fenêtre redimensionnée');
     await edge.touche('Escape');
     await edge.attendre(`!document.getElementById('video-lightbox').open && !document.querySelector('.dedale').hasAttribute('data-efface')`, 'lightbox fermée, Dédale réaffiché');
-    // Démo lancée par la page, pas par Dédale : le focus reste au bouton de la page (100 ms laissés à un vol de focus).
-    await edge.pause(100);
+    // Démo lancée par la page, pas par Dédale : le focus reste au bouton de la page (un vol de focus différé aurait eu lieu).
+    await minuteriesPassees();
     const e = await etat();
     assert.deepEqual([e.etat, e.ouvert, e.focus], ['menu', true, 'BUTTON']);
     assert.equal(await edge.ev(`document.activeElement.className`), 'play-demo');
@@ -248,6 +326,8 @@ test('« +1 XP » : le CV affiche « +1 XP » sans changer d\'étape', { skip: S
     await edge.attendre(`document.querySelector('.dedale-xp')?.textContent === '+1 XP'`, '« +1 XP » affiché');
     assert.equal(await edge.ev(`document.querySelector('.dedale-xp').getAttribute('aria-hidden')`), 'true');
     assert.equal((await etat()).compteur, '7 / 7');
+    // Retiré une fois son animation finie : les « +1 XP » ne s'empilent pas dans Dédale.
+    await edge.attendre(`!document.querySelector('.dedale-xp')`, '« +1 XP » retiré');
 });
 
 test('visite lancée depuis Projets : « On commence par l\'accueil », puis étape 1 sur l\'accueil', { skip: SANS_EDGE }, async () => {
@@ -322,10 +402,79 @@ test('cache d\'historique à la même étape (le cas d\'un vrai retour : étape 
     await aEtape('mesprojets.html', 3);
     assert.equal(await pose('#sniper'), 'cote');
     // dedale-tour laissé tel quel : la page revient du cache à l'étape où elle l'a quittée.
-    await edge.ev(`dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`);
+    await edge.ev(`${SONDES}; new MutationObserver(() => { if (document.querySelector('.dedale').dataset.mode === 'cote') window.__place ??= performance.now() - window.__t0; }).observe(document.querySelector('.dedale'), { attributes: true, attributeFilter: ['data-mode'] });
+        dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`);
     const e = await etat();
     assert.deepEqual([e.etat, e.compteur, e.cible, e.focus], ['visite', '4 / 7', ['sniper'], 'Suivant']);
     assert.equal(await pose('#sniper'), 'cote');
+    // La cible est déjà sous la barre : rien ne défile, aucun scrollend ; le repli de 600 ms place Dédale (6.5).
+    const [fin, place] = await edge.ev('[window.__fin ?? null, window.__place]');
+    assert.ok(fin === null && place >= 400 && place <= 1500, `placé par le repli de 600 ms (scrollend : ${fin}, placé à ${Math.round(place)} ms)`);
+    // Le repli passé sans défilement, plus rien n'attend scrollend : quand le visiteur fait défiler la page,
+    // Dédale suit sa cible sans être replacé.
+    assert.equal(await replaceAuDefilement(), 0, 'aucun replacement au défilement du visiteur');
+});
+
+test('long défilement (cible à 4000 px) : le repli de 600 ms lance la marche avant la fin du défilement ; à scrollend, Dédale et sa bulle sont replacés pour de bon, avec un seul observateur', { skip: SANS_EDGE }, async () => {
+    await aEtape('mesprojets.html', 3);
+    assert.equal(await pose('#sniper'), 'cote');
+    await edge.ev(`document.getElementById('aithan').style.marginTop = '4000px'; ${SONDES}`);
+    await edge.touche('ArrowRight');
+    await edge.attendre('window.__fin', 'fin du défilement');
+    assert.equal(await pose('#aithan'), 'cote');
+    const [fin, departs, ro] = await edge.ev('[window.__fin, window.__marches, window.__ro]');
+    // Sans cela le test ne dit rien : sous une charge extrême le repli peut sonner après scrollend (relancer avant de conclure).
+    assert.ok(departs.length > 0 && departs[0] < fin, `le repli a lancé la marche avant scrollend (départs à ${departs.map(Math.round)} ms, fin du défilement à ${Math.round(fin)} ms)`);
+    // Comme après un défilement court : la bulle tient sous la cible, Dédale est à son coin bas.
+    const g = await edge.ev(`(() => {
+        const b = document.querySelector('.dedale-robot').getBoundingClientRect(), u = document.querySelector('.dedale-bulle').getBoundingClientRect(), c = document.getElementById('aithan').getBoundingClientRect();
+        return { dessous: document.querySelector('.dedale').hasAttribute('data-dessous'), coinBas: Math.abs(b.bottom - c.bottom) < 2, sousLaCible: u.top >= c.bottom, fenetre: ${DANS_LA_FENETRE} };
+    })()`);
+    assert.deepEqual(g, { dessous: true, coinBas: true, sousLaCible: true, fenetre: [true, true] });
+    assert.equal(ro, 1, 'un seul observateur de taille vivant');
+});
+
+test('visite lancée, quittée puis relancée dans le même geste : une seule marche en attente, un seul observateur, coupé quand la visite s\'arrête', { skip: SANS_EDGE }, async () => {
+    await neuf();
+    await edge.ev(`(() => {
+        ${SONDES};
+        const clic = t => [...document.querySelectorAll('.dedale-choix > *')].find(b => b.textContent === t).click();
+        document.querySelector('.dedale-robot').click(); clic('Visite guidée (1 min)');
+        document.querySelector('.dedale-pied').click();
+        document.querySelector('.dedale-robot').click(); clic('Visite guidée (1 min)');
+    })()`);
+    assert.equal(await pose('.profile-card'), 'cote');
+    assert.deepEqual(await edge.ev('[window.__marches.length, window.__ro]'), [1, 1], 'une marche, un observateur');
+    // La marche de la visite quittée n'attend plus scrollend : le défilement du visiteur ne replace rien.
+    assert.equal(await replaceAuDefilement(), 0, 'aucun replacement au défilement du visiteur');
+    await edge.clic('.dedale-pied');
+    await edge.attendre(auRepos, 'retour au repos');
+    assert.equal(await edge.ev('window.__ro'), 0, 'observateur coupé');
+});
+
+test('visite quittée, ou étape suivante demandée, pendant le défilement : la marche en attente est abandonnée', { skip: SANS_EDGE }, async () => {
+    await neuf();
+    const gestes = suite => edge.ev(`(() => {
+        window.__marches = []; window.__fin = undefined; window.__t0 = performance.now();
+        document.querySelector('.dedale-robot').click();
+        [...document.querySelectorAll('.dedale-choix > *')].find(b => b.textContent === 'Visite guidée (1 min)').click();
+        document.querySelector(${JSON.stringify(suite)}).click();
+    })()`);
+    await edge.ev(SONDES);
+    await gestes('.dedale-pied');
+    // Horizon : le défilement lancé pour l'étape 1 est fini, le repli de 600 ms et une marche de 400 ms seraient passés.
+    await passe(1200);
+    let e = await etat();
+    assert.deepEqual([e.etat, e.mode, e.ouvert, e.cible, e.focus], ['repos', 'repos', false, [], 'Ouvrir le guide']);
+    assert.deepEqual(await edge.ev(`[window.__fin > 0, window.__marches.length, window.__ro, document.querySelector('.dedale').hasAttribute('data-dessous'), getComputedStyle(document.querySelector('.dedale-boite')).position]`),
+        [true, 0, 0, false, 'fixed'], 'la page a défilé, Dédale n\'a pas bougé du repos');
+    // Étape 2 demandée avant la fin du défilement vers l'étape 1 : une seule marche, vers la galaxie.
+    await gestes('.dedale-principal');
+    await passe(1200);
+    assert.equal(await pose('#scene-band', 'bas'), 'bas');
+    e = await etat();
+    assert.deepEqual([e.compteur, e.cible, e.focus], ['2 / 7', ['scene-band'], 'Suivant']);
+    assert.deepEqual(await edge.ev('[window.__marches.length, window.__ro]'), [1, 1]);
 });
 
 test('question : goto vers une autre page, ouverte défilée sur la cible, contour 3 s, Dédale au repos', { skip: SANS_EDGE }, async () => {
@@ -335,12 +484,18 @@ test('question : goto vers une autre page, ouverte défilée sur la cible, conto
     await edge.clic('.dedale-choix > *', 'Que fait-il en ce moment ?');
     // Hors visite, Dédale ne sort pas par le bord : la trace survit à la navigation.
     await edge.ev(`new MutationObserver(() => { if (document.querySelector('.dedale').hasAttribute('data-sortie')) sessionStorage.setItem('__sortie', '1'); }).observe(document.querySelector('.dedale'), { attributes: true })`);
-    await edge.apresNavigation(() => edge.clic('.dedale-choix > *', 'Voir le parcours'));
+    // Posée avant les scripts de la page d'arrivée : le contour y est mis dès que Dédale se construit.
+    const { identifier } = await edge.page.send('Page.addScriptToEvaluateOnNewDocument', { source: CONTOUR });
+    try {
+        await edge.apresNavigation(() => edge.clic('.dedale-choix > *', 'Voir le parcours'));
+    } finally {
+        await edge.page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    }
     await edge.attendre(parcoursSousLaBarre, 'parcours sous la barre, avec son contour');
     const e = await etat();
     assert.deepEqual([e.etat, e.mode, e.ouvert], ['repos', 'repos', false]);
     assert.deepEqual(await edge.ev(`[sessionStorage.getItem('dedale-goto'), sessionStorage.getItem('__sortie')]`), [null, null], 'clé effacée à la lecture, aucune sortie');
-    await edge.pause(3300);
+    await contourTenu();
     assert.equal(await edge.ev(`document.getElementById('parcours').classList.contains('dedale-cible')`), false, 'contour retiré après 3 s');
 });
 
@@ -349,10 +504,13 @@ test('question : goto sur la page courante, défilement et contour, Dédale au r
     await edge.clic('.dedale-robot');
     await edge.clic('.dedale-choix > *', 'Une question précise');
     await edge.clic('.dedale-choix > *', 'A-t-il déjà travaillé en entreprise ?');
+    await edge.ev(CONTOUR);
     await edge.clic('.dedale-choix > *', 'Voir le parcours');
     await edge.attendre(parcoursSousLaBarre, 'parcours sous la barre, avec son contour');
     const e = await etat();
     assert.deepEqual([e.etat, e.mode, e.ouvert], ['repos', 'repos', false]);
+    await contourTenu();
+    assert.deepEqual((await etat()).cible, [], 'contour retiré après 3 s');
 });
 
 test('mouvement réduit : placement instantané, sans marche ni transition, défilement immédiat', { skip: SANS_EDGE }, async () => {
@@ -364,6 +522,19 @@ test('mouvement réduit : placement instantané, sans marche ni transition, déf
         return [d.dataset.mode, d.hasAttribute('data-marche'), document.querySelector('.dedale-boite').style.transform, Math.round(document.querySelector('.profile-card').getBoundingClientRect().top)];
     })()`);
     assert.deepEqual(r, ['cote', false, '', 76], 'en place dans le même geste, cible sous la barre (64 + 12 px)');
+});
+
+test('mouvement réduit, changement de page : pas de sortie par le bord, la navigation part dans le geste ; sur Projets, Dédale est en place sans marche', { skip: SANS_EDGE }, async () => {
+    await aEtape('index.html', 2, 1440, { reduit: true });
+    assert.equal(await pose('#parcours'), 'cote');
+    await edge.ev(DEPART);
+    await edge.apresNavigation(() => edge.touche('Enter'));
+    const [delai, sortie] = JSON.parse(await edge.ev(`sessionStorage.getItem('__depart')`));
+    assert.ok(!sortie && delai < 150, `navigation partie dans le geste, sans sortie (${delai} ms, sortie demandée : ${sortie})`);
+    const e = await etat();
+    assert.deepEqual([e.etat, e.compteur, e.cible, e.focus], ['visite', '4 / 7', ['sniper'], 'Suivant']);
+    assert.equal(await pose('#sniper'), 'cote');
+    assert.deepEqual(await edge.ev(`[document.querySelector('.dedale').hasAttribute('data-marche'), document.querySelector('.dedale-boite').style.transform]`), [false, '']);
 });
 
 test('stockage de session bloqué : à l\'étape 3, la bulle dit où est la suite et propose Fermer', { skip: SANS_EDGE }, async () => {

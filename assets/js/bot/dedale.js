@@ -22,7 +22,7 @@ const SPRITE = `<svg class="dedale-sprite" viewBox="0 0 14 16" aria-hidden="true
 const MARQUEUR = `<svg class="dedale-marqueur" viewBox="0 0 4 6" aria-hidden="true" shape-rendering="crispEdges"><g class="dd-ex">${R(1, 0, 2, 4)}${R(1, 5, 2, 1)}</g><g class="dd-qu">${R(1, 0, 2, 1)}${R(0, 1, 1, 1)}${R(3, 1, 1, 2)}${R(2, 3, 1, 1)}${R(2, 5, 1, 1)}</g></svg>`;
 
 let m, racine, boite, bulle, robot, languette, annonce, compteur, texte, choix, pied;
-let cibleSel = null, suivi = null, videoDedale = false;
+let cibleSel = null, suivi = null, videoDedale = false, go;
 const minuteurs = {};
 const plus = (nom, fn, ms) => { clearTimeout(minuteurs[nom]); minuteurs[nom] = setTimeout(fn, ms); };
 const premier = () => choix.querySelector('a, button');
@@ -104,7 +104,10 @@ function rendre() {
         pied.textContent = v.pied?.label ?? '';
         pied.ev = v.pied?.ev;
         parler(v.texte);
-    } else annonce.textContent = '';
+    } else {
+        clearTimeout(minuteurs.annonce);
+        annonce.textContent = '';
+    }
     // Focus perdu dans Dédale : au bouton principal, sinon à Dédale (6.6).
     if (garde && (!ou.isConnected || ou.closest('[hidden]'))) (v ? principal() : boite.hidden ? languette : robot)?.focus({ preventScroll: true });
     if (nom === 'fin') contour(null);
@@ -188,16 +191,18 @@ function suivre(sel) {
     if (sel === cibleSel) return;
     cibleSel = sel;
     suivi = suivi?.disconnect();
-    const c = sel && $(sel);
+    removeEventListener('scrollend', go);
+    const c = sel && $(sel), y = scrollY;
     contour(c);
     if (!c) return aller(() => positionner('repos'));
     defiler(c);
-    const go = () => {
-        removeEventListener('scrollend', go);
+    // Repli passé en plein défilement : scrollend replace encore, une fois.
+    go = e => {
+        if (e || scrollY === y) removeEventListener('scrollend', go);
         clearTimeout(minuteurs.defile);
         if (cibleSel !== sel) return;
         aller(() => placer(c));
-        suivi = new ResizeObserver(replacer);
+        suivi ||= new ResizeObserver(replacer);
         suivi.observe(c);
         suivi.observe(d.documentElement);
     };

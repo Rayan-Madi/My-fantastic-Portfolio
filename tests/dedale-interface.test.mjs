@@ -1,4 +1,4 @@
-import { test, beforeEach, after } from 'node:test';
+import { test, beforeEach, afterEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { monterBanc, ouvrirEdge, ETAT, RECOUVREMENTS, SANS_EDGE } from './helpers/dedale-banc.mjs';
 import { scenario } from '../assets/js/bot/scenario.js';
@@ -10,6 +10,8 @@ let banc, edge;
 // aucun test du fichier, Node joue before mais jamais after, et Edge resterait ouvert.
 beforeEach(async () => { if (SANS_EDGE) return; banc ??= await monterBanc(); edge ??= await ouvrirEdge(); });
 after(async () => { await edge?.fermer(); await banc?.fermer(); });
+// Aucune erreur de page pendant un test (exception, rejet, console.error, « ResizeObserver loop »), d'une page à l'autre.
+afterEach(async () => { if (edge) assert.deepEqual(await edge.erreursNeuves(), [], 'erreurs de la page'); });
 const etat = () => edge.ev(ETAT);
 // Page neuve : taille, mouvement normal, pointeur à l'écart, stockages vidés.
 async function neuf(page = 'index.html', largeur = 1440, { reduit = false } = {}) {
@@ -209,6 +211,20 @@ test('clic : menu ouvert, focus sur le premier choix, texte annoncé ~100 ms plu
         ['dedale-bulle', 'dialog', 'Dédale', null, 'dedale-bulle']);
     // Témoin réel de la feuille (tâche 4) : hors de la vue mais rendue, sinon aria-live reste muet.
     assert.deepEqual(await edge.ev(`(() => { const a = document.querySelector('.dedale-annonce'), r = a.getBoundingClientRect(); return [a.getClientRects().length, r.width, r.height]; })()`), [1, 1, 1], 'région d\'annonce rendue, 1 × 1 px');
+});
+
+test('bulle fermée moins de 100 ms après son ouverture : rien n\'est annoncé après coup, la région d\'annonce reste vide (6.6)', { skip: SANS_EDGE }, async () => {
+    await neuf();
+    const annonce = await edge.ev(`(async () => {
+        const a = document.querySelector('.dedale-annonce'), ecrits = [];
+        new MutationObserver(() => ecrits.push(a.textContent)).observe(a, { childList: true, characterData: true, subtree: true });
+        document.querySelector('.dedale-robot').click();
+        document.querySelector('.dedale-x').click();
+        // Horizon : l'écriture différée de 100 ms aurait eu lieu.
+        await new Promise(r => setTimeout(r, 250));
+        return [document.querySelector('.dedale-bulle').hidden, ecrits.filter(Boolean), a.textContent];
+    })()`);
+    assert.deepEqual(annonce, [true, [], ''], 'bulle fermée, aucun texte écrit dans la région d\'annonce');
 });
 
 // Dans la page : animations du robot au repos, puis clic, puis l'antenne pendant la parole. L'antenne est

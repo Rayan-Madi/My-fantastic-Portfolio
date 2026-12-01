@@ -31,7 +31,8 @@ header { position: sticky; top: 0; z-index: 30; height: 64px; background: var(--
 .contact-form-card { min-height: 520px; margin: 0 0 40px; }
 .video-lightbox:not([open]) { display: none; }`;
 const LIGHTBOX = '<dialog class="video-lightbox" id="video-lightbox" aria-labelledby="video-lightbox-title"><div class="video-lightbox-backdrop" data-close></div><div class="video-lightbox-inner"><button type="button" class="video-lightbox-close" data-close aria-label="Fermer la vidéo">×</button><p class="video-lightbox-title" id="video-lightbox-title"></p><video id="video-lightbox-player" controls playsinline preload="none"></video></div></dialog><script src="assets/js/video-lightbox.js"></script>';
-const DEMO = '<div class="project-media"><button type="button" class="play-demo" data-video="assets/video/demo.mp4" data-title="Démo">DÉMO</button></div>';
+// Une démo par fiche, fichier et titre distincts : la démo ouverte dit de quelle fiche elle vient.
+const demo = (fichier, titre) => `<div class="project-media"><button type="button" class="play-demo" data-video="assets/video/${fichier}.mp4" data-title="${titre}">DÉMO</button></div>`;
 
 function pageFactice(nom, corps, fin = '') {
     return `<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${nom || 'sans page'}</title><style>${STYLE}</style></head>`
@@ -41,7 +42,7 @@ function pageFactice(nom, corps, fin = '') {
 
 export const FACTICES = {
     'index.html': pageFactice('accueil', `<div class="hero"><div class="wrap"><h1>Accueil</h1><p>${TEXTE}</p><div class="profile-card"><p>Carte profil</p></div></div></div><div class="scene-band" id="scene-band"><canvas id="scene"></canvas></div><div class="wrap"><section id="parcours"><h2>Parcours</h2><p>${TEXTE}</p></section></div>`),
-    'mesprojets.html': pageFactice('projets', `<div class="page-head" id="page-head"><div class="wrap"><h1>Projets</h1></div></div><div class="wrap"><article class="project-section" id="sniper">${DEMO}<p>${TEXTE}</p></article><article class="project-section" id="aithan">${DEMO}<p>${TEXTE}</p></article><article class="project-section" id="femed"><p>${TEXTE}</p></article><article class="project-section" id="toutnight"><p>${TEXTE}</p></article></div>`, LIGHTBOX),
+    'mesprojets.html': pageFactice('projets', `<div class="page-head" id="page-head"><div class="wrap"><h1>Projets</h1></div></div><div class="wrap"><article class="project-section" id="sniper">${demo('demo', 'Démo Line')}<p>${TEXTE}</p></article><article class="project-section" id="aithan">${demo('demo-aithan', 'Démo AITHAN')}<p>${TEXTE}</p></article><article class="project-section" id="femed"><p>${TEXTE}</p></article><article class="project-section" id="toutnight"><p>${TEXTE}</p></article></div>`, LIGHTBOX),
     'contact.html': pageFactice('contact', `<div class="wrap"><div class="contact-form-card"><h1>Contact</h1><form><label for="name">Nom</label><input id="name" name="name"><label for="message">Message</label><textarea id="message" name="message" rows="5"></textarea></form></div><p>${TEXTE}</p></div>`),
     'sans-page.html': pageFactice('', `<div class="wrap"><p>${TEXTE}</p></div>`)
 };
@@ -66,6 +67,7 @@ export async function monterBanc() {
     copier('assets/css/dedale.css');
     copier('assets/js/video-lightbox.js');
     copier('assets/video/battle-of-roles.mp4', 'assets/video/demo.mp4');
+    copier('assets/video/battle-of-roles.mp4', 'assets/video/demo-aithan.mp4');
     for (const [nom, html] of Object.entries(FACTICES)) writeFileSync(join(dir, nom), html);
     const s = await servir(dir);
     return { base: s.base, async fermer() { await s.fermer(); rmSync(dir, { recursive: true, force: true, maxRetries: 10 }); } };
@@ -77,12 +79,20 @@ export const servirSite = () => servir(ROOT);
 // Posée avant tout script de chaque page : erreurs, compteurs de
 // requestAnimationFrame et setInterval (aucune boucle au repos, 6.2),
 // et présence de Dédale à la fin du chargement.
+// Les erreurs suivent la visite d'une page à l'autre : chacune est recopiée dans
+// window.name, qui survit à la navigation, dès qu'elle arrive (à pagehide il est
+// trop tard, la page suivante a déjà reçu son nom). Une erreur levée avant de
+// quitter une page reste donc lisible sur la suivante ; seule une erreur levée
+// après l'appel qui lance la navigation, dans la même tâche, se perd (mesuré).
 const SONDE = `(() => {
-    const erreurs = window.__erreurs = [];
-    addEventListener('error', e => erreurs.push(e.message));
-    addEventListener('unhandledrejection', e => erreurs.push(String(e.reason)));
+    let erreurs = [];
+    try { erreurs = JSON.parse(window.name).erreursDuBanc ?? []; } catch { /* rien d'une page d'avant */ }
+    window.__erreurs = erreurs;
+    const noter = texte => { erreurs.push(texte); window.name = JSON.stringify({ erreursDuBanc: erreurs }); };
+    addEventListener('error', e => noter(e.message));
+    addEventListener('unhandledrejection', e => noter(String(e.reason)));
     const err = console.error;
-    console.error = (...a) => { erreurs.push(a.map(String).join(' ')); err(...a); };
+    console.error = (...a) => { noter(a.map(String).join(' ')); err(...a); };
     // Dédale était-il déjà construit quand la page a fini de charger (6.2) ?
     addEventListener('load', () => { window.__auLoad = !!document.querySelector('.dedale'); });
     window.__raf = 0;
@@ -162,6 +172,8 @@ export async function ouvrirEdge() {
         },
         async souris(x, y) { await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); },
         erreurs: () => ev('window.__erreurs'),
+        // Erreurs relevées depuis la dernière lecture, puis oubliées (afterEach de chaque fichier de test).
+        erreursNeuves: () => ev(`(() => { window.name = ''; return window.__erreurs?.splice(0) ?? []; })()`),
         fermer: () => edge.close()
     };
     return p;
