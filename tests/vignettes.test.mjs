@@ -1,0 +1,118 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
+import { readText } from './helpers/html.mjs';
+
+export const APERCUS = { sniper: 'assets/video/sniper.mp4', aithan: 'assets/video/aithan.mp4', battle: 'assets/video/battle-of-roles.mp4' };
+
+// Accueil factice : quatre vignettes (data-preview pour celles qui ont une démo),
+// écouteurs de document et de window, horloge manuelle, matchMedia réglable.
+export function accueil({ media = {}, saveData, src = readText('assets/js/vignettes.js') } = {}) {
+    const ecoute = o => Object.assign(o, {
+        l: {},
+        addEventListener(t, f) { (this.l[t] ??= []).push(f); },
+        emettre(t, e = {}) { for (const f of this.l[t] ?? []) f(e); }
+    });
+    const cartes = ['sniper', 'aithan', 'femed', 'battle'].map(id => {
+        const cover = { enfants: [], append(v) { this.enfants.push(v); v.parent = this; } };
+        const c = ecoute({ dataset: { project: id }, style: { viewTransitionName: '' }, cover });
+        if (APERCUS[id]) c.dataset.preview = APERCUS[id];
+        c.querySelector = s => s === '.project-cover' ? cover : null;
+        c.closest = s => s === '.project-card[data-project]' ? c : null;
+        return c;
+    });
+    const document = ecoute({
+        querySelectorAll: s => ({ '.project-card': cartes, '.project-card[data-preview]': cartes.filter(c => c.dataset.preview) })[s] ?? [],
+        createElement: tag => ({
+            tagName: tag.toUpperCase(), attrs: {},
+            setAttribute(k, v) { this.attrs[k] = String(v); },
+            play() { this.lecture = true; return Promise.resolve(); },
+            remove() { this.parent.enfants = this.parent.enfants.filter(x => x !== this); this.parent = null; }
+        })
+    });
+    const fenetre = ecoute({});
+    const requetes = { '(hover: hover) and (pointer: fine)': true, '(prefers-reduced-motion: reduce)': false, ...media };
+    const file = [];
+    let maintenant = 0;
+    runInNewContext(src, {
+        document, URL,
+        addEventListener: (t, f) => fenetre.addEventListener(t, f),
+        matchMedia: q => ({ matches: !!requetes[q] }),
+        navigator: saveData === undefined ? {} : { connection: { saveData } },
+        setTimeout: (f, ms) => file.push({ f, t: maintenant + ms }),
+        clearTimeout: n => { if (file[n - 1]) file[n - 1].f = null; }
+    });
+    const avancer = ms => { maintenant += ms; for (const m of file) if (m.f && m.t <= maintenant) { const f = m.f; m.f = null; f(); } };
+    return { cartes, document, fenetre, avancer };
+}
+// Promesse ready factice : dit si un rejet a été prévu (catch, ou then à deux arguments). Une transition sautée ou
+// abandonnée la rejette ; sans suite prévue, Edge écrit une erreur dans la console de la page (mesuré, tâche 9).
+const pret = () => ({ prevue: false, catch() { this.prevue = true; return this; }, then(ok, ko) { if (ko) this.prevue = true; return this; } });
+const transition = () => ({ ready: pret(), sauts: 0, skipTransition() { this.sauts++; } });
+const depart = url => ({ viewTransition: transition(), activation: { entry: { url } } });
+
+test('vignette cliquée vers sa fiche : le nom proj sur elle seule, quelle que soit la forme de l\'adresse', () => {
+    for (const url of ['https://madirayanportfolio.netlify.app/mesprojets#aithan', 'http://127.0.0.1:4173/mesprojets.html#aithan', 'https://rayan-madi.github.io/My-fantastic-Portfolio/mesprojets.html#aithan']) {
+        const a = accueil();
+        a.document.emettre('click', { target: a.cartes[1] });
+        const e = depart(url);
+        a.fenetre.emettre('pageswap', e);
+        assert.deepEqual(a.cartes.map(c => c.style.viewTransitionName), ['', 'proj', '', ''], url);
+        assert.equal(e.viewTransition.sauts, 0, url);
+        assert.ok(e.viewTransition.ready.prevue, 'rejet de ready prévu : une transition abandonnée en route ne laisse aucune erreur');
+    }
+});
+
+test('navigation qui ne part pas de la vignette de la fiche visée : transition sautée, aucun nom', () => {
+    for (const [cas, carte, url] of [
+        ['autre vignette', 0, 'http://x/mesprojets#battle'],
+        ['clic hors vignette (menu, galaxie)', null, 'http://x/mesprojets#sniper'],
+        ['autre page', 0, 'http://x/contact'],
+        ['Projets sans fiche', 0, 'http://x/mesprojets']
+    ]) {
+        const a = accueil();
+        a.document.emettre('click', { target: carte === null ? { closest: () => null } : a.cartes[carte] });
+        const e = depart(url);
+        a.fenetre.emettre('pageswap', e);
+        assert.deepEqual([e.viewTransition.sauts, e.viewTransition.ready.prevue], [1, true], `${cas} : sautée, rejet de ready prévu`);
+        assert.ok(a.cartes.every(c => c.style.viewTransitionName === ''), cas);
+    }
+});
+
+test('sans transition (mouvement réduit, navigateur sans l\'API) : rien ne change', () => {
+    const a = accueil();
+    a.document.emettre('click', { target: a.cartes[0] });
+    a.fenetre.emettre('pageswap', { viewTransition: null, activation: { entry: { url: 'http://x/mesprojets#sniper' } } });
+    assert.equal(a.cartes[0].style.viewTransitionName, '');
+});
+
+test('retour depuis le cache d\'historique : le nom est retiré (pageshow)', () => {
+    const a = accueil();
+    a.document.emettre('click', { target: a.cartes[0] });
+    a.fenetre.emettre('pageswap', depart('http://x/mesprojets#sniper'));
+    assert.equal(a.cartes[0].style.viewTransitionName, 'proj');
+    a.fenetre.emettre('pageshow', { persisted: true });
+    assert.equal(a.cartes[0].style.viewTransitionName, '');
+});
+
+// pageshow suit aussi le premier chargement (persisted: false), parfois après un clic fait pendant que la page charge.
+test('vignette cliquée pendant le chargement de l\'accueil : le pageshow du chargement ne fait pas oublier le clic', () => {
+    const a = accueil();
+    a.document.emettre('click', { target: a.cartes[2] });
+    a.fenetre.emettre('pageshow', { persisted: false });
+    const e = depart('http://x/mesprojets#femed');
+    a.fenetre.emettre('pageswap', e);
+    assert.deepEqual([e.viewTransition.sauts, a.cartes[2].style.viewTransitionName], [0, 'proj']);
+});
+
+// Page rendue par le cache d'historique : le script garde sa mémoire. Sans oubli du clic, le bouton Suivant du
+// navigateur relancerait la transition, et la fiche serait amenée à sa place contre la position que le navigateur rétablit.
+test('retour depuis le cache d\'historique, puis Suivant vers la même fiche : le clic est oublié, pas de transition', () => {
+    const a = accueil();
+    a.document.emettre('click', { target: a.cartes[0] });
+    a.fenetre.emettre('pageswap', depart('http://x/mesprojets#sniper'));
+    a.fenetre.emettre('pageshow', { persisted: true });
+    const e = depart('http://x/mesprojets#sniper');
+    a.fenetre.emettre('pageswap', e);
+    assert.deepEqual([e.viewTransition.sauts, a.cartes[0].style.viewTransitionName], [1, '']);
+});

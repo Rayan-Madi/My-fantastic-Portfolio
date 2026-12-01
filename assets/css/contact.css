@@ -4,6 +4,13 @@
    le visiteur a toujours une adresse.
    ═══════════════════════════════════════════════════════ */
 
+/* Contact ne prend part à aucune transition entre documents (spec 7.1 :
+   seule une vignette de l'accueil devient sa fiche). base.css les autorise
+   pour toutes les pages ; sans cette règle, quitter Contact lançait une
+   transition que la page suivante abandonnait, avec une erreur dans sa
+   console (mesuré au lot 4). */
+@view-transition { navigation: none; }
+
 .contact-page { position: relative; }
 
 #scene {

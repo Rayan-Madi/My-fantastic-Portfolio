@@ -137,6 +137,18 @@ img { max-width: 100%; }
     }
 }
 
+/* La vignette devient la fiche (spec 7.1) : transition entre documents,
+   sans mouvement réduit seulement. Pas de fondu général : seules l'image de
+   la vignette cliquée (vignettes.js) et celle de sa fiche (script du <head>
+   de Projets), nommées proj, se transforment. Toute autre navigation se
+   fait sans animation. */
+@media (prefers-reduced-motion: no-preference) {
+    @view-transition { navigation: auto; }
+}
+::view-transition-old(root),
+::view-transition-new(root) { animation: none; }
+::view-transition-group(proj) { animation-duration: .3s; animation-timing-function: cubic-bezier(.22, .8, .3, 1); }
+
 /* ─── Navigation ───────────────────────────────────────── */
 header {
     position: sticky;

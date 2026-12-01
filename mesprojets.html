@@ -3,7 +3,43 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <script>document.documentElement.classList.add('js');</script>
+    <!-- Transition entre documents (spec 7.1). La règle est dans base.css ; elle est
+         répétée ici, en ligne et en premier, parce que cette page est celle d'arrivée :
+         une fois sur trois, Edge décidait avant que base.css soit appliqué et
+         abandonnait la transition (« opt-in disabled », mesuré au lot 4). -->
+    <style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
+    <script>
+        document.documentElement.classList.add('js');
+        // La vignette de l'accueil devient sa fiche (spec 7.1) : la fiche visée
+        // par l'adresse prend le nom proj avant le premier rendu, et se montre
+        // tout de suite (sinon .js .reveal la cacherait pendant la transition).
+        // Elle est aussi amenée à sa place d'un coup : le navigateur ne défile
+        // vers l'ancre, en douceur, qu'une fois la page chargée, et la vignette
+        // partirait vers une image encore hors de l'écran (mesuré au lot 4).
+        // Une transition sautée ou abandonnée rejette sa promesse ready : la
+        // suite vide évite une erreur dans la console.
+        addEventListener('pagereveal', e => {
+            const vt = e.viewTransition, f = vt && location.hash && document.getElementById(location.hash.slice(1));
+            const media = f && f.querySelector('.project-media');
+            if (!vt) return;
+            vt.ready.catch(() => {});
+            if (!media) return vt.skipTransition();
+            media.style.viewTransitionName = 'proj';
+            f.classList.add('in');
+            f.style.transition = 'none';
+            f.scrollIntoView({ behavior: 'instant' });
+            vt.finished.then(() => { media.style.viewTransitionName = ''; f.style.transition = ''; });
+        });
+        // Au départ de cette page, jamais de transition : seule une vignette
+        // de l'accueil en lance une.
+        addEventListener('pageswap', e => {
+            const vt = e.viewTransition;
+            if (!vt) return;
+            vt.ready.catch(() => {});
+            vt.skipTransition();
+        });
+    </script>
+    <link rel="expect" href="#battle" blocking="render">
     <title>Projets | Rayan Madi</title>
     <link rel="icon" type="image/svg+xml" href="assets/img/favicon.svg">
     <link rel="preconnect" href="https://fonts.googleapis.com">

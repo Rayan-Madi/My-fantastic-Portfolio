@@ -5,9 +5,11 @@
 // @container de largeur (env.container, lu seulement là où il compte),
 // quelques raccourcis (font, flex-flow, place-self, inset, overflow,
 // margin, padding, scroll-margin, scroll-padding, transition, all) et
-// alias logiques (margin-inline, padding-block, inline-size…). Pas de
-// mise en page, pas d'héritage. Toute syntaxe inconnue lève une erreur
-// « non géré » : un test qui échoue bruyamment plutôt qu'une règle ignorée.
+// alias logiques (margin-inline, padding-block, inline-size…). Les
+// pseudo-éléments à argument (::view-transition-old(root)) sont lus et ne
+// visent aucun élément. Pas de mise en page, pas d'héritage. Toute syntaxe
+// inconnue lève une erreur « non géré » : un test qui échoue bruyamment
+// plutôt qu'une règle ignorée.
 import { parseCSS } from './css.mjs';
 
 const isEl = n => n && !n.tag.startsWith('#');
@@ -44,7 +46,7 @@ function parseComplex(sel) {
     return parts;
 }
 
-const SIMPLE = /(\*|[a-z][\w-]*)|\.([\w-]+)|#([\w-]+)|\[\s*([\w-]+)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([\w-]+))\s*)?\]|::([\w-]+)|:([\w-]+)(?:\(((?:[^()]|\([^()]*\))*)\))?/iy;
+const SIMPLE = /(\*|[a-z][\w-]*)|\.([\w-]+)|#([\w-]+)|\[\s*([\w-]+)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([\w-]+))\s*)?\]|::([\w-]+)(?:\([^()]*\))?|:([\w-]+)(?:\(((?:[^()]|\([^()]*\))*)\))?/iy;
 
 const LEGACY = /^(before|after|first-line|first-letter)$/i;   // :before = ::before
 

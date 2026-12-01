@@ -110,6 +110,16 @@ test('cascade : spécificité', () => {
     assert.deepEqual(specificity('*'), [0, 0, 0]);
 });
 
+test('cascade : pseudo-élément à argument (::view-transition-old(root)) lu, jamais appliqué à un élément', () => {
+    const doc = parseHTML('<html><body><p class="a">x</p></body></html>');
+    const [html] = byTag(doc, 'html'), [p] = byTag(doc, 'p');
+    assert.equal(matches(html, '::view-transition-old(root)'), false);
+    assert.equal(matches(p, 'p::view-transition-new(*)'), false);
+    assert.deepEqual(specificity('::view-transition-group(proj)'), [0, 0, 1]);
+    const rules = parseCSS('::view-transition-new(root) { animation: none; } p { color: red; }');
+    assert.equal(cascaded(rules, p, 'color', { width: 1440 }), 'red');
+});
+
 test('cascade : :target vise l\'élément dont l\'id est le fragment de l\'adresse', () => {
     const doc = parseHTML(`<html class="js"><body><article class="reveal" id="battle">b</article>
         <article class="reveal" id="femed">f</article><article class="reveal">sans id</article></body></html>`);
