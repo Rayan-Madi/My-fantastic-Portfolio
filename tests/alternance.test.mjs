@@ -22,7 +22,10 @@ import { parseMarkdown, inline } from './helpers/markdown.mjs';
    reste fixe : ni pulsation ni halo. La pastille est masquée sous 980 px :
    elle est lue à 1024 et 1440 px. */
 const PASTILLE = 'En alternance · Maestro Media';
-const PARCOURS = 'index.html#parcours';
+// Depuis l'accueil, l'ancre seule : « index.html#parcours » y est une autre
+// adresse que « / », et le navigateur rechargeait la page avant de défiler
+// (revue finale du lot 3, mesuré dans Edge depuis l'adresse canonique).
+const PARCOURS = page => page === 'index.html' ? '#parcours' : 'index.html#parcours';
 const LARGES = [1024, 1440];
 
 const fondDe = (rules, el, width) => cascaded(rules, el, 'background-color', { width }) ?? cascaded(rules, el, 'background', { width });
@@ -41,7 +44,7 @@ export function ecartsPastille(page, doc = loadPage(page), rules = pageRules(doc
     // var(--x) remplacées par leur valeur sur :root (jetons de base.css).
     const resolue = (v, width) => resoudre(rules, html, v, width);
     if (norm(text(a)) !== PASTILLE) out.push(`${page} : « ${norm(text(a))} »`);
-    if (a.attrs.href !== PARCOURS) out.push(`${page} : mène à ${a.attrs.href}`);
+    if (a.attrs.href !== PARCOURS(page)) out.push(`${page} : mène à ${a.attrs.href}`);
     const { point, ecarts } = pointDEtat(a, 'la pastille');
     out.push(...ecarts.map(e => `${page} : ${e}`));
     if (rules.some(r => r.selectors.some(s => /\.nav-status::?before/.test(s)))) out.push(`${page} : .nav-status::before encore là (ancien point vert)`);
@@ -135,8 +138,11 @@ test('témoin : point montré aux lecteurs d\'écran, point après le texte, pas
         '<span class="status-dot"></span>En alternance · Maestro Media')), ['index.html : point sans aria-hidden="true"']);
     assert.deepEqual(avecPage(s => s.replace('<span class="status-dot" aria-hidden="true"></span>En alternance · Maestro Media',
         'En alternance · Maestro Media<span class="status-dot" aria-hidden="true"></span>')), ['index.html : le point doit précéder le texte']);
-    assert.deepEqual(avecPage(s => s.replace('class="nav-status" href="index.html#parcours"', 'class="nav-status" href="contact.html"')),
+    assert.deepEqual(avecPage(s => s.replace('class="nav-status" href="#parcours"', 'class="nav-status" href="contact.html"')),
         ['index.html : mène à contact.html']);
+    // Sur l'accueil, la pastille qui nomme sa propre page recharge le document.
+    assert.deepEqual(avecPage(s => s.replace('class="nav-status" href="#parcours"', 'class="nav-status" href="index.html#parcours"')),
+        ['index.html : mène à index.html#parcours']);
 });
 
 /* ─── Contact et métadonnées ───────────────────────────────

@@ -17,6 +17,41 @@ for (const page of pages) {
     });
 }
 
+/* Revue finale du lot 3 : une ancre de la page courante s'écrit « #x ».
+   Écrite « index.html#x » sur l'accueil, elle désigne une autre adresse que
+   « / », l'adresse canonique du site : au clic, le navigateur chargeait un
+   autre document (page rechargée du haut, galaxie réinitialisée, barre
+   d'adresse en /index.html) avant de défiler. Mesuré dans Edge : depuis
+   « / », nouveau document ; depuis /index.html, simple défilement. Vaut
+   pour chaque page et pour chaque façon de se nommer soi-même (« ./ »,
+   « / », racine du site pour l'accueil). */
+export function ancresParSonNom(page, doc = loadPage(page)) {
+    // Chemin avant le « # », sans « ./ » ni « / » en tête : « / » et « ./ »
+    // (chemin vide une fois nettoyé) sont la racine du site, donc l'accueil.
+    const chemin = href => href.split('#')[0].replace(/^\.?\//, '');
+    const soi = new Set([page, ...(page === 'index.html' ? [''] : [])]);
+    return localRefs(doc).filter(r => r.attr === 'href' && r.value.includes('#') && r.value.split('#')[0] !== '' && soi.has(chemin(r.value)))
+        .map(r => r.value);
+}
+
+for (const page of PAGES) {
+    test(`${page} : une ancre de la page elle-même s'écrit « #x », sans le nom de la page (sinon le navigateur recharge)`, () => {
+        assert.deepEqual(ancresParSonNom(page), []);
+    });
+}
+
+test('témoin : ancre de l\'accueil écrite index.html#parcours, ./index.html#parcours, /#parcours ou ./#parcours, signalée ; vers une autre page, ou #parcours seul, non', () => {
+    const src = readText('index.html');
+    const avec = href => {
+        const casse = src.replace('class="nav-status" href="#parcours"', `class="nav-status" href="${href}"`);
+        assert.notEqual(casse, src, 'le défaut doit modifier la page');
+        return ancresParSonNom('index.html', parseHTML(casse));
+    };
+    for (const href of ['index.html#parcours', './index.html#parcours', '/index.html#parcours', '/#parcours', './#parcours']) assert.deepEqual(avec(href), [href]);
+    assert.deepEqual(avec('mesprojets.html#sniper'), []);
+    assert.deepEqual(ancresParSonNom('mesprojets.html', parseHTML('<a href="mesprojets.html#battle">x</a><a href="index.html#parcours">y</a><a href="#femed">z</a>')), ['mesprojets.html#battle']);
+});
+
 // Prototypes (non publiés, ouverts depuis proto/) : leurs liens relatifs
 // partent de proto/. Un lien absolu (« / ») y serait lu depuis proto/ et
 // signalé à tort : un échec bruyant, jamais un oubli muet.

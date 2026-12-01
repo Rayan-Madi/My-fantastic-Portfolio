@@ -103,7 +103,9 @@ export function ecartsHeros(doc = loadPage('index.html'), rules = pageRules(doc)
     if (!a) out.push('pas de p.hero-status avec un lien juste après l\'accroche');
     else {
         if (lu(a) !== ETAT) out.push(`ligne d'état « ${lu(a)} »`);
-        if (a.attrs.href !== 'index.html#parcours') out.push(`ligne d'état vers ${a.attrs.href}`);
+        // Ancre seule : « index.html#parcours », depuis « / », rechargeait la
+        // page avant de défiler (revue finale du lot 3).
+        if (a.attrs.href !== '#parcours') out.push(`ligne d'état vers ${a.attrs.href}`);
         // Point orange décoratif devant le texte, le même que dans la barre
         // (même structure : helpers/point.mjs ; mêmes valeurs dans la cascade).
         const { point, ecarts } = pointDEtat(a, 'le lien');
@@ -159,7 +161,7 @@ export function ecartsCarte(doc = loadPage('index.html'), rules = pageRules(doc)
     return out;
 }
 
-test('héros : sur-titre de 13 px au moins avant le h1, accroche validée, ligne d\'état vers le Parcours visible à toutes les largeurs, avec son point orange de 6 px, l\'un et l\'autre à 4,5:1 sur les halos du fond, boutons inchangés', () => {
+test('héros : sur-titre de 13 px au moins avant le h1, accroche validée, ligne d\'état vers le Parcours (ancre seule) visible à toutes les largeurs, avec son point orange de 6 px, l\'un et l\'autre à 4,5:1 sur les halos du fond, boutons inchangés', () => {
     assert.deepEqual(ecartsHeros(), []);
 });
 
@@ -266,6 +268,8 @@ test('témoin : lien de la ligne d\'état qui n\'est plus un conteneur flex (poi
     assert.deepEqual(sansDuLien('color: #a8b2c0;'), partout(SANS_COULEUR));
     // Couleur demandée au parent (color: inherit) : lue chez lui.
     assert.deepEqual(avecCss('.hero-status { color: #5f6b7a; } .hero-status a { color: inherit; }'), partout('ligne d\'état à 2.14:1 sur le plus clair des halos du fond'));
+    // Ancre de la page écrite avec son nom : le navigateur recharge depuis « / ».
+    assert.deepEqual(avecPage('<a href="#parcours"><span class="status-dot"', '<a href="index.html#parcours"><span class="status-dot"'), ['ligne d\'état vers index.html#parcours']);
     // Les trois règles de la ligne retirées : les deux défauts à la fois.
     const REGLES = /^\.hero-status[^{]*\{[^}]*\}\r?\n/gm;
     assert.equal(readText(ACCUEIL_CSS).match(REGLES)?.length, 3, 'trois règles .hero-status dans la feuille');
