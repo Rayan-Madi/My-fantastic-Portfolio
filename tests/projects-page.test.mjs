@@ -358,7 +358,9 @@ const MISE_EN_PAGE = [
     ['dt', 'line-height', '1.9', '1.9'],
     ['dt', 'letter-spacing', '.1em', '.1em'],
     ['dt', 'text-transform', 'uppercase', 'uppercase'],
-    ['dt', 'color', 'var(--muted)', 'var(--muted)'],
+    // Gris des entrées, pas --muted : le libellé passe sur le halo turquoise du
+    // fond en défilant (3,91:1 mesuré dans Edge, revue finale du lot 3).
+    ['dt', 'color', '#a8b2c0', '#a8b2c0'],
     ['dd', 'margin-left', '0', '0'],
     ['dd', 'margin-bottom', '0', '10px'],
     ['dd', 'font-size', '13.5px', '13.5px'],
@@ -461,11 +463,11 @@ const DEFAUTS_CSS = [
         ['1440 px, .page-intro : max-width = undefined, attendu 60ch'], []],
     ['règle des libellés retirée (police, taille et couleur du body)', remplace(/\.project-facts dt \{[^}]*\}/, ''), place,
         ['1440 px, dt : font-family = var(--sans), attendu var(--mono)', '375 px, dt : font-size = 15px, attendu 11px',
-            '1440 px, dt : text-transform = undefined, attendu uppercase', '1440 px, dt : color = var(--text), attendu var(--muted)'], []],
+            '1440 px, dt : text-transform = undefined, attendu uppercase', '1440 px, dt : color = var(--text), attendu #a8b2c0'], []],
     ['libellés sans capitales', remplace(/(\.project-facts dt \{[^}]*?)\s*text-transform: uppercase;/, '$1'), place,
         ['375 px, dt : text-transform = undefined, attendu uppercase', '1440 px, dt : text-transform = undefined, attendu uppercase'], []],
-    ['libellés dans la couleur du texte (contrastée, mais pas celle du brief)', remplace(/(\.project-facts dt \{[^}]*?)color: var\(--muted\);/, '$1color: var(--text);'), place,
-        ['1440 px, dt : color = var(--text), attendu var(--muted)'], []],
+    ['libellés dans la couleur du texte (contrastée, mais pas celle du brief)', remplace(/(\.project-facts dt \{[^}]*?)color: #a8b2c0;/, '$1color: var(--text);'), place,
+        ['1440 px, dt : color = var(--text), attendu #a8b2c0'], []],
     ['libellés dans la police du texte', remplace(/(\.project-facts dt \{[^}]*?)var\(--mono\)/, '$1var(--sans)'), place,
         ['1440 px, dt : font-family = var(--sans), attendu var(--mono)'], []],
     ['libellés en graisse 400', remplace('font: 600 11px/1.9 var(--mono);', 'font: 400 11px/1.9 var(--mono);'), place,
@@ -511,7 +513,7 @@ const SANS_EFFET = [
     line-height: 1.9;
     letter-spacing: .1em;
     text-transform: uppercase;
-    color: rgb(${rgb(valeurDe('--muted')).join(', ')});
+    color: rgb(168, 178, 192);
 }`)],
     ['taille du libellé redonnée en font-size après le raccourci',
         remplace('font: 600 11px/1.9 var(--mono);', 'font: 600 10px/1.9 var(--mono);\n    font-size: 11px;')],

@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadPage, parseHTML, byClass, byTag, hasClass, readText, text } from './helpers/html.mjs';
-import { pageRules, rulesFor } from './helpers/css.mjs';
+import { pageRules } from './helpers/css.mjs';
 import { cascaded } from './helpers/cascade.mjs';
 import { herite, resoudre } from './helpers/valeurs.mjs';
 import { pointDEtat, pointEcrase } from './helpers/point.mjs';
-import { rgb, rgba, composer, contraste, luminance } from './helpers/couleurs.mjs';
+import { fondsDesHalos } from './helpers/fond.mjs';
+import { rgb, contraste, luminance } from './helpers/couleurs.mjs';
 import { textesLus } from './helpers/textes.mjs';
 
 /* Spec 5.1 et 5.2 : premier écran de l'accueil. Textes mot pour mot ;
@@ -61,44 +62,23 @@ function couleur(rules, el, width) {
    clair du halo turquoise du fond fixe (body::before de base.css). Les
    jetons tiennent 4,5:1 sur --bg et --surface (spec 8.1), pas sur ce halo :
    en var(--muted), le sur-titre tombait à 3,95:1 dans Edge, sur un fond
-   mesuré jusqu'à rgb(31, 58, 67). Sans mise en page, le test retient le
-   pire : le centre de chaque halo (premier arrêt de chaque radial-gradient)
-   posé sur l'arrêt le plus clair du dégradé de base, soit rgb(31, 60, 71)
-   pour le halo turquoise. Toute autre forme de fond lève une erreur. */
-const COULEURS = /rgba?\([^)]*\)|#[0-9a-f]{3,6}\b/gi;
-function fondsDesHalos(rules) {
-    const fonds = rulesFor(rules, 'body::before').filter(r => r.decls.background !== undefined);
-    if (fonds.length !== 1 || fonds[0].at.length) throw new Error('un seul fond attendu pour body::before, hors @media');
-    const couches = [];
-    let niveau = 0, couche = '';
-    for (const ch of fonds[0].decls.background) {
-        if (ch === '(') niveau++;
-        if (ch === ')') niveau--;
-        if (ch === ',' && niveau === 0) { couches.push(couche.trim()); couche = ''; } else couche += ch;
-    }
-    couches.push(couche.trim());
-    const halos = couches.filter(c => c.startsWith('radial-gradient(')).map(c => rgba((c.match(COULEURS) ?? [''])[0]));
-    const base = couches.filter(c => c.startsWith('linear-gradient(')).flatMap(c => (c.match(COULEURS) ?? ['']).map(rgb));
-    if (!halos.length || !base.length || halos.length + 1 !== couches.length || [...halos, ...base].includes(null)) {
-        throw new Error(`fond de body::before non géré : ${fonds[0].decls.background}`);
-    }
-    const clair = base.reduce((a, b) => luminance(a) >= luminance(b) ? a : b);
-    return halos.map(h => composer(h, clair));
-}
+   mesuré jusqu'à rgb(31, 58, 67). Le pire fond du modèle (centre de chaque
+   halo sur l'arrêt le plus clair du dégradé) : helpers/fond.mjs, partagé
+   depuis la revue finale du lot 3 avec tests/contraste-fond.test.mjs, qui
+   l'applique à tous les textes des trois pages. */
 // Ce qui fait du point de la ligne d'état le même que celui de la barre,
 // dont alternance.test.mjs garde la couleur (orange, 3:1), la taille (6 px,
 // rond) et la fixité (ni pulsation ni halo).
 const ASPECT_DU_POINT = ['background', 'background-color', 'width', 'height', 'border-radius', 'opacity', 'animation', 'animation-name', 'box-shadow'];
 
 export function ecartsHeros(doc = loadPage('index.html'), rules = pageRules(doc)) {
-    const out = [];
+    const out = [], halos = fondsDesHalos(rules);
     const [hero] = byClass(doc, 'hero'), [h1] = byTag(hero, 'h1');
     const freres = elements(h1.parent), i = freres.indexOf(h1);
     const [surTitre, lead, ligne] = [freres[i - 1], freres[i + 1], freres[i + 2]];
     if (!surTitre || !hasClass(surTitre, 'hero-kicker')) out.push('pas de p.hero-kicker juste avant le h1');
     else {
         if (lu(surTitre) !== SUR_TITRE) out.push(`sur-titre « ${lu(surTitre)} »`);
-        const halos = fondsDesHalos(rules);
         for (const w of LARGEURS) {
             if (taille(rules, surTitre, w) < 13) out.push(`${w} px : sur-titre à ${taille(rules, surTitre, w)} px`);
             const encre = couleur(rules, surTitre, w), r = Math.min(...halos.map(fond => contraste(encre, fond)));
@@ -145,13 +125,14 @@ export function ecartsHeros(doc = loadPage('index.html'), rules = pageRules(doc)
                 // Lisible : un lien ne reçoit pas la couleur de son parent
                 // (sans la sienne, le bleu souligné du navigateur, 1,91:1
                 // sur --bg). Il déclare donc la sienne, à 4,5:1 au moins sur
-                // --bg : pas sur les halos comme le sur-titre, la ligne en
-                // est sortie au chargement (au pire 5,26:1 mesuré dans Edge,
-                // à 320 px, pour 5,92:1 sur --bg).
+                // les halos du fond, comme le sur-titre. Sortie des halos au
+                // chargement (5,26:1 au pire en --muted), la ligne y passe
+                // dès que la page défile de 100 à 400 px : 3,99:1 mesuré
+                // dans Edge en --muted (revue finale du lot 3).
                 if (cascaded(rules, a, 'color', { width: w }) === undefined) out.push(`${ou} : ligne d'état sans couleur déclarée sur le lien (bleu par défaut du navigateur)`);
                 else {
-                    const r = contraste(couleur(rules, a, w), rgb(resoudre(rules, html, 'var(--bg)', w)));
-                    if (r < 4.5) out.push(`${ou} : ligne d'état à ${r.toFixed(2)}:1 sur --bg`);
+                    const encre = couleur(rules, a, w), r = Math.min(...halos.map(fond => contraste(encre, fond)));
+                    if (r < 4.5) out.push(`${ou} : ligne d'état à ${r.toFixed(2)}:1 sur le plus clair des halos du fond`);
                 }
                 if (!point) continue;
                 // Point visible : ni masqué, ni écrasé (son lien, conteneur
@@ -178,7 +159,7 @@ export function ecartsCarte(doc = loadPage('index.html'), rules = pageRules(doc)
     return out;
 }
 
-test('héros : sur-titre de 13 px au moins avant le h1, à 4,5:1 sur les halos du fond, accroche validée, ligne d\'état vers le Parcours visible à toutes les largeurs, à 4,5:1 sur --bg, avec son point orange de 6 px, boutons inchangés', () => {
+test('héros : sur-titre de 13 px au moins avant le h1, accroche validée, ligne d\'état vers le Parcours visible à toutes les largeurs, avec son point orange de 6 px, l\'un et l\'autre à 4,5:1 sur les halos du fond, boutons inchangés', () => {
     assert.deepEqual(ecartsHeros(), []);
 });
 
@@ -227,11 +208,15 @@ test('témoin : sur-titre en var(--muted) (3,95:1 mesuré dans Edge), ou halo tu
     assert.deepEqual(avecCss('.hero-kicker { color: var(--muted); }'), LARGEURS.map(w => `${w} px : sur-titre à 3.83:1 sur le plus clair des halos du fond`));
     const doc = loadPage('index.html'), base = readText(BASE_CSS), fort = base.replace('rgba(53, 214, 232, .17)', 'rgba(53, 214, 232, .30)');
     assert.notEqual(fort, base, 'le défaut doit modifier la feuille');
-    assert.deepEqual(ecartsHeros(doc, pageRules(doc, { [BASE_CSS]: fort })), LARGEURS.map(w => `${w} px : sur-titre à 3.88:1 sur le plus clair des halos du fond`));
+    // Sur-titre et ligne d'état ont le même gris : le halo renforcé les fait tomber ensemble.
+    assert.deepEqual(ecartsHeros(doc, pageRules(doc, { [BASE_CSS]: fort })), [...LARGEURS.map(w => `${w} px : sur-titre à 3.88:1 sur le plus clair des halos du fond`),
+        ...partout('ligne d\'état à 3.88:1 sur le plus clair des halos du fond')]);
     // Le modèle n'est pas plus optimiste que la mesure : fond le plus clair
-    // relevé derrière le sur-titre dans Edge, rgb(31, 58, 67) à 1024 px.
+    // relevé dans Edge derrière le sur-titre, rgb(31, 58, 67) à 1024 px, et
+    // derrière un texte posé sur le fond d'ambiance, toutes pages et
+    // positions de défilement confondues, rgb(31, 59, 68) (revue finale).
     const modele = fondsDesHalos(pageRules(doc)).reduce((a, b) => luminance(a) >= luminance(b) ? a : b);
-    assert.ok(luminance(modele) >= luminance([31, 58, 67]), `fond du modèle : rgb(${modele.map(Math.round)})`);
+    for (const mesure of [[31, 58, 67], [31, 59, 68]]) assert.ok(luminance(modele) >= luminance(mesure), `fond du modèle : rgb(${modele.map(Math.round)})`);
 });
 
 test('témoin : sur-titre sans text-wrap: balance (« STACK » seul sur sa ligne à 320 px), deux-points de l\'accroche après une espace sécable, signalés', () => {
@@ -270,14 +255,17 @@ const sansDuLien = decl => avecFeuille(s => s.replace(LIEN, regle => regle.repla
 const ECRASE = display => `point de la ligne d'état écrasé (display: ${display} sur le lien, flex ou inline-flex attendu)`;
 const SANS_COULEUR = 'ligne d\'état sans couleur déclarée sur le lien (bleu par défaut du navigateur)';
 
-test('témoin : lien de la ligne d\'état qui n\'est plus un conteneur flex (point écrasé), sans couleur à lui ou sous 4,5:1 sur --bg, signalés avec et sans JS', () => {
+test('témoin : lien de la ligne d\'état qui n\'est plus un conteneur flex (point écrasé), sans couleur à lui ou sous 4,5:1 sur les halos du fond (--muted d\'avant la revue finale compris), signalés avec et sans JS', () => {
     assert.deepEqual(avecCss('.hero-status a { display: inline; }'), partout(ECRASE('inline')));
     assert.deepEqual(sansDuLien('display: inline-flex;'), partout(ECRASE('aucun')));
     // #5f6b7a : --dim avant la tâche 7, 3,31:1 sur --bg.
-    assert.deepEqual(avecCss('.hero-status a { color: #5f6b7a; }'), partout('ligne d\'état à 3.31:1 sur --bg'));
-    assert.deepEqual(sansDuLien('color: var(--muted);'), partout(SANS_COULEUR));
+    assert.deepEqual(avecCss('.hero-status a { color: #5f6b7a; }'), partout('ligne d\'état à 2.14:1 sur le plus clair des halos du fond'));
+    // --muted, sa couleur avant la revue finale : 5,92:1 sur --bg, mais
+    // 3,99:1 mesuré dans Edge sur le halo turquoise, en défilant.
+    assert.deepEqual(avecCss('.hero-status a { color: var(--muted); }'), partout('ligne d\'état à 3.83:1 sur le plus clair des halos du fond'));
+    assert.deepEqual(sansDuLien('color: #a8b2c0;'), partout(SANS_COULEUR));
     // Couleur demandée au parent (color: inherit) : lue chez lui.
-    assert.deepEqual(avecCss('.hero-status { color: #5f6b7a; } .hero-status a { color: inherit; }'), partout('ligne d\'état à 3.31:1 sur --bg'));
+    assert.deepEqual(avecCss('.hero-status { color: #5f6b7a; } .hero-status a { color: inherit; }'), partout('ligne d\'état à 2.14:1 sur le plus clair des halos du fond'));
     // Les trois règles de la ligne retirées : les deux défauts à la fois.
     const REGLES = /^\.hero-status[^{]*\{[^}]*\}\r?\n/gm;
     assert.equal(readText(ACCUEIL_CSS).match(REGLES)?.length, 3, 'trois règles .hero-status dans la feuille');

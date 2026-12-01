@@ -19,11 +19,13 @@ html:not(.js) #scene { display: none; }
 
 .page-head-inner { position: relative; z-index: 2; padding: 38px 0 34px; }
 .page-head h1 { font-size: clamp(26px, 3.4vw, 34px); margin: 0 0 6px; }
+/* Gris de la phrase d'introduction, pas --muted : la ligne est posée, dès
+   le chargement, sur le halo turquoise du fond (3,93:1 mesuré dans Edge). */
 .page-head .count {
     margin: 0;
     font: 500 11px/1 var(--mono);
     letter-spacing: .12em;
-    color: var(--muted);
+    color: #a8b2c0;
 }
 
 /* ─── Fiche projet ─────────────────────────────────────── */
@@ -112,10 +114,14 @@ html:not(.js) .play-demo { display: none; }
     background: rgba(20, 23, 28, .97);   /* sur l'image : 4,5:1 même sur du blanc */
 }
 
+/* Sur-titre et libellés de la fiche, posés à même le fond d'ambiance : en
+   défilant, ils passent sur le halo turquoise, où --dim tombait à 3,31:1 et
+   --muted à 3,91:1 (mesuré dans Edge). Gris des entrées (5,42:1 au pire) ;
+   la chasse fixe en capitales les en distingue toujours. */
 .project-kicker {
     font: 600 11px/1 var(--mono);
     letter-spacing: .14em;
-    color: var(--dim);
+    color: #a8b2c0;
     margin: 0 0 9px;
 }
 .project-body h2 { font-size: 25px; margin: 0 0 10px; }
@@ -130,7 +136,7 @@ html:not(.js) .play-demo { display: none; }
     font: 600 11px/1.9 var(--mono);
     letter-spacing: .1em;
     text-transform: uppercase;
-    color: var(--muted);
+    color: #a8b2c0;
 }
 .project-facts dd {
     margin: 0;
@@ -183,7 +189,7 @@ html:not(.js) .play-demo { display: none; }
     border-radius: 13px;
     font: 600 11px/1 var(--mono);
     letter-spacing: .1em;
-    color: var(--muted);
+    color: #a8b2c0;   /* à même le fond d'ambiance : pas --muted (3,8:1 sur un halo) */
     text-decoration: none;
     transition: color .25s var(--ease), border-color .25s var(--ease);
 }

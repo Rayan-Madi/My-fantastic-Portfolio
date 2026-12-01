@@ -11,6 +11,13 @@
     --line-2:  #3a424e;
     --text:    #e6e9ee;
     --muted:   #8b95a3;
+    /* --muted, --dim et --accent tiennent 4,5:1 sur --bg et --surface, pas
+       sur les halos du fond d'ambiance (body::before, plus bas), où le fond
+       peint monte à rgb(31, 59, 68) : --muted y tombe à 3,9:1, --dim et
+       --accent à 3,3:1. Un petit texte posé à même ce fond prend donc
+       #a8b2c0 (5,4:1 au pire), une date du Parcours #f985a1 ; ces trois
+       jetons restent aux fonds opaques ou assez couverts (pastilles, cartes,
+       barre). Gardé par tests/contraste-fond.test.mjs. */
     --dim:     #7d8897;   /* 5,00:1 sur --bg, 4,54:1 sur --surface (spec 5.4) */
     --accent:  #f5436f;   /* 4,60:1 sur --surface, 5,06:1 sur --bg (spec 5.4) */
     --cyan:    #35d6e8;
@@ -365,10 +372,10 @@ footer { border-top: 1px solid #22272f; padding: 22px 0; margin-top: auto; flex:
     gap: 14px;
     flex-wrap: wrap;
     font: 400 13px/1.6 var(--sans);
-    color: var(--dim);
+    color: #a8b2c0;   /* posé à même le fond d'ambiance : pas --dim (3,2:1 sur un halo) */
 }
 .footer-links { display: flex; gap: 18px; }
-.footer-links a { color: var(--dim); text-decoration: none; transition: color .25s var(--ease); }
+.footer-links a { color: #a8b2c0; text-decoration: none; transition: color .25s var(--ease); }
 .footer-links a:hover { color: var(--accent); }
 
 ::selection { background: rgba(244, 63, 110, .3); color: #fff; }
