@@ -4,7 +4,7 @@ import { readdirSync } from 'node:fs';
 import { EXTERNAL, PAGES, ROOT, all, byTag, descendants, hasClass, loadPage, norm, readText, text } from './helpers/html.mjs';
 import { jetons, pageRules, parseCSS } from './helpers/css.mjs';
 import { cascaded } from './helpers/cascade.mjs';
-import { herite, resoudre } from './helpers/valeurs.mjs';
+import { herite, lecteur, resoudre } from './helpers/valeurs.mjs';
 import { rgb, contraste } from './helpers/couleurs.mjs';
 
 /* Spec 5.4 : lisibilité. Les quatre pages du site et ce qu'elles chargent. */
@@ -184,4 +184,59 @@ test('témoin : raccourci font à 10 px signalé, taille en em non gérée signa
         'essai.css : .d, 8 px',
         'essai.css : .e, 9 px'
     ]);
+});
+
+/* ─── Étiquettes en chasse fixe sur deux lignes ────────────
+   Revue finale du lot 3 : passées de 10 et 9,5 px à 11 px sans toucher à
+   leur interligne de 1, la ligne de compte de Projets et le sur-titre de la
+   fiche FEMED tenaient sur deux lignes collées (11 px d'une ligne à l'autre,
+   3 px entre les capitales) à 360 px, et à 375 px avec une police à chasse
+   de 0,6 em (celle des téléphones ; Consolas, sous Windows, fait 0,55 em).
+   Modèle, sans mise en page : tout texte en var(--mono) plus large que la
+   colonne d'un écran de 320 px (276 px entre les gouttières de 22 px), à
+   0,6 em par caractère plus l'espacement des lettres, peut passer sur deux
+   lignes sur un téléphone ; son interligne doit alors valoir 1,3 au moins.
+   Un texte en white-space: nowrap ne se coupe pas. */
+const CHASSE = 0.6, COLONNE_ETROITE = 320 - 2 * 22, INTERLIGNE_MIN = 1.3, ECRAN = 320;
+const enPx = (v, em) => {
+    const m = /^(-?\d*\.?\d+)(px|em)?$/.exec(v);
+    if (!m || (m[2] === undefined && Number(m[1]) !== 0)) throw new Error(`longueur non gérée : ${v}`);
+    return Number(m[1]) * (m[2] === 'em' ? em : 1);
+};
+
+export function lignesCollees(pages = PAGES.map(p => [p, loadPage(p)]), remplace = {}) {
+    const out = [];
+    for (const [page, doc] of pages) {
+        const { recu } = lecteur(pageRules(doc, remplace)), [body] = byTag(doc, 'body');
+        const lire = (el, prop, defaut) => recu(el, prop, ECRAN)?.v ?? defaut;
+        for (const el of descendants(body)) {
+            const texte = norm(el.children.filter(c => c.tag === '#text').map(c => c.text).join(' '));
+            if (!texte || !lire(el, 'font-family', '').includes('var(--mono)') || lire(el, 'white-space', 'normal') === 'nowrap') continue;
+            const taille = enPx(lire(el, 'font-size', '16px'), 16), espace = enPx(lire(el, 'letter-spacing', '0'), taille);
+            const largeur = [...texte].length * (CHASSE * taille + espace);
+            if (largeur <= COLONNE_ETROITE) continue;
+            const declare = lire(el, 'line-height', 'normal');
+            const interligne = declare === 'normal' ? 1.2 : /^\d*\.?\d+$/.test(declare) ? Number(declare) : enPx(declare, taille) / taille;
+            if (!(interligne >= INTERLIGNE_MIN)) out.push(`${page} : « ${texte} » (${Math.round(largeur)} px en chasse fixe pour ${COLONNE_ETROITE} px), interligne ${declare}`);
+        }
+    }
+    return out;
+}
+
+test('aucune étiquette en chasse fixe assez longue pour passer sur deux lignes sur un téléphone ne garde un interligne de 1', () => {
+    assert.deepEqual(lignesCollees(), []);
+});
+
+test('témoin : ligne de compte et sur-titres de Projets remis à l\'interligne de 1 (lot 3 avant la revue), signalés ; en nowrap, non', () => {
+    const PROJETS = 'assets/css/projets.css', src = readText(PROJETS);
+    const page = [['mesprojets.html', loadPage('mesprojets.html')]];
+    const serre = `${src}\n.page-head .count { font: 500 11px/1 var(--mono); }\n.project-kicker { font: 600 11px/1 var(--mono); }\n`;
+    assert.deepEqual(lignesCollees(page, { [PROJETS]: serre }), [
+        'mesprojets.html : « 5 PROJETS · 3 DÉMOS VIDÉO · 1 EN PRODUCTION » (341 px en chasse fixe pour 276 px), interligne 1',
+        'mesprojets.html : « JEU 3D · CAMPAGNE ET MULTIJOUEUR 1V1 » (293 px en chasse fixe pour 276 px), interligne 1',
+        'mesprojets.html : « ASSISTANT VOCAL · FORK DE MARK-XLIX » (285 px en chasse fixe pour 276 px), interligne 1',
+        'mesprojets.html : « STAGE · ONG INTERNATIONALE · EN PRODUCTION » (342 px en chasse fixe pour 276 px), interligne 1',
+        'mesprojets.html : « PLATEFORME TEMPS RÉEL · PROJET SOLO » (285 px en chasse fixe pour 276 px), interligne 1'
+    ]);
+    assert.deepEqual(lignesCollees(page, { [PROJETS]: `${serre}.page-head .count, .project-kicker { white-space: nowrap; }\n` }), []);
 });
