@@ -171,11 +171,14 @@ function placerBulle() {
 }
 
 // Marche (FLIP, 400 ms en CSS), instantanée en mouvement réduit.
-function aller(appliquer) {
+function aller(appliquer, deja) {
     const a = boite.getBoundingClientRect();
+    appliquer();
+    // Vers une cible : s'il y est déjà ou y marche, rien n'est coupé ni relancé.
+    const p = boite.getBoundingClientRect();
+    if (deja && a.left === p.left && a.top === p.top) return placerBulle();
     boite.style.transition = 'none';
     boite.style.transform = '';
-    appliquer();
     placerBulle();
     const b = boite.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
     if (reduit() || !a.width || (!dx && !dy)) return (boite.style.transition = '');
@@ -201,7 +204,7 @@ function suivre(sel) {
         if (e || scrollY === y) removeEventListener('scrollend', go);
         clearTimeout(minuteurs.defile);
         if (cibleSel !== sel) return;
-        aller(() => placer(c));
+        aller(() => placer(c), 1);
         suivi ||= new ResizeObserver(replacer);
         suivi.observe(c);
         suivi.observe(d.documentElement);

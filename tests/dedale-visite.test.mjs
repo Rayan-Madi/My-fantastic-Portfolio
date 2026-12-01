@@ -80,6 +80,14 @@ const parcoursSousLaBarre = `(() => {
 // une minuterie posée après elles sonne après elles. Attente d'un état, pas une pause.
 const minuteriesPassees = () => edge.ev('new Promise(fin => setTimeout(() => setTimeout(fin)))');
 const LIGHTBOX_OUVERTE = `document.getElementById('video-lightbox').open`;
+// Échap sur la lightbox ouverte, attendu jusqu'à son événement close : l'attribut open tombe d'abord, close part dans
+// une tâche suivante (parfois après les minuteries sans délai), et c'est lui qui rend le focus au bouton de la page.
+// L'écouteur posé ici passe après ceux de la lightbox et de Dédale.
+async function fermerLightbox() {
+    await edge.ev(`window.__close = false; document.getElementById('video-lightbox').addEventListener('close', () => { window.__close = true; }, { once: true })`);
+    await edge.touche('Escape');
+    await edge.attendre('window.__close', 'événement close de la lightbox');
+}
 // Le visiteur fait défiler la page pendant une étape : nombre de fois où Dédale a été replacé (mode, côté ou marche
 // réécrits) quand ce défilement finit. À côté d'une cible, il la suit sans JavaScript (6.5) : 0 attendu.
 const replaceAuDefilement = () => edge.ev(`new Promise(fin => {
@@ -182,8 +190,7 @@ test('« Voir la démo » : lightbox ouverte, Dédale effacé ; Échap la ferme,
     // Démo suivante ouverte par le visiteur depuis la page, plus par Dédale : à la fermeture, le focus reste à la page.
     await edge.ev(`document.querySelector('#sniper .play-demo').click()`);
     await edge.attendre(LIGHTBOX_OUVERTE, 'lightbox rouverte depuis la page');
-    await edge.touche('Escape');
-    await edge.attendre(`!${LIGHTBOX_OUVERTE}`, 'lightbox refermée');
+    await fermerLightbox();
     await minuteriesPassees();
     assert.equal(await edge.ev(`document.activeElement.className`), 'play-demo', 'le focus n\'est pas repris par Dédale');
 });
@@ -266,7 +273,7 @@ test('au repos, menu ouvert, fenêtre redimensionnée pendant une démo de la pa
     await edge.ev(`window.__resize = 0; addEventListener('resize', () => window.__resize++)`);
     await edge.taille(1440, 600);
     await edge.attendre(`window.__resize > 0 && innerHeight === 600`, 'fenêtre redimensionnée');
-    await edge.touche('Escape');
+    await fermerLightbox();
     await edge.attendre(`!document.getElementById('video-lightbox').open && !document.querySelector('.dedale').hasAttribute('data-efface')`, 'lightbox fermée, Dédale réaffiché');
     // Démo lancée par la page, pas par Dédale : le focus reste au bouton de la page (un vol de focus différé aurait eu lieu).
     await minuteriesPassees();
@@ -425,6 +432,9 @@ test('long défilement (cible à 4000 px) : le repli de 600 ms lance la marche a
     const [fin, departs, ro] = await edge.ev('[window.__fin, window.__marches, window.__ro]');
     // Sans cela le test ne dit rien : sous une charge extrême le repli peut sonner après scrollend (relancer avant de conclure).
     assert.ok(departs.length > 0 && departs[0] < fin, `le repli a lancé la marche avant scrollend (départs à ${departs.map(Math.round)} ms, fin du défilement à ${Math.round(fin)} ms)`);
+    // Au repli la cible est encore trop basse pour la bulle (coin haut) ; à scrollend la place a changé (coin bas) :
+    // Dédale y va en marchant, il n'y est pas posé d'un coup.
+    assert.equal(departs.length, 2, `une marche au repli, une autre à scrollend vers la bonne place (départs à ${departs.map(Math.round)} ms)`);
     // Comme après un défilement court : la bulle tient sous la cible, Dédale est à son coin bas.
     const g = await edge.ev(`(() => {
         const b = document.querySelector('.dedale-robot').getBoundingClientRect(), u = document.querySelector('.dedale-bulle').getBoundingClientRect(), c = document.getElementById('aithan').getBoundingClientRect();
@@ -432,6 +442,104 @@ test('long défilement (cible à 4000 px) : le repli de 600 ms lance la marche a
     })()`);
     assert.deepEqual(g, { dessous: true, coinBas: true, sousLaCible: true, fenetre: [true, true] });
     assert.equal(ro, 1, 'un seul observateur de taille vivant');
+});
+
+// Sondes d'un défilement suivi par le repli puis par scrollend (à poser après SONDES) : transitions de la boîte seule
+// (pas celles du robot) lancées et coupées (__trans), place et décalage de la bulle écrits au départ de chaque marche
+// puis après scrollend (__places, __bulles), instant où les jambes s'arrêtent (__arret).
+const TRACE = `(() => {
+    window.__trans = { transitionrun: 0, transitioncancel: 0 }; window.__places = []; window.__bulles = [];
+    const r = document.querySelector('.dedale'), boite = r.querySelector('.dedale-boite');
+    const noter = () => { window.__places.push([boite.style.left, boite.style.top, r.hasAttribute('data-dessous')].join()); window.__bulles.push(r.style.getPropertyValue('--bulle-y')); };
+    for (const t in window.__trans) boite.addEventListener(t, e => { if (e.target === boite) window.__trans[t]++; });
+    // Minuterie : l'écouteur de Dédale, inscrit après celui-ci, a replacé avant la lecture.
+    addEventListener('scrollend', () => setTimeout(noter));
+    new MutationObserver(() => { if (r.hasAttribute('data-marche')) noter(); else window.__arret = performance.now() - window.__t0; }).observe(r, { attributes: true, attributeFilter: ['data-marche'] });
+})()`;
+
+test('scrollend reçu en pleine marche lancée par le repli, vers la même place : la marche de 400 ms n\'est ni coupée ni relancée', { skip: SANS_EDGE }, async () => {
+    await aEtape('mesprojets.html', 3);
+    assert.equal(await pose('#sniper'), 'cote');
+    // Cible plus haute que l'écran, à 8000 px : sa place (coin haut) ne dépend pas du défilement, et le vrai scrollend
+    // arrive bien après le repli. Deux images après le départ, un scrollend est distribué à la page : l'instant ne doit
+    // rien à la durée du défilement. État noté juste avant : transition de la boîte en cours, défilement pas fini.
+    await edge.ev(`Object.assign(document.getElementById('aithan').style, { marginTop: '8000px', minHeight: '1200px' }); ${SONDES}; ${TRACE};
+        new MutationObserver((_, o) => { o.disconnect(); requestAnimationFrame(() => requestAnimationFrame(() => {
+            window.__vol = [document.querySelector('.dedale-boite').getAnimations().length, window.__fin ?? null];
+            dispatchEvent(new Event('scrollend'));
+        })); }).observe(document.querySelector('.dedale'), { attributes: true, attributeFilter: ['data-marche'] })`);
+    await edge.touche('ArrowRight');
+    await edge.attendre('window.__vol', 'scrollend distribué');
+    assert.equal(await pose('#aithan'), 'cote');
+    const [vol, departs, arret, trans, places] = await edge.ev('[window.__vol, window.__marches, window.__arret, window.__trans, window.__places]');
+    const releve = `départs à ${departs.map(Math.round)} ms, jambes arrêtées à ${Math.round(arret)} ms`;
+    // Sans cela le test ne dit rien (relancer avant de conclure) : marche finie ou défilement fini avant les deux images.
+    assert.deepEqual(vol, [1, null], 'scrollend distribué en pleine marche, avant la fin du défilement');
+    assert.ok(places.length > 1 && new Set(places).size === 1, `même place au repli et à scrollend (${places.join(' ; ')})`);
+    // Une seule pose de data-marche : la minuterie des jambes, armée avec elle, n'a pas été relancée à scrollend.
+    assert.equal(departs.length, 1, `une seule marche (${releve})`);
+    assert.deepEqual(trans, { transitionrun: 1, transitioncancel: 0 }, `transition de la boîte lancée une fois, jamais coupée (${releve})`);
+    assert.ok(arret - departs[0] >= 300 && arret - departs[0] <= 1500, `jambes en marche 400 ms depuis le premier départ (${releve})`);
+});
+
+test('défilement moyen (cible à 1700 px) : scrollend arrive pendant la marche lancée par le repli, vers la même place ; une seule marche de 400 ms, jamais coupée', { skip: SANS_EDGE }, async () => {
+    await aEtape('mesprojets.html', 3);
+    assert.equal(await pose('#sniper'), 'cote');
+    await edge.ev(`document.getElementById('aithan').style.marginTop = '1700px'; ${SONDES}; ${TRACE}`);
+    await edge.touche('ArrowRight');
+    await edge.attendre('window.__fin', 'fin du défilement');
+    assert.equal(await pose('#aithan'), 'cote');
+    const [fin, departs, arret, trans, places] = await edge.ev('[window.__fin, window.__marches, window.__arret, window.__trans, window.__places]');
+    const releve = `départs à ${departs.map(Math.round)} ms, fin du défilement à ${Math.round(fin)} ms, jambes arrêtées à ${Math.round(arret)} ms`;
+    // Le même cas avec le vrai scrollend, qui tombe d'ordinaire vers 800 ms, en pleine marche. Sous une charge extrême
+    // le repli peut sonner après scrollend (relancer avant de conclure) ; scrollend peut aussi arriver une fois la marche
+    // finie : le test reste juste, c'est alors le témoin d'au-dessus qui tient le cas.
+    assert.ok(departs.length > 0 && departs[0] < fin, `le repli a lancé la marche avant scrollend (${releve})`);
+    assert.ok(places.length > 1 && new Set(places).size === 1, `même place au repli et à scrollend (${places.join(' ; ')})`);
+    // Une seule pose de data-marche : la minuterie des jambes, armée avec elle, n'a pas été relancée à scrollend.
+    assert.equal(departs.length, 1, `une seule marche (${releve})`);
+    assert.deepEqual(trans, { transitionrun: 1, transitioncancel: 0 }, `transition de la boîte lancée une fois, jamais coupée (${releve})`);
+    assert.ok(arret - departs[0] >= 300 && arret - departs[0] <= 1500, `jambes en marche 400 ms depuis le premier départ (${releve})`);
+    assert.deepEqual(await edge.ev(`[document.querySelector('.dedale').hasAttribute('data-dessous'), ...${DANS_LA_FENETRE}]`), [true, true, true]);
+});
+
+test('défilement moyen, colonne décalée de côté pendant la marche (sans changer de taille) : à scrollend la place a changé, Dédale repart vers elle en marchant', { skip: SANS_EDGE }, async () => {
+    await aEtape('mesprojets.html', 3);
+    assert.equal(await pose('#sniper'), 'cote');
+    // Deux images après le premier départ (l'observateur de taille a déjà fait son premier rapport), la colonne glisse
+    // vers la gauche : ni la cible ni la page ne changent de taille, aucun observateur ne le voit.
+    await edge.ev(`document.getElementById('aithan').style.marginTop = '1700px'; ${SONDES}; ${TRACE};
+        new MutationObserver((_, o) => { o.disconnect(); requestAnimationFrame(() => requestAnimationFrame(() => { document.getElementById('aithan').closest('.wrap').style.marginRight = '80px'; })); }).observe(document.querySelector('.dedale'), { attributes: true, attributeFilter: ['data-marche'] })`);
+    await edge.touche('ArrowRight');
+    await edge.attendre('window.__fin', 'fin du défilement');
+    assert.equal(await pose('#aithan'), 'cote');
+    const [fin, departs, places] = await edge.ev('[window.__fin, window.__marches, window.__places]');
+    assert.ok(departs.length > 0 && departs[0] < fin, `le repli a lancé la marche avant scrollend (départs à ${departs.map(Math.round)} ms, fin du défilement à ${Math.round(fin)} ms)`);
+    const [x0, y0] = places[0].split(','), [x1, y1] = places.at(-1).split(',');
+    assert.ok(x0 !== x1 && y0 === y1, `place décalée de côté seulement (${places.join(' ; ')})`);
+    assert.equal(departs.length, 2, `une marche au repli, une autre à scrollend vers la place décalée (départs à ${departs.map(Math.round)} ms)`);
+    // Arrivé : au milieu de la marge droite de la colonne décalée.
+    assert.deepEqual(await edge.ev(`(() => {
+        const b = document.querySelector('.dedale-robot').getBoundingClientRect(), w = document.getElementById('aithan').closest('.wrap');
+        const bord = w.getBoundingClientRect().right - parseFloat(getComputedStyle(w).paddingRight);
+        return [Math.abs(b.left - bord - (document.documentElement.clientWidth - b.right)) <= 1, ...${DANS_LA_FENETRE}];
+    })()`), [true, true, true]);
+});
+
+test('long défilement (cible à 8000 px) vers une cible plus haute que l\'écran : même place au repli et à scrollend, Dédale ne remarche pas, sa bulle est replacée à scrollend', { skip: SANS_EDGE }, async () => {
+    await aEtape('mesprojets.html', 3);
+    assert.equal(await pose('#sniper'), 'cote');
+    await edge.ev(`Object.assign(document.getElementById('aithan').style, { marginTop: '8000px', minHeight: '1200px' }); ${SONDES}; ${TRACE}`);
+    await edge.touche('ArrowRight');
+    await edge.attendre('window.__fin', 'fin du défilement');
+    assert.equal(await pose('#aithan'), 'cote');
+    const [fin, departs, places, bulles] = await edge.ev('[window.__fin, window.__marches, window.__places, window.__bulles]');
+    assert.ok(departs.length > 0 && departs[0] < fin, `le repli a lancé la marche avant scrollend (départs à ${departs.map(Math.round)} ms, fin du défilement à ${Math.round(fin)} ms)`);
+    assert.ok(places.length > 1 && new Set(places).size === 1 && places[0].endsWith('false'), `même place au repli et à scrollend, au coin haut de la cible (${places.join(' ; ')})`);
+    assert.equal(departs.length, 1, `une seule marche (départs à ${departs.map(Math.round)} ms)`);
+    // Au repli la cible est encore loin sous l'écran : la bulle y est remontée dans l'écran. Arrivée, elle revient à côté de Dédale.
+    assert.ok(parseFloat(bulles[0]) < -100 && bulles.at(-1) === '0px', `bulle décalée au repli, replacée à scrollend (--bulle-y : ${bulles.join(' ; ')})`);
+    assert.deepEqual(await edge.ev(`[Math.abs(Math.round(document.querySelector('.dedale-robot').getBoundingClientRect().top - document.getElementById('aithan').getBoundingClientRect().top)), ...${DANS_LA_FENETRE}]`), [0, true, true]);
 });
 
 test('visite lancée, quittée puis relancée dans le même geste : une seule marche en attente, un seul observateur, coupé quand la visite s\'arrête', { skip: SANS_EDGE }, async () => {
