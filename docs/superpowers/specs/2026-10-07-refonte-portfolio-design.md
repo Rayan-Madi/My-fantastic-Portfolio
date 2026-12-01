@@ -65,6 +65,7 @@ Dans toute la spec, le **premier écran** désigne ces conteneurs : `.hero`
 | 26/11 | AITHAN est dit « assistant vocal à IA locale » partout : le cerveau (Ollama) et l'écoute (Whisper) sont locaux, la voix par défaut (edge-TTS) ne l'est pas. Plus de « 100 % local ». |
 | 26/11 | Le jeu Sniper s'appelle **Line** (décision de Rayan relayée par la session Motion-Design, conception `Motion-Design/sniper-trailer/docs/2026-11-26-line-design.md` 3.6) : « LINE » dans les titres et l'étiquette de galaxie, « Line » dans le texte courant (5.8). |
 | 26/11 | Lots 3 et 4 construits en parallèle (Dédale vit dans ses propres fichiers), mis en ligne l'un après l'autre, chacun après l'accord de Rayan. Textes de Dédale mis à jour (6.7). Plus aucun tiret cadratin dans les textes du site (5.9). |
+| 01/12 | Revue finale du lot 3, à valider par Rayan sur les captures (détail en 5.4) : les petits textes posés à même le fond d'ambiance passent au gris de l'accroche (`#a8b2c0`) et les dates du Parcours à un rose éclairci (`#f985a1`), parce que `--muted`, `--dim` et `--accent` tombaient sous 4,5:1 sur les halos du fond ; carte profil un peu plus opaque (.76) ; badge « DÉMO » réduit à son icône dans une vignette étroite ; bande de galaxie à 330 px au plus (5.3) ; ancre du Parcours écrite `#parcours` sur l'accueil (5.1, 5.7) ; contour de focus rendu aux liens de la barre et aux boutons. Les valeurs de `--dim` et `--accent`, les halos et tous les textes restent inchangés. |
 
 Ordre de livraison : **lot 1** (bugs et hygiène) → **lot 2** (projets) →
 **lot 3** (premier écran et lisibilité) → **lot 4** (Dédale et motion design).
@@ -393,8 +394,11 @@ de démo, ordre qui reste sensé (accepté).
   pays, un assistant vocal à IA locale et un jeu de cartes en ligne avec sa
   base de données. » (« à IA locale » au lieu de « IA 100 % local », 26/11)
 - Sous le paragraphe, une ligne visible à toutes les largeurs, qui mène au
-  Parcours (`index.html#parcours`) : « En alternance chez Maestro Media ·
+  Parcours (`#parcours`) : « En alternance chez Maestro Media ·
   Paris » (26/11 ; elle remplace la ligne de disponibilité prévue le 07/10).
+  L'ancre est écrite seule : `index.html#parcours`, depuis l'adresse
+  canonique « / », faisait recharger la page avant de défiler (revue finale,
+  01/12).
 - Boutons inchangés : « Voir les projets » et « Télécharger mon CV ».
 - Pastille de la barre : voir 5.7.
 
@@ -409,10 +413,14 @@ de démo, ordre qui reste sensé (accepté).
 
 - Le padding vertical du héros passe de 72/44 px à 48/32 px (`accueil.css:12`).
 - La bande de galaxie passe de `clamp(300px, 36vw, 460px)` à
-  `clamp(240px, 26vw, 360px)`.
+  `clamp(240px, 26vw, 330px)`. Le maximum prévu le 07/10 était de 360 px : il
+  laissait le titre « Projets » à 1027,1 px (mesuré dans Edge le 01/12) et ne
+  tenait pas l'acceptation ci-dessous ; il a été ramené à 330 px.
 - **Acceptation**, mesurée avec tout le lot 3 appliqué : à 1440×900, le haut du
   titre « Projets » est à 1000 px au plus du haut de la page. S'il ne l'est pas,
-  on réduit encore la bande, jamais la taille du `h1`.
+  on réduit encore la bande, jamais la taille du `h1`. **Mesuré le 01/12**
+  (Edge, mouvement réduit, finitions de la revue finale comprises) : 997,1 px,
+  bande de 330 px.
 
 ### 5.4 Lisibilité
 
@@ -429,9 +437,46 @@ de démo, ordre qui reste sensé (accepté).
   étiquettes de nœuds). Les tailles d'icônes (`accueil.css:197`,
   `.badge .icon`) ne sont pas concernées.
 - À 375 px, le nœud SNIPER de la galaxie (x -235, en ligne depuis juillet)
-  sort du cadre pendant 28 % du tour (relevé le 26/11). Le test de cadre du
-  lot 2 l'excepte nommément : il tombera quand SNIPER rentrera dans le cadre,
-  et l'exception sera alors retirée.
+  sortait du cadre pendant 28 % du tour (relevé le 26/11), et le test de cadre
+  du lot 2 l'exceptait nommément. Ce n'est plus le cas : le nœud, devenu LINE,
+  a été rapproché du centre le 27/11 (x -195), il tient dans le cadre de
+  329 px avec 1,6 px de marge et l'exception est retirée (voir 5.8).
+- **Contraste sur le fond réellement peint** (revue finale, 01/12). Les
+  rapports ci-dessus valent sur `--bg` et `--surface`. Or les pages sont
+  posées sur les halos fixes du fond, où tout texte de la colonne passe en
+  défilant : le fond peint y monte à rgb(31, 59, 68), `--muted` y tombe à
+  3,9:1, `--dim` et `--accent` à 3,3:1 (mesuré dans Edge de 320 à 1440 px,
+  une prise tous les 64 px). Les halos et les jetons ne changent pas ; ce sont
+  les petits textes posés à même ce fond qui changent de couleur :
+  - gris de l'accroche, `#a8b2c0` (5,4:1 au pire sur un halo) : ligne d'état
+    du héros, texte et étiquettes du Parcours, « TOUT VOIR », ligne de compte,
+    sur-titres et libellés des fiches de Projets, « VOIR PLUS SUR GITHUB »,
+    pied de page ;
+  - dates du Parcours en rose éclairci, `#f985a1` (l'accent à 35 % de blanc,
+    4,9:1 au pire) ;
+  - carte profil : fond à .76 au lieu de .62, ses libellés en `--dim` et sa
+    ligne en `--accent` y tiennent 4,5:1 sans changer de couleur ;
+  - ligne de technologies des vignettes de l'accueil en `#b6c0cd`, le gris
+    des pastilles : sur l'image claire de FEMED, `--muted` ne dépassait pas
+    4,2:1.
+  `--muted`, `--dim` et `--accent` restent pour les fonds opaques ou assez
+  couverts (pastilles, cartes, barre, badges). Reste connu, antérieur au
+  lot 3 et laissé à la décision de Rayan : la barre, translucide (.72),
+  s'éclaircit quand une vignette claire défile dessous, et ses liens y
+  passent sous 4,5:1 (jusqu'à 2,7:1 pour le lien courant sur Projets) ; au
+  survol, qui éclaircit l'image, le titre « FEMED » de sa vignette descend à
+  4,0:1.
+- Ligne de compte et sur-titres de Projets : interligne de 17 px au lieu
+  de 1. À 11 px, ils passent sur deux lignes sur téléphone (360 px, et 375 px
+  avec une police à chasse de 0,6 em), qui se touchaient ; des marges de -3 px
+  rendent les 6 px ajoutés, rien ne bouge quand le texte tient sur une ligne.
+- Badge « DÉMO » des vignettes de l'accueil : dans une vignette de 280 px de
+  large au plus (`@container`), il ne garde que son icône, dans un rond de
+  21 px ; son mot reste dans la page pour les lecteurs d'écran. À 11 px, il
+  recouvrait la fin de « Roles » dans l'image de Battle of Roles (jusqu'à
+  15 px, mesuré dans Edge). « EN LIGNE » garde son mot.
+- Focus clavier : les liens de la barre, la pastille et les boutons gardent
+  le contour commun (2 px, accent) ; leurs règles le retiraient.
 
 ### 5.5 Partage
 
@@ -462,7 +507,8 @@ l'embauche. Partout, « en recherche d'alternance », « Disponible » et
 - **Pastille de la barre** (les trois pages) : « En alternance · Maestro
   Media », précédée d'un point orange (au lieu du point vert « disponible »),
   décoratif (`aria-hidden`) : le texte porte seul le sens. Elle mène au
-  Parcours (`index.html#parcours`) au lieu de Contact. Contraste du texte
+  Parcours (`index.html#parcours` ; `#parcours` seul sur l'accueil, voir 5.1)
+  au lieu de Contact. Contraste du texte
   inchangé ; le point, ≥ 3:1 sur le fond de la barre.
 - **Contact** : accroche et `og:description` « Un projet, une question
   technique, ou juste envie d'échanger. » ; le bloc « En recherche /
