@@ -66,6 +66,7 @@ Dans toute la spec, le **premier écran** désigne ces conteneurs : `.hero`
 | 26/11 | Le jeu Sniper s'appelle **Line** (décision de Rayan relayée par la session Motion-Design, conception `Motion-Design/sniper-trailer/docs/2026-11-26-line-design.md` 3.6) : « LINE » dans les titres et l'étiquette de galaxie, « Line » dans le texte courant (5.8). |
 | 26/11 | Lots 3 et 4 construits en parallèle (Dédale vit dans ses propres fichiers), mis en ligne l'un après l'autre, chacun après l'accord de Rayan. Textes de Dédale mis à jour (6.7). Plus aucun tiret cadratin dans les textes du site (5.9). |
 | 01/12 | Revue finale du lot 3, à valider par Rayan sur les captures (détail en 5.4) : les petits textes posés à même le fond d'ambiance passent au gris de l'accroche (`#a8b2c0`) et les dates du Parcours à un rose éclairci (`#f985a1`), parce que `--muted`, `--dim` et `--accent` tombaient sous 4,5:1 sur les halos du fond ; carte profil un peu plus opaque (.76) ; badge « DÉMO » réduit à son icône dans une vignette étroite ; bande de galaxie à 330 px au plus (5.3) ; ancre du Parcours écrite `#parcours` sur l'accueil (5.1, 5.7) ; contour de focus rendu aux liens de la barre et aux boutons. Les valeurs de `--dim` et `--accent`, les halos et tous les textes restent inchangés. |
+| 01/12 | Accord de Rayan sur les captures avant/après du lot 3 (« vas-y mets en ligne ») : les choix de la revue finale ci-dessus sont validés. Lot 3 mis en ligne, `main` avancé en avance rapide depuis `refonte-2026-10`. Vérifié avant l'envoi : 886 tests verts, aucune erreur ni défilement horizontal sur les trois pages à 375, 768, 1024 et 1440 px avec et sans JavaScript, titre « Projets » à 997,1 px à 1440 × 900. Quatre points restent ouverts (section 10). |
 
 Ordre de livraison : **lot 1** (bugs et hygiène) → **lot 2** (projets) →
 **lot 3** (premier écran et lisibilité) → **lot 4** (Dédale et motion design).
@@ -328,7 +329,9 @@ de démo, ordre qui reste sensé (accepté).
 - Pastilles posées sur une image (« DÉMO », « DÉMO VIDÉO », « EN LIGNE ») :
   fond `rgba(20, 23, 28, .97)`, qui tient 4,5:1 même sur du blanc (à .85, le
   rose de « DÉMO » tombait à 3,15:1), sans `backdrop-filter`. Dans une vignette
-  de moins de 430 px de large (`@container`), le bouton dit « DÉMO » et se
+  de 450 px de large au plus (`@container` ; 430 px avant le lot 3, relevé
+  parce qu'à 11 px le libellé long est plus large ; padding court
+  `6px 9px`), le bouton dit « DÉMO » et se
   place comme le badge de l'accueil : « DÉMO VIDÉO » recouvrait « Roles » dans
   l'image de Battle of Roles (mesuré dans Edge de 320 à 1600 px, 26/11). Son
   nom accessible ne change pas.
@@ -890,6 +893,10 @@ Rayan), désactivation de GitHub Pages (à faire par Rayan s'il le souhaite).
 | Validation visuelle de chaque lot (8.3), puis mise en ligne (push sur `main`) | accord de Rayan | chaque livraison |
 | Secrets publiés dans les dépôts publics Tout-Night-Version-Docker- (`backend/.env.docker`) et Battle-Of-Roles (`.env`, `admin123`) : clés à changer si elles servent ailleurs, fichiers à retirer | Rayan | rien (le portfolio n'y touche pas) |
 | Branche distante `origin/refonte-2026-10` (ancien historique, avec le trailer) : la mettre à jour demande un force-push | accord de Rayan | rien |
+| Barre du haut translucide : quand une vignette claire défile dessous, les liens du menu descendent jusqu'à 2,68:1 (mesuré le 01/12, déjà vrai avant le lot 3). Piste : barre presque opaque (environ .92) une fois la page défilée | choix visuel de Rayan | rien |
+| Titre « FEMED » de la vignette de l'accueil à 4,04:1 au survol (5,02:1 au repos), antérieur au lot 3 | choix visuel de Rayan | rien |
+| Sous 375 px de large (320 et 360 px), l'étiquette et le nœud de LINE sortent du cadre de la galaxie pendant une partie du tour | à reprendre | rien |
+| CV en PDF : daté d'avant l'alternance, alors que la page Contact dit « PDF, à jour » | Rayan (5.7 : le PDF est à lui) | rien |
 
 Réglés : clip d'AITHAN (24/11), boucle Sniper (25/11), téléchargement de
 `three.module.min.js` r169 (lot 1), disponibilité affichée (5.7, 26/11),

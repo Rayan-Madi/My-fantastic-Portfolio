@@ -2180,12 +2180,12 @@ Spec 8.2 et 8.3. Rien n'est poussé avant l'accord explicite de Rayan, donné da
 - Create (non suivi) : `.superpowers/sdd/lot3/verif-pages.mjs`
 - Modify (après l'accord de Rayan seulement) : `docs/superpowers/specs/2026-10-07-refonte-portfolio-design.md`, ce plan
 
-- [ ] **Step 1 : suite et historique**
+- [x] **Step 1 : suite et historique**
 
 Run : `node --test "tests/**/*.test.mjs"` → `tests 886`, `pass 886`, `fail 0`, aucun avertissement (855 à la fin de la tâche 11, en `9671c58` ; 886 après les finitions de la revue finale).
 Run : `git log --format=%B f8f3d1b..HEAD | grep -ci "co-authored"` → `0` ; `git merge-base --is-ancestor f8f3d1b HEAD && echo ok` → `ok` ; `git log --oneline f8f3d1b..HEAD` → à la fin de la tâche 11 (`9671c58`), 19 commits : 12 « Lot 3 : … » (le plan et les onze tâches) et 7 « Lot 3, tâche N : corrections après revue » ; s'y ajoutent les commits « Lot 3, finitions : … » de la revue finale (step 3).
 
-- [ ] **Step 2 : pages dans Edge, avec et sans JavaScript**
+- [x] **Step 2 : pages dans Edge, avec et sans JavaScript**
 
 Créer `.superpowers/sdd/lot3/verif-pages.mjs` :
 
@@ -2228,11 +2228,11 @@ process.exitCode = problemes ? 1 : 0;
 
 Run : `node .superpowers/sdd/lot3/verif-pages.mjs` → `aucun problème`. Puis `node .superpowers/sdd/lot3/mesure-premier-ecran.mjs` : à `1440 x 900`, `projets` ≤ 1000 (relever la valeur exacte). Aucun Edge restant.
 
-- [ ] **Step 3 : revue finale de la branche**
+- [x] **Step 3 : revue finale de la branche**
 
 Revue de `f8f3d1b..HEAD`, multi-angles (exactitude des textes contre la spec, accessibilité, tests qui prouvent vraiment, CSS et cascade), chaque point contre-vérifié avant correction, comme aux lots 1 et 2 (`superpowers:requesting-code-review`). Une correction suit le même cycle (test rouge, correctif, suite verte, commit « Lot 3, finitions : … »).
 
-- [ ] **Step 4 : captures avant et après, planches**
+- [x] **Step 4 : captures avant et après, planches**
 
 ```bash
 node tools/capture.mjs --serie https://madirayanportfolio.netlify.app/ .captures/avant-lot3
@@ -2242,7 +2242,7 @@ python -I .superpowers/sdd/lot3/planches.py .captures/avant-lot3 .captures/apres
 
 « Avant » est le site en ligne, c'est-à-dire `main` (`1b6a8e7`, lots 1 et 2), pris avec la même version de l'outil. Expected : douze planches `<page>-<largeur>-avant-apres.png` (accueil, projets, contact à 375, 768, 1024 et 1440 px), et chaque ligne de capture finit par `ok`. Aucun Edge restant.
 
-- [ ] **Step 5 : envoi à Rayan, une seule question**
+- [x] **Step 5 : envoi à Rayan, une seule question**
 
 Montrer à Rayan les planches de l'accueil, de Projets et de Contact en 375 et 1440 px (chemins absolus, images ouvertes dans la conversation), et la bannière `assets/img/og-banner.png`, avec ce qui a changé et les points à valider qui ne sont pas dans la spec mot pour mot :
 - `description` et `og:description` de l'accueil (tâche 5) ;
@@ -2256,7 +2256,7 @@ Montrer à Rayan les planches de l'accueil, de Projets et de Contact en 375 et 1
 
 Une seule question : mise en ligne du lot 3 (avance rapide de `main`), ou changements.
 
-- [ ] **Step 6 : après l'accord explicite de Rayan seulement**
+- [x] **Step 6 : après l'accord explicite de Rayan seulement**
 
 1. Spec : en 5.3, la mesure du step 2 (valeur relevée de `projets` à 1440 × 900, date de la mesure, et la bande finale si elle a été réduite à la tâche 11) ; en 5.4, le seuil `@container` à 450 px et le padding court de 9 px ; la puce de 5.8 sur LINE est déjà juste (nœud à x -195, exception retirée) : ne pas y toucher ; 5.3 (bande à 330 px, titre à 997,1 px le 01/12) et la dernière puce de 5.4 (renvoi à 5.8) ont été corrigées à la revue finale : n'y reporter que la mesure du step 2 si elle diffère ; en section 2, une ligne datée du jour de l'accord avec les décisions de Rayan sur les points du step 5 et « Lot 3 mis en ligne ». Cocher ce plan. Commit : `git commit -m "Lot 3 : spec et plan à jour après la validation"`.
 2. Mise en ligne, en avance rapide seulement :
