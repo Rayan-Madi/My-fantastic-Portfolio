@@ -9,15 +9,29 @@ export const FICHIERS = ['assets/js/bot/machine.js', 'assets/js/bot/scenario.js'
 // Spec 6.2 : 12 Ko au plus, écrit en clair (pas tiré d'une constante du code).
 const PLAFOND = 12 * 1024;
 export const poids = buffers => gzipSync(Buffer.concat(buffers), { level: 9 }).length;
+/* Le budget porte sur les octets servis : le dépôt garde ces fichiers en LF et Netlify les sert tels quels.
+   Sur un poste Windows réglé en core.autocrlf=true, une copie de travail neuve les écrit en CRLF : mesurés sur le
+   disque, ils pesaient 55 octets de plus et le test tombait sans qu'un octet servi ait changé (revue finale du
+   lot 4, 02/12 : 12 304 pour 12 249). */
+export const servis = buffer => Buffer.from(buffer.toString('latin1').replaceAll('\r\n', '\n'), 'latin1');
 const sansCommentaires = src => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
 test('budget : les quatre fichiers de Dédale, concaténés, font 12 Ko au plus en gzip niveau 9', () => {
-    const p = poids(FICHIERS.map(readBytes));
+    const p = poids(FICHIERS.map(readBytes).map(servis));
     assert.ok(p <= PLAFOND, `${p} octets sur ${PLAFOND}`);
 });
 
 test('témoin : 12 Ko incompressibles de plus dépassent le plafond', () => {
-    assert.ok(poids([...FICHIERS.map(readBytes), randomBytes(PLAFOND)]) > PLAFOND);
+    assert.ok(poids([...FICHIERS.map(readBytes).map(servis), randomBytes(PLAFOND)]) > PLAFOND);
+});
+
+test('budget : compté sur les octets servis, une copie de travail en CRLF pèse comme le dépôt en LF', () => {
+    const lf = FICHIERS.map(readBytes).map(b => Buffer.from(b.toString('latin1').replaceAll('\r\n', '\n'), 'latin1'));
+    const crlf = lf.map(b => Buffer.from(b.toString('latin1').replaceAll('\n', '\r\n'), 'latin1'));
+    assert.ok(crlf.every((b, k) => b.length > lf[k].length), 'témoin sans retour chariot ajouté');
+    assert.equal(poids(crlf.map(servis)), poids(lf));
+    // Seule la paire CR LF est ramenée à LF : un retour chariot isolé est un octet servi, il compte.
+    assert.deepEqual([...servis(Buffer.from('a\r\nb\rc\n', 'latin1'))], [...Buffer.from('a\nb\rc\n', 'latin1')]);
 });
 
 test('machine.js : logique pure, sans import, sans DOM ni stockage global', () => {
