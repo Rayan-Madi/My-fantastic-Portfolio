@@ -104,13 +104,13 @@ const SONDE = `(() => {
 })();`;
 const TOUCHES = { ArrowRight: 39, ArrowLeft: 37, Escape: 27, Enter: 13, Tab: 9 };
 
-/** Edge sans interface et ses gestes. Toujours refermer par fermer(). */
-export async function ouvrirEdge() {
+/** Edge sans interface et ses gestes. Toujours refermer par fermer(). `barres` : avec ses barres de défilement. */
+export async function ouvrirEdge({ barres = false } = {}) {
     // Un seul banc a Edge ouvert à la fois, d'un fichier de test à l'autre ; les suivants attendent ici leur tour.
     const tour = await prendreTour();
     let edge, page;
     try {
-        edge = await launch();
+        edge = await launch({ barres });
         ({ page } = edge);
         await page.send('Page.setDownloadBehavior', { behavior: 'deny' });
         await page.send('Page.addScriptToEvaluateOnNewDocument', { source: SONDE });

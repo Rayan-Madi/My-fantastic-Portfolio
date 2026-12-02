@@ -239,3 +239,130 @@ test('site : « Que fait-il en ce moment ? » depuis Projets, l\'accueil s\'ouvr
     await edge.attendre(`(() => { const p = document.getElementById('parcours'), t = p.getBoundingClientRect().top, h = document.querySelector('header').getBoundingClientRect().bottom; return p.classList.contains('dedale-cible') && t >= h && t <= h + 24; })()`, 'Parcours sous la barre, avec son contour');
     assert.equal((await etat()).etat, 'repos');
 });
+
+/* ─── Revue finale du lot 4 ───────────────────────────── */
+
+// Décision du 07/10 : le « ! » disparaît dès que le visiteur a interagi avec Dédale. Menu ouvert, puis lien de la
+// barre : la page suivante montrait encore le « ! » (dismissed n'était posé qu'à la fermeture de la bulle).
+test('site : menu de Dédale ouvert, puis lien Projets de la barre : plus de « ! » sur la page suivante', { skip: SANS_EDGE }, async () => {
+    await neuf('index.html');
+    assert.equal((await etat()).m, '!');
+    await edge.clic('.dedale-robot');
+    assert.equal((await etat()).etat, 'menu');
+    await edge.apresNavigation(() => edge.clic('.nav-links a', 'Projets'));
+    const e = await etat();
+    assert.deepEqual([await edge.ev('document.body.dataset.page'), e.etat, e.m], ['projets', 'repos', '']);
+});
+
+// Dédale à moitié rentré : sa boîte dépasse de 21 px à gauche du robot visible, vide et transparente. En bout de page
+// (plus rien à faire défiler), elle couvrait la moitié droite du dernier lien du pied de page et avalait le toucher.
+// Chaque point du lien, tous les 2 px, doit rendre le lien ; puis un vrai clic sur sa moitié droite.
+const DERNIER_LIEN = `[...document.querySelectorAll('footer a')].at(-1)`;
+const LIEN_LIBRE = `(() => {
+    const a = ${DERNIER_LIEN}, r = a.getBoundingClientRect(), b = document.querySelector('.dedale-boite').getBoundingClientRect(), pris = [];
+    for (let x = r.left + 1; x < r.right; x += 2) for (let y = r.top + 1; y < r.bottom; y += 2) if (!a.contains(document.elementFromPoint(x, y))) pris.push([Math.round(x), Math.round(y)]);
+    return { lien: a.textContent.trim(), sousLaBoite: r.right > b.left && r.bottom > b.top && r.top < b.bottom, pris: pris.length, clic: [Math.min(r.right - 3, innerWidth - 1), r.top + r.height / 2] };
+})()`;
+for (const hauteur of [812, 667]) {
+    test(`site à 375 × ${hauteur} px, bout de page : le dernier lien du pied de page se touche sur toute sa largeur, Dédale rentré à côté`, { skip: SANS_EDGE }, async () => {
+        for (const [page, lien] of [['index.html', 'Contact'], ['mesprojets.html', 'Contact'], ['contact.html', 'GitHub']]) {
+            await neuf(page, 375, hauteur);
+            await edge.ev(`scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })`);
+            await edge.attendre(`document.querySelector('.dedale').hasAttribute('data-rentre') && scrollY + innerHeight >= document.documentElement.scrollHeight - 1`, 'bout de page, Dédale rentré');
+            const g = await edge.ev(LIEN_LIBRE);
+            // Le contrôle n'est pas vide : le lien passe bien sous la boîte de Dédale.
+            assert.deepEqual([g.lien, g.sousLaBoite, g.pris], [lien, true, 0], `${page} : ${JSON.stringify(g)}`);
+            await edge.ev(`(() => { window.__clics = 0; ${DERNIER_LIEN}.addEventListener('click', e => { e.preventDefault(); window.__clics++; }); })()`);
+            for (const type of ['mousePressed', 'mouseReleased']) await edge.page.send('Input.dispatchMouseEvent', { type, x: g.clic[0], y: g.clic[1], button: 'left', clickCount: 1 });
+            assert.equal(await edge.ev('window.__clics'), 1, `${page} : clic sur la moitié droite du lien`);
+            // Dédale se touche toujours : sa moitié visible ouvre le menu.
+            await edge.clic('.dedale-robot');
+            assert.equal((await etat()).etat, 'menu', page);
+        }
+    });
+}
+
+// Étape 7 sous 720 px (revue finale). Dédale s'efface quand un champ prend le focus (clavier virtuel). Au toucher ou
+// au clic sur « Envoyer », le focus passait au bouton : Dédale revenait dans le geste, sa bulle, fixe en bas, se posait
+// sur le bouton avant le relâchement, et le clic partait sur elle. Rien n'était envoyé, rien ne le disait. Au clavier,
+// le bouton focalisé et le message « Message envoyé » restaient sous la bulle.
+// Formspree n'est jamais joint : sa requête est arrêtée avant de partir (Fetch.requestPaused), la réponse est fabriquée ici.
+let formspreeArrete;
+const SOUS_DEDALE = sel => `(() => { const e = document.querySelector(${JSON.stringify(sel)}), r = e.getBoundingClientRect(); return !e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })()`;
+const EFFACE = `(getComputedStyle(document.querySelector('.dedale')).display === 'none')`;
+async function etape7(largeur, hauteur) {
+    formspreeArrete ??= await edge.page.send('Fetch.enable', { patterns: [{ urlPattern: '*formspree*' }] });
+    await neuf('contact.html', largeur, hauteur);
+    await edge.ev(`sessionStorage.setItem('dedale-tour', JSON.stringify({ step: 6, page: 'contact', saut: 0 }))`);
+    await edge.aller(site.base + 'contact.html');
+    await edge.attendre(`(() => { const p = ${POSE}; return p && p.mode === 'bas' && p.bulle; })()`, 'étape 7, Dédale rangé en bas, bulle ouverte');
+    assert.equal((await etat()).compteur, '7 / 7');
+    // Le visiteur touche le premier champ : Dédale s'efface. Les trois champs remplis, appels à fetch comptés.
+    await edge.clic('#name');
+    await edge.attendre(EFFACE, 'effacé, champ focalisé');
+    await edge.ev(`(() => {
+        for (const [i, v] of [['name', 'Essai'], ['email', 'essai@exemple.com'], ['message', 'Essai du banc, jamais envoyé.']]) document.getElementById(i).value = v;
+        const f = window.fetch;
+        window.__requetes = 0;
+        window.fetch = (...a) => { window.__requetes++; return f(...a); };
+    })()`);
+    await edge.clic('#message');
+    assert.deepEqual(await edge.ev(`[document.activeElement.id, ${SOUS_DEDALE('.submit-btn')}]`), ['message', false], 'message focalisé, bouton d\'envoi à découvert');
+}
+// Appui, 90 ms, relâchement, au centre du bouton : un clic de souris ou un toucher, pas deux événements collés.
+async function appuyerSurEnvoyer(pendant = async () => {}) {
+    const { x, y } = await edge.ev(`(() => { const r = document.querySelector('.submit-btn').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await edge.page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+    await edge.pause(90);
+    await pendant();
+    await edge.page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+}
+// La requête arrêtée reçoit sa réponse ; false si rien n'est parti en 3 s.
+async function envoiRecu(geste) {
+    const arretee = edge.page.once('Fetch.requestPaused');
+    await geste();
+    const requete = await Promise.race([arretee, edge.pause(3000).then(() => null)]);
+    if (requete) await edge.page.send('Fetch.fulfillRequest', {
+        requestId: requete.requestId, responseCode: 200,
+        responseHeaders: [{ name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'Content-Type', value: 'application/json' }],
+        body: Buffer.from('{"ok":true}').toString('base64')
+    });
+    return !!requete;
+}
+const ENVOYE = `(() => { const b = document.querySelector('.submit-btn'), s = document.getElementById('form-status'); return b.classList.contains('ok') && [window.__requetes, b.querySelector('span').textContent, s.textContent]; })()`;
+const RECU = [1, 'Envoyé', 'Message envoyé. Je réponds sous 24 h.'];
+
+for (const [largeur, hauteur] of [[375, 812], [375, 667], [700, 800]]) {
+    test(`site à ${largeur} × ${hauteur} px, étape 7 : clic sur « Envoyer » après la saisie, le message part une fois, « Envoyé » et la confirmation se voient, Dédale revient quand le focus quitte le formulaire`, { skip: SANS_EDGE }, async () => {
+        await etape7(largeur, hauteur);
+        assert.equal(await envoiRecu(() => appuyerSurEnvoyer()), true, 'requête partie vers Formspree (arrêtée avant le réseau)');
+        assert.deepEqual(await edge.attendre(ENVOYE, 'état « Envoyé »'), RECU);
+        assert.deepEqual(await edge.ev(`[${EFFACE}, ${SOUS_DEDALE('.submit-btn')}, ${SOUS_DEDALE('#form-status')}]`), [true, false, false], 'bouton et confirmation à découvert');
+        await edge.ev('document.activeElement.blur()');
+        await edge.attendre(`!${EFFACE}`, 'Dédale revenu, focus sorti du formulaire');
+        const e = await etat();
+        assert.deepEqual([e.etat, e.compteur, e.ouvert], ['visite', '7 / 7', true], 'la visite continue');
+    });
+
+    test(`site à ${largeur} × ${hauteur} px, étape 7 au clavier : Tab jusqu'à « Envoyer », le bouton focalisé n'est pas sous la bulle ; Entrée envoie, la confirmation se voit`, { skip: SANS_EDGE }, async () => {
+        await etape7(largeur, hauteur);
+        await edge.touche('Tab');
+        assert.deepEqual(await edge.ev(`[document.activeElement.className, ${EFFACE}, ${SOUS_DEDALE('.submit-btn')}]`), ['btn submit-btn', true, false], 'focus sur le bouton, à découvert');
+        assert.equal(await envoiRecu(() => edge.touche('Enter')), true, 'requête partie vers Formspree (arrêtée avant le réseau)');
+        assert.deepEqual(await edge.attendre(ENVOYE, 'état « Envoyé »'), RECU);
+        assert.deepEqual(await edge.ev(`[${SOUS_DEDALE('.submit-btn')}, ${SOUS_DEDALE('#form-status')}]`), [false, false], 'bouton et confirmation à découvert');
+    });
+}
+
+// Safari, et Firefox sur Mac, ne donnent pas le focus à un bouton cliqué : le champ le perd, le focus va à <body>.
+// Rejoué ici dans Edge (mousedown : focus retiré, rien donné au bouton). Dédale ne revient pas pendant l'appui, même
+// tenu plus longtemps que la minuterie de focusout : il revient une fois le clic livré.
+test('site à 700 × 800 px, étape 7, bouton qui ne prend pas le focus au clic (Safari) : Dédale ne revient pas pendant l\'appui, le message part une fois', { skip: SANS_EDGE }, async () => {
+    await etape7(700, 800);
+    await edge.ev(`document.querySelector('.submit-btn').addEventListener('mousedown', e => { e.preventDefault(); document.activeElement.blur(); })`);
+    let pendant;
+    assert.equal(await envoiRecu(() => appuyerSurEnvoyer(async () => { pendant = await edge.ev(`new Promise(r => setTimeout(() => r([document.activeElement.tagName, ${EFFACE}]), 60))`); })), true, 'requête partie vers Formspree (arrêtée avant le réseau)');
+    assert.deepEqual(pendant, ['BODY', true], 'pendant l\'appui : focus sur <body>, Dédale toujours effacé');
+    assert.deepEqual(await edge.attendre(ENVOYE, 'état « Envoyé »'), RECU);
+    await edge.attendre(`!${EFFACE}`, 'Dédale revenu une fois le clic livré');
+});

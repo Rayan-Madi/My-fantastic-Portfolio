@@ -169,7 +169,9 @@ test('bulle à côté du robot (repos et à côté d\'une cible, au-dessus de 72
 
 test('bulle sous 720 px, hors visite comme en visite (6.5) : dans la fenêtre, à 8 px de chaque bord', () => {
     // Bulle en position absolue dans la boîte, elle-même fixe : son bord droit est à (right de la boîte + right de la bulle) du bord droit
-    // de la fenêtre, et sa largeur, 100vw moins un retrait, laisse (retrait - cette somme) à gauche. La boîte étant fixe, une bulle qui
+    // de la fenêtre, et sa largeur, celle de la page moins un retrait, laisse (retrait - cette somme) à gauche. La largeur de la page
+    // est --l, que dedale.js publie sans la barre de défilement (100vw, qui la compte, n'est que le repli : avec lui la bulle sortait
+    // de 7 px à gauche dans une fenêtre d'ordinateur étroite, mesuré dans Edge par tests/dedale-barre.test.mjs). La boîte étant fixe, une bulle qui
     // dépasse à gauche n'élargit pas la page : aucun contrôle de défilement horizontal ne la verrait.
     for (const width of [375, 720]) for (const [etat, mode] of [['menu', 'repos'], ['questions', 'repos'], ['reponse', 'repos'], ['visite', 'bas']]) {
         // data-rentre : sous 720 px la marge de la page est toujours plus étroite que le sprite.
@@ -180,9 +182,18 @@ test('bulle sous 720 px, hors visite comme en visite (6.5) : dans la fenêtre, �
         assert.equal(cascaded([...base, ...regles], byClass(doc, 'dedale-bulle')[0], 'box-sizing', { width }), 'border-box', ou);
         const boite = mode === 'bas' ? px(v('dedale-boite', 'right'), `${ou}, right de la boîte`) : droiteAuRepos(doc, width, ou);
         const droite = boite + px(v('dedale-bulle', 'right'), `${ou}, right de la bulle`);
-        const retrait = Number(/^calc\(100vw - (\d+)px\)$/.exec(v('dedale-bulle', 'width'))?.[1] ?? NaN);
+        const retrait = Number(/^calc\(var\(--l, 100vw\) - (\d+)px\)$/.exec(v('dedale-bulle', 'width'))?.[1] ?? NaN);
         assert.deepEqual([droite, retrait - droite], [8, 8], `${ou} : bulle à ${droite} px du bord droit et ${retrait - droite} px du bord gauche (width : ${v('dedale-bulle', 'width')})`);
     }
+});
+
+// Revue finale : Dédale à moitié rentré, la moitié gauche de sa boîte est vide et passait sur la colonne de la page,
+// où elle avalait les touchers (dernier lien du pied de page). La boîte ne reçoit plus rien ; le robot et la bulle, si.
+// Mesuré dans Edge par tests/dedale-site.test.mjs.
+test('boîte de Dédale : transparente aux clics, que le robot et la bulle reçoivent', () => {
+    assert.deepEqual(['.dedale-boite', '.dedale-robot', '.dedale-bulle'].map(s => d(s, 'pointer-events')), ['none', 'auto', 'auto']);
+    // « +1 XP », dans la boîte, en hérite : il ne gêne pas le clic suivant.
+    assert.equal(d('.dedale-xp', 'pointer-events'), undefined);
 });
 
 test('repos : bord droit dans la marge, tiers bas de 600 à 1200 px de haut, en bas à droite sous 720 px', () => {

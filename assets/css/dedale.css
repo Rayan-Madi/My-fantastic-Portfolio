@@ -10,6 +10,8 @@
     bottom: 14vh;
     width: var(--s);
     transition: transform .4s var(--ease);
+    /* Sa moitié vide, Dédale rentré, laisse passer les clics */
+    pointer-events: none;
 }
 .dedale[data-mode="cote"] .dedale-boite { position: absolute; right: auto; bottom: auto; }
 .dedale[data-mode="bas"] .dedale-boite { right: 8px; bottom: 8px; }
@@ -25,6 +27,7 @@
     background: none;
     cursor: pointer;
     transition: transform .15s var(--ease);
+    pointer-events: auto;
 }
 .dedale[data-rentre][data-etat="repos"] .dedale-robot:not(:hover):not(:focus-visible) { transform: translateX(50%); }
 
@@ -67,6 +70,7 @@
     box-shadow: 4px 4px 0 #0e1116;
     color: var(--text);
     font: 400 14px/1.55 var(--sans);
+    pointer-events: auto;
 }
 /* 100px : la bulle posée sur le robot reste sous la barre */
 .dedale[data-mode="bas"] .dedale-bulle { top: auto; right: 0; bottom: calc(100% + 12px); max-height: calc(100vh - var(--header-h) - 100px); }
@@ -116,7 +120,7 @@
     text-decoration: underline;
     cursor: pointer;
 }
-.dedale-xp { position: absolute; left: 0; bottom: calc(100% + 28px); font: 700 13px/1 var(--mono); color: #f5c542; pointer-events: none; animation: dd-xp .8s steps(4, end) forwards; }
+.dedale-xp { position: absolute; left: 0; bottom: calc(100% + 28px); font: 700 13px/1 var(--mono); color: #f5c542; animation: dd-xp .8s steps(4, end) forwards; }
 @keyframes dd-xp { to { transform: translateY(-16px); opacity: 0; } }
 .dedale-cible { outline: 2px solid var(--accent); outline-offset: 4px; }
 /* Fiche visée : ni décalage ni remontée de .reveal */
@@ -131,7 +135,7 @@
 @media (max-width: 720px) {
     .dedale { --s: 42px; --u: 3px; }
     .dedale-boite, .dedale-languette { bottom: 8px; }
-    .dedale-bulle { top: auto; right: 8px; bottom: calc(100% + 10px); width: calc(100vw - 16px); max-height: calc(100vh - var(--header-h) - 96px); }
+    .dedale-bulle { top: auto; right: 8px; bottom: calc(100% + 10px); width: calc(var(--l, 100vw) - 16px); max-height: calc(100vh - var(--header-h) - 96px); }
     .dedale[data-mode="bas"] .dedale-bulle { right: 0; }
 }
 

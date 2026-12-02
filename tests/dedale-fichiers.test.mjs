@@ -52,6 +52,6 @@ test('tests Edge de Dédale : Edge ouvert par beforeEach, jamais par before', ()
     assert.ok(fichiers.some(([f]) => f === 'dedale-interface.test.mjs'), 'dedale-interface.test.mjs utilise le banc');
     for (const [f, src] of fichiers) {
         assert.doesNotMatch(src, /\bbefore\s*\(/, `${f} : before`);
-        assert.match(src, /\bbeforeEach\(async \(\) => \{[^}]*\?\?= await ouvrirEdge\(\)/, `${f} : Edge ouvert une seule fois, dans beforeEach`);
+        assert.match(src, /\bbeforeEach\(async \(\) => \{[^}]*\?\?= await ouvrirEdge\([^)]*\)/, `${f} : Edge ouvert une seule fois, dans beforeEach`);
     }
 });

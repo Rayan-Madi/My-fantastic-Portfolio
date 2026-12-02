@@ -240,8 +240,10 @@ export async function attendreValeur(quoi, lire, { limite = 20000, arret = () =>
    attente échoue tout de suite, le profil est supprimé, et la raison de
    l'abandon est l'erreur rendue (relecture du 26/11). `env` : l'environnement
    donné à Edge (celui de l'outil par défaut), moins __COMPAT_LAYER (voir
-   plus bas). */
-export async function launch({ racine = tmpdir(), delai, delaiConnexion, signal, env = process.env } = {}) {
+   plus bas). `barres` : Edge garde ses barres de défilement (15 px), comme
+   une fenêtre d'ordinateur ; sans elles, 100vw et la largeur utile sont
+   égaux et un débord dû à la barre ne se voit pas (revue finale du lot 4). */
+export async function launch({ racine = tmpdir(), delai, delaiConnexion, signal, env = process.env, barres = false } = {}) {
     signal?.throwIfAborted();
     const profile = mkdtempSync(join(racine, 'capture-'));
     // Attend la sortie de tout ce qui nomme le profil, puis le supprime.
@@ -291,7 +293,7 @@ export async function launch({ racine = tmpdir(), delai, delaiConnexion, signal,
         // de la tâche 1, 25/11). Lu dans ce profil, le port est à cet Edge.
         proc = spawn(EDGE, [
             '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
-            '--no-first-run', '--hide-scrollbars', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+            '--no-first-run', ...(barres ? [] : ['--hide-scrollbars']), '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
             '--disable-component-update', '--disable-background-networking',
             'about:blank'
         ], { stdio: 'ignore', env: { ...propre, TEMP: temp, TMP: temp } });

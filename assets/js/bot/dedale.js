@@ -22,7 +22,7 @@ const SPRITE = `<svg class="dedale-sprite" viewBox="0 0 14 16" aria-hidden="true
 const MARQUEUR = `<svg class="dedale-marqueur" viewBox="0 0 4 6" aria-hidden="true" shape-rendering="crispEdges"><g class="dd-ex">${R(1, 0, 2, 4)}${R(1, 5, 2, 1)}</g><g class="dd-qu">${R(1, 0, 2, 1)}${R(0, 1, 1, 1)}${R(3, 1, 1, 2)}${R(2, 3, 1, 1)}${R(2, 5, 1, 1)}</g></svg>`;
 
 let m, racine, boite, bulle, robot, languette, annonce, compteur, texte, choix, pied;
-let cibleSel = null, suivi = null, videoDedale = false, go;
+let cibleSel = null, suivi = null, videoDedale = false, go, appui = 0;
 const minuteurs = {};
 const plus = (nom, fn, ms) => { clearTimeout(minuteurs[nom]); minuteurs[nom] = setTimeout(fn, ms); };
 const premier = () => choix.querySelector('a, button');
@@ -144,8 +144,10 @@ function bord(el) {
 }
 // Marge droite : Dédale y tient, sinon rentre à moitié (6.4).
 function marges() {
-    const w = $('main .wrap'), marge = w ? d.documentElement.clientWidth - bord(w) : 0;
+    const w = $('main .wrap'), l = d.documentElement.clientWidth, marge = w ? l - bord(w) : 0;
     racine.style.setProperty('--marge', `${marge}px`);
+    // Largeur sans la barre de défilement, que 100vw compte.
+    racine.style.setProperty('--l', `${l}px`);
     // --s, pas la largeur du robot : nulle tant que Dédale est effacé.
     racine.toggleAttribute('data-rentre', marge < parseFloat(getComputedStyle(racine).getPropertyValue('--s')));
 }
@@ -239,11 +241,11 @@ function sortir(fn) {
     setTimeout(fn, 200);
 }
 
-// Effacé : menu mobile, lightbox, champ focalisé sous 720 px (6.4).
+// Effacé : menu mobile, lightbox, focus dans le formulaire sous 720 px (6.4).
 function effacer() {
-    const champ = !!d.activeElement?.matches('input, textarea, select'), etait = racine.hasAttribute('data-efface');
-    // Réaffiché : replacé, ses mesures étaient nulles.
-    if (!racine.toggleAttribute('data-efface', !!$('.nav-links.open, dialog[open]') || (etroit() && champ)) && etait) replacer();
+    const etait = racine.hasAttribute('data-efface');
+    // Jamais réaffiché pendant un appui : le clic tomberait sur la bulle. Réaffiché : replacé, ses mesures étaient nulles.
+    if (!racine.toggleAttribute('data-efface', !!$('.nav-links.open, dialog[open]') || etroit() && (!!d.activeElement?.closest('form') || appui && etait)) && etait) replacer();
 }
 
 // Regard : 1 pixel vers le pointeur, une fois par image au plus (6.3).
@@ -299,6 +301,7 @@ async function init() {
     new MutationObserver(effacer).observe(d.body, { subtree: true, attributes: true, attributeFilter: ['class', 'open'] });
     addEventListener('focusin', effacer);
     addEventListener('focusout', () => setTimeout(effacer));
+    for (const [t, v] of [['down', 1], ['up', 0], ['cancel', 0]]) addEventListener('pointer' + t, () => { appui = v; setTimeout(effacer); }, true);
     addEventListener('resize', () => { marges(); effacer(); replacer(); });
     // Lightbox fermée après « Voir la démo » : focus à Suivant (6.6).
     $('dialog')?.addEventListener('close', () => {

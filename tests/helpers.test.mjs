@@ -689,7 +689,7 @@ test('tour d\'Edge : au bout de l\'attente le banc passe quand même ; la place 
 
 test('tour d\'Edge : le banc prend son tour avant de lancer Edge et le rend à la fermeture, même ratée ; une seule place', () => {
     const banc = readText('tests/helpers/dedale-banc.mjs');
-    assert.ok(banc.indexOf('const tour = await prendreTour();') > 0 && banc.indexOf('const tour = await prendreTour();') < banc.indexOf('await launch()'), 'tour pris avant launch()');
+    assert.ok(banc.indexOf('const tour = await prendreTour();') > 0 && banc.indexOf('const tour = await prendreTour();') < banc.indexOf('await launch({ barres })'), 'tour pris avant launch()');
     assert.match(banc, /catch \(e\) \{\s*try \{ await edge\?\.close\(\); \} finally \{ await tour\.rendre\(\); \}\s*throw e;/, 'Edge fermé et tour rendu si le lancement échoue');
     assert.match(readText('tests/helpers/edge-charge.mjs'), /export async function prendreTour\(\{ nom = 'dedale-banc-edge', places = 1,/);
 });
