@@ -67,6 +67,7 @@ Dans toute la spec, le **premier écran** désigne ces conteneurs : `.hero`
 | 26/11 | Lots 3 et 4 construits en parallèle (Dédale vit dans ses propres fichiers), mis en ligne l'un après l'autre, chacun après l'accord de Rayan. Textes de Dédale mis à jour (6.7). Plus aucun tiret cadratin dans les textes du site (5.9). |
 | 01/12 | Revue finale du lot 3, à valider par Rayan sur les captures (détail en 5.4) : les petits textes posés à même le fond d'ambiance passent au gris de l'accroche (`#a8b2c0`) et les dates du Parcours à un rose éclairci (`#f985a1`), parce que `--muted`, `--dim` et `--accent` tombaient sous 4,5:1 sur les halos du fond ; carte profil un peu plus opaque (.76) ; badge « DÉMO » réduit à son icône dans une vignette étroite ; bande de galaxie à 330 px au plus (5.3) ; ancre du Parcours écrite `#parcours` sur l'accueil (5.1, 5.7) ; contour de focus rendu aux liens de la barre et aux boutons. Les valeurs de `--dim` et `--accent`, les halos et tous les textes restent inchangés. |
 | 01/12 | Accord de Rayan sur les captures avant/après du lot 3 (« vas-y mets en ligne ») : les choix de la revue finale ci-dessus sont validés. Lot 3 mis en ligne, `main` avancé en avance rapide depuis `refonte-2026-10`. Vérifié avant l'envoi : 886 tests verts, aucune erreur ni défilement horizontal sur les trois pages à 375, 768, 1024 et 1440 px avec et sans JavaScript, titre « Projets » à 997,1 px à 1440 × 900. Quatre points restent ouverts (section 10). |
+| 02/12 | Lot 4 construit (branche `lot4-dedale`, pas encore en ligne : il attend l'accord de Rayan sur son rendu, 8.3). Les sections 6 et 7 disent maintenant ce qui a été construit : les choix d'implémentation du plan (`docs/superpowers/plans/2026-11-26-lot4-dedale.md`, section « Choix ») et ceux des revues y sont reportés, chacun à sa place. Corrections de la revue finale, à voir par Rayan sur le rendu : le « ! » disparaît dès le premier clic sur Dédale (6.4, décision du 07/10 appliquée aussi quand la bulle reste ouverte) ; sous 720 px, Dédale reste effacé tant que le focus est dans le formulaire, bouton « Envoyer » compris (6.4) ; la boîte de Dédale laisse passer les clics hors du robot et de la bulle (6.4) ; la bulle tient dans une fenêtre d'ordinateur étroite avec barre de défilement (6.5) ; l'adresse de repli du message d'échec du formulaire prend la couleur du message, soulignée (7.3). Aucun texte validé n'a changé. |
 
 Ordre de livraison : **lot 1** (bugs et hygiène) → **lot 2** (projets) →
 **lot 3** (premier écran et lisibilité) → **lot 4** (Dédale et motion design).
@@ -566,17 +567,20 @@ Les noms de fichiers et de clés de stockage s'écrivent sans accent (`dedale`).
 
 | Fichier | Rôle |
 |---|---|
-| `assets/js/bot/machine.js` | Logique pure : états, transitions, marqueur, reprise ou abandon de visite, validation du scénario. Aucun accès au DOM ni au stockage global : les objets `storage` (`getItem`, `setItem`) et une fonction `targetUsable(selector)` lui sont passés en paramètre. Testable sous Node. |
+| `assets/js/bot/machine.js` | Logique pure : états, transitions, marqueur, reprise ou abandon de visite, validation du scénario. Aucun accès au DOM ni au stockage global : les objets de stockage (`getItem`, `setItem`, et `removeItem` pour effacer une clé) et une fonction `utilisable(selecteur)` lui sont passés en paramètre. Testable sous Node. |
 | `assets/js/bot/scenario.js` | Contenu : étapes de la visite, questions, réponses, actions, textes d'interface. Modifiable sans toucher à la logique. |
 | `assets/js/bot/dedale.js` | Interface : sprite, bulle, déplacements, mise en surbrillance, clavier. Passe `localStorage` et `sessionStorage` (protégés par `try/catch`) à `machine.js`. |
 | `assets/css/dedale.css` | Apparence et animations. |
 
 Chargement : `<script type="module" src="assets/js/bot/dedale.js" async>` en fin de
 `<body>` sur les 3 pages ; `dedale.js` charge `dedale.css`. Si une visite est en
-cours, Dédale s'initialise dès l'exécution du module (la visite ne doit pas
-attendre Three.js). Sinon, il s'initialise après `load` (tout de suite si
+cours, ou si un `dedale-goto` attend (6.7), Dédale s'initialise dès l'exécution
+du module (ni la visite ni le défilement vers la cible ne doivent attendre
+Three.js). Sinon, il s'initialise après `load` (tout de suite si
 `document.readyState === 'complete'`), via
 `requestIdleCallback(init, { timeout: 2000 })`, avec `setTimeout` en repli.
+Si `dedale.css` ne se charge pas, Dédale ne se construit pas : la page reste
+celle du lot 3.
 
 Budget : 12 Ko au plus pour les quatre fichiers concaténés, compressés en gzip
 niveau 9 (vérifié par un test). Aucune boucle `requestAnimationFrame` au repos :
@@ -611,24 +615,63 @@ repos ──clic──▶ menu ──« Visite guidée »──▶ visite 1…7 
   droite sous 720 px). Si la marge droite de la page est plus étroite que le
   sprite, Dédale est à moitié rentré dans le bord (seuls sa tête et son marqueur
   dépassent) et ressort au survol ou au focus. Au repos, il ne recouvre jamais
-  de texte.
+  de texte. Construit ainsi : Dédale tient dans la gouttière de la page
+  (`--gut`), où les textes pleine largeur s'arrêtent (le relevé technique de
+  la galaxie a son bord droit sur elle) : il est centré dans la marge droite
+  de la colonne tant que cela l'y laisse, sinon posé contre le bord intérieur
+  de la gouttière ; à moitié rentré, c'est sa moitié droite qui passe
+  sous le bord de la fenêtre, et le marqueur se décale au quart gauche du
+  sprite pour rester visible. La boîte de Dédale ne reçoit aucun clic
+  (`pointer-events: none`), seuls le robot et la bulle en reçoivent : sa
+  moitié vide, Dédale rentré, laisse passer le toucher vers la page (dernier
+  lien du pied de page, revue finale).
 - **Marqueur** : `done` → « ? » ; sinon `dismissed` → aucun ; sinon « ! ».
-  `dismissed` est posé à toute fermeture de la bulle sans visite terminée
-  (« Non merci », Échap, ×, « Masquer le guide », visite quittée, fermeture
-  après une réponse). `done` est posé à l'affichage de « Quête accomplie ! ».
+  `dismissed` est posé dès le premier clic sur Dédale (ouverture du menu),
+  conformément à la décision du 07/10 : le « ! » ne revient pas sur la page
+  suivante, que la bulle ait été fermée ou laissée ouverte (question posée,
+  GitHub ouvert, CV téléchargé). Il est posé aussi à toute fermeture de la
+  bulle sans visite terminée (« Non merci », Échap, ×, « Masquer le guide »,
+  visite quittée, fermeture après une réponse) et quand une visite s'arrête
+  parce que la page ne correspond plus à son étape. `done` est posé à
+  l'affichage de « Quête accomplie ! » et passe devant `dismissed`.
+- **Clic sur Dédale, bulle ouverte** : rien ne se ferme ; le focus revient au
+  bouton principal de la bulle pendant une visite (« Suivant », « Terminer »),
+  au premier choix sinon. **Échap à la fin** (« Quête accomplie ! ») : retour
+  au repos, « ? » gardé.
 - **Menu** : « Bonjour ! Je suis Dédale, le guide de ce portfolio. Je vous fais
   visiter ? » et trois choix : « Visite guidée (1 min) », « Une question
   précise », « Non merci ». La bulle a un bouton × et un lien « Masquer le
-  guide ».
+  guide ». La bulle des questions n'a pas de phrase d'introduction (aucune
+  n'a été validée, rien n'est inventé) : elle liste les six questions et
+  « Retour ».
 - **Visite lancée depuis Projets ou Contact** : la visite commence toujours à
   l'étape 1. Dédale annonce « On commence par l'accueil » et la navigation part
-  aussitôt.
+  aussitôt. Une fois le départ lancé (ici, ou d'une page à l'autre pendant la
+  visite), la page change déjà : Échap, × et « Quitter la visite » n'annulent
+  plus rien, la visite arrive sur la page suivante.
 - **Masqué** : Dédale devient une languette de 18 px sur le bord droit
   (« Afficher le guide »). Le choix est mémorisé d'une page et d'une session à
-  l'autre.
+  l'autre. La languette montre 18 px et se clique sur 22 px de large et 64 px
+  de haut : elle tient dans la plus petite marge de la page (22 px à 375 px)
+  et ne passe jamais sur le texte. Une visite déjà en cours dans l'onglet
+  reprend au rechargement même si le guide a été masqué entre-temps (depuis
+  un autre onglet) ; quittée ou finie, Dédale redevient la languette.
 - **Effacement automatique** : Dédale est caché quand le menu mobile est ouvert,
-  quand un `dialog[open]` existe (lightbox), et sous 720 px quand un champ du
-  formulaire a le focus (clavier virtuel).
+  quand un `dialog[open]` existe (lightbox), et sous 720 px quand le focus est
+  dans le formulaire (clavier virtuel). Le bouton « Envoyer » compte, pas
+  seulement les champs : quand Dédale revenait dès que le focus passait d'un
+  champ au bouton, sa bulle, fixe en bas de l'écran, se posait sur le bouton
+  entre l'appui et le relâchement, et le clic partait sur elle (rien n'était
+  envoyé) ; au clavier, le bouton focalisé et le message de confirmation
+  restaient sous la bulle (revue finale). Dédale ne revient jamais pendant
+  qu'un pointeur est appuyé (Safari ne donne pas le focus à un bouton
+  cliqué) : il revient une fois le geste fini, quand le focus a quitté le
+  formulaire. L'effacement suit les classes et l'attribut `open` par un
+  `MutationObserver`, et le focus par `focusin` et `focusout` (pas de `:has`).
+  À l'arrivée à l'étape 7 sur un téléphone, la bulle, rangée en bas, recouvre
+  encore le bas du formulaire (la carte fait 569 px de haut, il en
+  reste 437 entre la barre et la bulle à 375 × 812 px) : elle s'efface dès
+  que le visiteur touche un champ.
 - **Plan d'empilement** : au-dessus du contenu, sous la barre de navigation
   (`z-index` 30) et sous la lightbox (top layer).
 
@@ -645,13 +688,31 @@ repos ──clic──▶ menu ──« Visite guidée »──▶ visite 1…7 
   plus 24 px ; sinon, et toujours sous 720 px, Dédale se range en bas de la fenêtre
   (position fixe). La bulle est placée vers l'intérieur de la fenêtre et reste
   entre le bas de la barre et le bas de l'écran au moment du placement.
+  Construit ainsi, à côté d'une cible : si le bas de la cible est à l'écran,
+  Dédale se place dans la marge, au coin bas de la cible, et sa bulle juste
+  sous lui, vers l'intérieur ; quand la bulle dépasserait le bas de l'écran,
+  Dédale remonte le long de la cible jusqu'à ce qu'elle y tienne (8 px
+  au-dessus du bas), et la bulle passe alors sur le bas du cadre de la cible
+  (un test vérifie à 1536 × 730 px qu'elle n'en recouvre aucun texte). Si le
+  bas de la cible est sous l'écran, Dédale se place au coin haut de la cible
+  et la bulle, à sa gauche, est bornée entre la barre et le bas de l'écran.
+  Rangé en bas de la fenêtre, la bulle est au-dessus de lui ; sous 720 px
+  elle prend la largeur de la page moins 8 px de chaque côté, largeur lue
+  sans la barre de défilement (`--l`, publiée par `dedale.js` : `100vw` la
+  compte, et la bulle sortait de 7 px à gauche dans une fenêtre d'ordinateur
+  étroite). Elle peut alors recouvrir une partie d'une cible plus haute que
+  la place qui reste au-dessus d'elle.
+- **Compteur** : « n / total » en haut de la bulle, en chiffres tabulaires.
 - **Suivi au défilement** : à côté d'une cible, Dédale et sa bulle sont en
   `position: absolute` en coordonnées du document ; ils suivent la cible sans
   JavaScript quand la page défile. Leur position est recalculée au
   redimensionnement (`ResizeObserver` sur la cible et sur la fenêtre).
-- **Cible inutilisable** : si la cible est absente, de taille nulle ou masquée
-  (par exemple le canvas de la galaxie), l'étape est sautée et le compteur
-  s'ajuste.
+- **Cible inutilisable** : si la cible est absente, de taille nulle, en
+  `visibility: hidden`, ou si elle contient un `canvas` non rendu (galaxie
+  sans WebGL : `#scene-band` garde sa taille, son canevas est en
+  `display: none`), l'étape est sautée et le compteur s'ajuste : une étape
+  sautée retire 1 au total, sur la page courante comme sur les suivantes
+  (le nombre d'étapes déjà sautées voyage avec la visite, voir 6.8).
 - **Changement de page** : Dédale sort par le bord (200 ms au plus) et la
   navigation part ; sur la page suivante, il entre par le bord et reprend
   l'étape. Au changement de page, le focus va au bouton principal de la bulle.
@@ -662,16 +723,23 @@ repos ──clic──▶ menu ──« Visite guidée »──▶ visite 1…7 
   `pageshow` (`event.persisted`) pour relire l'état et se resynchroniser.
 - **Stockage indisponible** : la visite ne peut pas passer d'une page à
   l'autre ; à la dernière étape de la page courante, la bulle indique où se
-  trouve la suite et la visite se termine.
+  trouve la suite et la visite se termine. Construit ainsi : le texte de
+  l'étape est suivi, à la ligne, de « La suite de la visite est sur la page
+  Projets » (ou Contact), avec un seul bouton « Fermer », et la visite finit
+  sans « Quête accomplie ! ». Lancée hors de l'accueil, la bulle dit « La
+  suite de la visite est sur la page Accueil » et « Fermer ».
 
 ### 6.6 Clavier, lecteurs d'écran, mouvement réduit
 
 - Dédale est un `<button>` (« Ouvrir le guide », `aria-expanded`). À l'ouverture,
   le focus va au premier choix de la bulle.
 - Dédale ne traite une touche que si le focus est dans Dédale, et l'ignore si
-  `event.defaultPrevented`, si `event.isComposing`, si la cible est un champ
+  `event.defaultPrevented`, si `event.isComposing`, si Alt, Ctrl ou Méta est
+  enfoncée (Alt+→ fait avancer le navigateur dans son historique, pas la
+  visite), si la cible est un champ
   (`input`, `textarea`, `select`, `[contenteditable]`) ou une `video`, ou si un
-  `dialog[open]` existe. → passe à l'étape suivante ; Entrée active
+  `dialog[open]` existe. Les touches sont lues par `event.code`
+  (`ArrowRight`, `Escape`), jamais par `event.key`. → passe à l'étape suivante ; Entrée active
   normalement le bouton qui a le focus (aucun gestionnaire en plus, pour ne pas
   avancer deux fois) ; Échap suit le diagramme 6.4 et rend le focus à Dédale.
   Dédale n'appelle jamais `preventDefault()` sur Échap.
@@ -735,12 +803,20 @@ marche pas. Sur la page courante, la page défile vers la cible ; sur une autre
 page, la navigation part vers la page, et la clé `sessionStorage["dedale-goto"]`,
 lue une seule fois à l'arrivée, fait défiler vers la cible. Dans les deux cas,
 la cible reçoit le contour d'accent pendant 3 s. Aucune vidéo n'est lancée à
-distance (la lecture automatique serait bloquée de toute façon).
+distance (la lecture automatique serait bloquée de toute façon). « Voir les
+projets » (question sur les technos) vise l'en-tête de la page Projets
+(`.page-head`).
+
+Dans la visite, les boutons qui changent de page (« Voir ses projets → »,
+« Suivant → ») sont des actions `next` : la page suivante se déduit de l'étape
+suivante. `goto` ne sert qu'aux réponses.
 
 ### 6.8 Mémorisation
 
 - `localStorage["dedale"]` : `{ v: 1, dismissed, done, hidden }`.
-- `sessionStorage["dedale-tour"]` : `{ step, page }` pendant une visite.
+- `sessionStorage["dedale-tour"]` : `{ step, page, saut }` pendant une visite
+  (`saut` : nombre d'étapes déjà sautées, pour que le compteur reste juste
+  d'une page à l'autre ; absent, il vaut 0).
 - `sessionStorage["dedale-goto"]` : `{ page, target }`, effacée dès sa lecture.
 - Toute lecture ou écriture passe par un `try/catch`. Si le stockage est
   indisponible (données bloquées), Dédale fonctionne avec les valeurs par défaut et
@@ -755,25 +831,45 @@ de l'accueil vers sa fiche sur la page Projets. Chrome et Edge 126+, Safari
 18.2+ ; les autres navigateurs naviguent normalement.
 
 - `@view-transition { navigation: auto; }` dans `base.css`, sous
-  `@media (prefers-reduced-motion: no-preference)`.
+  `@media (prefers-reduced-motion: no-preference)`. La même règle est répétée
+  en ligne, en premier, dans le `<head>` de la page Projets, page d'arrivée :
+  une fois sur trois, Edge décidait avant que `base.css` soit appliqué et
+  abandonnait la transition (mesuré au lot 4). La page Contact s'en retire
+  (`@view-transition { navigation: none; }` dans `contact.css`) : sans cela,
+  la quitter lançait une transition que la page suivante abandonnait, avec
+  une erreur dans sa console.
 - Pas de fondu général : `::view-transition-old(root)` et
   `::view-transition-new(root)` sans animation. Seule la vignette se transforme,
   conformément à la règle « montrer du contenu » (section 2). Une navigation qui
   ne part pas d'une vignette (menu, liens) se fait donc sans animation.
 - Les noms sont posés **dynamiquement**, sinon toutes les vignettes partiraient
   vers leurs fiches à chaque navigation :
-  - page de départ : à l'événement `pageswap`, si l'URL de destination vise
-    une fiche (`…mesprojets#<id>`, quelle que soit la forme de l'URL), la
-    vignette `[data-project="<id>"]` reçoit `view-transition-name: proj` ; le
-    nom est retiré à `pageshow` (retour depuis le cache d'historique) ;
-  - page d'arrivée : un écouteur `pagereveal`, dans le script classique en
-    ligne du `<head>` (il doit exister avant le premier rendu), lit
-    `location.hash`, pose `view-transition-name: proj` sur le `.project-media`
-    de la fiche visée et lui ajoute `.in` (sinon `.js .reveal` la rendrait
-    invisible pendant la transition) ;
+  - page de départ (l'accueil, par `assets/js/vignettes.js`, chargé par elle
+    seule) : à l'événement `pageswap`, si l'URL de destination vise une fiche
+    (`…mesprojets#<id>`, quelle que soit la forme de l'URL) **et** si le clic
+    venait de la vignette `[data-project="<id>"]`, cette vignette reçoit
+    `view-transition-name: proj` ; sinon la transition est sautée
+    (`skipTransition()`) : un lien de la galaxie vers la même fiche ne
+    transforme pas la vignette. Le nom est retiré à `pageshow` (retour depuis
+    le cache d'historique) ;
+  - page d'arrivée (Projets) : un écouteur `pagereveal`, dans le script
+    classique en ligne du `<head>` (il doit exister avant le premier rendu),
+    lit `location.hash` et pose `view-transition-name: proj` sur le
+    `.project-media` de la fiche visée. `.in` est ajoutée à la fiche
+    elle-même (`article.reveal` ; `.project-media` ne porte pas `.reveal`),
+    avec `transition: none` le temps de la transition (sinon `.js .reveal` la
+    rendrait invisible, puis la ferait remonter, pendant la transition). La
+    fiche est aussi amenée à sa place d'un coup (`scrollIntoView` instantané),
+    après que le script a publié la hauteur de la barre (`--header-h`, d'où
+    `scroll-padding-top`) : le navigateur ne défile vers l'ancre qu'une fois
+    la page chargée, et `ui.js`, en fin de page, publiait la hauteur trop
+    tard (la fiche remontait de 3 px après la transition). Sans fiche visée,
+    la transition est sautée ;
+  - au départ de la page Projets, toute transition est sautée (`pageswap`
+    dans le même script) : seule une vignette de l'accueil en lance une ;
   - `<link rel="expect" href="#battle" blocking="render">` sur la page Projets,
     pour que les fiches soient analysées avant le premier rendu.
-- Durée 350 ms au plus.
+- Durée 350 ms au plus : 300 ms retenus (`::view-transition-group(proj)`).
 
 ### 7.2 Aperçu vidéo au survol
 
@@ -782,18 +878,40 @@ Sur les vignettes de l'accueil dont la fiche a un `data-video` : seulement si
 économie de données (`navigator.connection?.saveData`, qui n'existe que dans
 Chromium ; ailleurs, la condition est considérée comme remplie). Après 150 ms
 de survol, une `<video muted loop playsinline>` se superpose à la vignette ;
-elle est retirée à la sortie.
+elle est retirée à la sortie. L'accueil ne connaît pas les vidéos : chaque
+vignette à démo porte `data-preview`, et un test exige qu'il soit égal au
+`data-video` de sa fiche (la fiche reste la source de vérité, comme pour le
+badge « DÉMO »).
 
 ### 7.3 Micro-interaction
 
 Le bouton du formulaire affiche un état de succès pendant 2,5 s : icône `i-check`
 (à ajouter à `icons.svg`) et « Envoyé », en plus du message existant.
 
+Construit ainsi :
+
+- la flèche et la coche sont toutes deux dans le bouton ; la classe `ok`
+  choisit laquelle se voit. La coche grossit en 200 ms (coupé en mouvement
+  réduit). Le bouton garde la couleur d'accent ;
+- pendant l'envoi, le bouton dit « Envoi… » et est déclaré inactif par
+  `aria-disabled="true"`, sans être désactivé (`disabled`) : désactivé, il
+  perdait le focus dans Edge, qui ne le lui rendait pas, et un visiteur au
+  clavier se retrouvait sur `<body>`. C'est le script qui refuse un second
+  envoi tant que le premier n'a pas répondu ;
+- le bouton garde sa taille visible (38,5 px de haut, celle des autres
+  boutons) et se clique sur 44 px de haut : un `::after` vide étend sa zone
+  de 4 px au-dessus et au-dessous ;
+- quand l'envoi échoue, l'adresse de repli du message est un lien : il prend
+  la couleur du message d'erreur et reste souligné (`.form-status a`). Sans
+  règle, il prenait le bleu du navigateur, à 1,91:1 sur la carte (revue
+  finale ; le défaut existait déjà au lot 3).
+
 ## 8. Vérification
 
 ### 8.1 Tests automatiques
 
-Commande : `node --test "tests/**/*.test.mjs"` (Node 24, aucune dépendance ;
+Commande : `node --test "tests/**/*.test.mjs"` (Node 22 ou plus récent, comme
+le dit le README ; la suite tourne sous Node 22.16 ; aucune dépendance ;
 les fichiers de test se nomment `*.test.mjs`). La même commande figure dans le
 README. Les tests HTML portent sur les trois pages `index.html`,
 `mesprojets.html` et `contact.html`, plus `404.html` là où c'est précisé.
@@ -827,6 +945,15 @@ README. Les tests HTML portent sur les trois pages `index.html`,
     la page HTML visée, chaque action a un type connu ;
   - budget : les quatre fichiers de Dédale concaténés font 12 Ko au plus en gzip
     niveau 9 (`zlib.gzipSync`).
+- **Dédale et motion design dans Edge sans interface** (lot 4 ; tests sautés
+  si Edge est absent) : l'interface, la visite et ses déplacements sur des
+  pages factices servies avec les vrais fichiers de Dédale
+  (`tests/helpers/dedale-banc.mjs`), puis le site lui-même (visite complète,
+  repos sans texte recouvert, formulaire, transition, aperçu). Un seul Edge
+  ouvert à la fois d'un fichier de test à l'autre. Le formulaire n'est jamais
+  réellement envoyé : la requête vers Formspree est arrêtée avant le réseau.
+  Un fichier lance Edge avec ses barres de défilement (`launch({ barres: true })`),
+  pour voir ce que la barre change à la largeur utile.
 
 ### 8.2 Vérifications dans le navigateur
 
@@ -838,7 +965,10 @@ Avec `tools/serve.mjs`, à 375, 768, 1024 et 1440 px de large :
 - menu mobile pleine largeur ; navigation sans JS, sans défilement horizontal
   à 375 px ;
 - lightbox au clavier (critères 3.7) ;
-- au repos, Dédale ne recouvre aucun texte ;
+- au repos, Dédale ne recouvre aucun texte (vérifié sur tous les nœuds texte
+  de la page, écran par écran ; seules les étiquettes de la galaxie,
+  `#labels`, sont laissées de côté parce qu'elles tournent avec elle : le
+  relevé technique du bandeau, `#hud-l` et `#hud-r`, compte) ;
 - visite complète de Dédale au clavier et à la souris, sur les trois pages ;
   rechargement en pleine visite ; Précédent pendant une visite (Dédale visible,
   visite reprise ou arrêtée selon 6.5) ; « Voir la démo » puis Échap (la vidéo
