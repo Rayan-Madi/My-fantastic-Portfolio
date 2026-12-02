@@ -162,7 +162,8 @@ export function creerMachine({ scenario, page, local, session, utilisable = () =
         if (t === 'masquer') { fermer(); poser({ hidden: true }); etat = repos(); return []; }
         // Au départ, la page change déjà : rien ne l'annule (sans stockage, Fermer ferme).
         if (t === 'echap' || t === 'fermer' || t === 'quitter') return n === 'repos' || (n === 'depart' && !etat.fermer) ? [] : fermer();
-        if (t === 'ouvrir' && n === 'repos') etat = { nom: 'menu' };
+        // Premier clic : plus de « ! » (2).
+        if (t === 'ouvrir' && n === 'repos') { poser({ dismissed: true }); etat = { nom: 'menu' }; }
         if (t === 'visite' && n === 'menu') return lancer();
         if (t === 'questions' && n === 'menu') etat = { nom: 'questions' };
         if (t === 'question' && n === 'questions' && scenario.questions[ev.i]) etat = { nom: 'reponse', i: ev.i };

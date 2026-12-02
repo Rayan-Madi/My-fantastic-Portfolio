@@ -96,6 +96,28 @@ test('menu → Non merci, Échap ou × : repos, dismissed posé et mémorisé, p
     }
 });
 
+// Décision du 07/10 (spec 2) : le « ! » disparaît dès que le visiteur a interagi avec Dédale sans finir la visite.
+// Avant la revue finale, dismissed n'était posé qu'à la fermeture de la bulle : menu ouvert, question posée, GitHub
+// ouvert ou CV téléchargé, puis lien de la barre vers une autre page, et le « ! » revenait.
+test('premier clic sur Dédale : dismissed posé et mémorisé, plus de « ! » sur la page suivante, bulle laissée ouverte ou non', () => {
+    const cas = {
+        'menu ouvert': () => {},
+        'question posée': m => { m.envoyer({ type: 'questions' }); m.envoyer({ type: 'question', i: 0 }); },
+        'GitHub ouvert': m => { m.envoyer({ type: 'questions' }); m.envoyer({ type: 'question', i: 4 }); m.envoyer(m.vue().boutons[0].ev); },
+        'CV téléchargé': m => { m.envoyer({ type: 'questions' }); m.envoyer({ type: 'question', i: 5 }); m.envoyer(m.vue().boutons[0].ev); }
+    };
+    for (const [nom, suite] of Object.entries(cas)) {
+        const { m, local, session } = machine();
+        assert.equal(m.marqueur(), '!', nom);
+        m.envoyer({ type: 'ouvrir' });
+        suite(m);
+        assert.deepEqual(local.lu(CLES.prefs), { ...DEFAUT, dismissed: true }, `${nom} : mémorisé`);
+        const p = machine({ page: 'projets', local, session }).m;
+        p.reprendre();
+        assert.deepEqual([p.etat.nom, p.marqueur()], ['repos', ''], `${nom} : page suivante sans « ! »`);
+    }
+});
+
 test('menu → questions → réponse → Retour → questions → Retour → menu', () => {
     const { m } = machine();
     m.envoyer({ type: 'ouvrir' });
@@ -239,7 +261,7 @@ test('visite complète sur les trois pages : « Quête accomplie ! », done pos�
     assert.equal(session.lu(CLES.visite), null);
     assert.deepEqual(cliquer(m, 'Fermer'), []);
     assert.deepEqual([m.etat.nom, m.marqueur()], ['repos', '?']);
-    assert.equal(local.lu(CLES.prefs)?.dismissed, false, 'fermer après la fin ne pose pas dismissed');
+    assert.deepEqual(local.lu(CLES.prefs), { ...DEFAUT, dismissed: true, done: true }, 'dismissed vient du premier clic ; pour le marqueur, done passe devant');
 });
 
 test('visite lancée depuis Projets ou Contact : « On commence par l\'accueil », départ aussitôt', () => {
@@ -411,7 +433,7 @@ test('départ vers une autre page : Échap, × ou Quitter n\'annulent pas la vis
         assert.deepEqual(m.envoyer({ type: t }), [], t);
         assert.deepEqual([m.etat.nom, m.vue()], ['depart', null], `${t} : toujours en partance`);
         assert.deepEqual(session.lu(CLES.visite), { step: 3, page: 'projets', saut: 0 }, `${t} : dedale-tour gardé`);
-        assert.equal(local.lu(CLES.prefs), null, `${t} : dismissed non posé`);
+        assert.deepEqual([local.lu(CLES.prefs), m.marqueur()], [{ ...DEFAUT, dismissed: true }, ''], `${t} : rien d'écrit depuis le premier clic`);
         const p = machine({ page: 'projets', local, session }).m;
         p.reprendre();
         assert.deepEqual(p.etat, { nom: 'visite', etape: 3 }, `${t} : la visite reprend sur Projets`);
@@ -423,7 +445,7 @@ test('départ vers une autre page : Échap, × ou Quitter n\'annulent pas la vis
         assert.deepEqual(m.envoyer({ type: t }), [], `projets, ${t}`);
         assert.deepEqual([m.etat.nom, m.vue()?.texte], ['depart', "On commence par l'accueil"], `projets, ${t} : toujours en partance`);
         assert.deepEqual(session.lu(CLES.visite), { step: 0, page: 'accueil', saut: 0 }, `projets, ${t} : dedale-tour gardé`);
-        assert.equal(local.lu(CLES.prefs), null, `projets, ${t} : dismissed non posé`);
+        assert.deepEqual(local.lu(CLES.prefs), { ...DEFAUT, dismissed: true }, `projets, ${t} : rien d'écrit depuis le premier clic`);
     }
     // Sans stockage de session, rien ne part : la bulle se ferme comme ailleurs.
     const cas = { Fermer: m => cliquer(m, 'Fermer'), 'Échap': m => m.envoyer({ type: 'echap' }), '×': m => m.envoyer({ type: 'fermer' }) };
@@ -448,10 +470,9 @@ test('clic sur Dédale bulle ouverte, pendant une visite comme ailleurs : rien n
     for (const [nom, preparer] of Object.entries(cas)) {
         const { m, local, session } = machine();
         preparer(m);
-        const avant = [m.etat, m.vue(), session.lu(CLES.visite)];
+        const avant = [m.etat, m.vue(), session.lu(CLES.visite), local.lu(CLES.prefs)];
         assert.deepEqual(m.envoyer({ type: 'ouvrir' }), [], nom);
-        assert.deepEqual([m.etat, m.vue(), session.lu(CLES.visite)], avant, `${nom} : le clic ne change rien`);
-        assert.equal(local.lu(CLES.prefs), null, `${nom} : rien de fermé, dismissed non posé`);
+        assert.deepEqual([m.etat, m.vue(), session.lu(CLES.visite), local.lu(CLES.prefs)], avant, `${nom} : le clic ne change rien, ni l'état ni les préférences`);
     }
     const p = machine({ page: 'projets' });
     ouvrirVisite(p.m);
