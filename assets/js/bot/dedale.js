@@ -242,10 +242,10 @@ function sortir(fn) {
 }
 
 // Effacé : menu mobile, lightbox, focus dans le formulaire sous 720 px (6.4).
-function effacer() {
+function effacer(tenu) {
     const etait = racine.hasAttribute('data-efface');
-    // Jamais réaffiché pendant un appui : le clic tomberait sur la bulle. Réaffiché : replacé, ses mesures étaient nulles.
-    if (!racine.toggleAttribute('data-efface', !!$('.nav-links.open, dialog[open]') || etroit() && (!!d.activeElement?.closest('form') || appui && etait)) && etait) replacer();
+    // Jamais réaffiché pendant un appui, ni dans focusin (tenu) : le clic tomberait sur la bulle. Réaffiché : replacé, ses mesures étaient nulles.
+    if (!racine.toggleAttribute('data-efface', !!($('.nav-links.open, dialog[open]') || etroit() && (d.activeElement?.closest('form') || (appui || tenu) && etait))) && etait) replacer();
 }
 
 // Regard : 1 pixel vers le pointeur, une fois par image au plus (6.3).
@@ -298,8 +298,9 @@ async function init() {
     construire();
     regard();
     effacer();
-    new MutationObserver(effacer).observe(d.body, { subtree: true, attributes: true, attributeFilter: ['class', 'open'] });
-    addEventListener('focusin', effacer);
+    new MutationObserver(() => effacer()).observe(d.body, { subtree: true, attributes: true, attributeFilter: ['class', 'open'] });
+    // Un toucher donne le focus entre mousedown et click, pointeur déjà relâché : focusin cache, ne réaffiche jamais.
+    addEventListener('focusin', () => effacer(1));
     addEventListener('focusout', () => setTimeout(effacer));
     for (const [t, v] of [['down', 1], ['up', 0], ['cancel', 0]]) addEventListener('pointer' + t, () => { appui = v; setTimeout(effacer); }, true);
     addEventListener('resize', () => { marges(); effacer(); replacer(); });

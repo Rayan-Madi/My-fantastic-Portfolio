@@ -400,3 +400,85 @@ for (const [largeur, hauteur] of [[375, 812], [700, 800]]) {
         assert.deepEqual([e.etat, e.compteur, e.ouvert], ['visite', '7 / 7', true], 'la visite continue');
     });
 }
+
+// Au doigt (revue finale). Un toucher n'arrive pas comme un clic de souris : pointerdown et pointerup partent au
+// lever du doigt, puis mousedown, le focus, mouseup et click, d'un seul tenant. La garde de l'appui est donc déjà
+// levée quand le lien touché prend le focus : Dédale revenait dans focusin, entre mousedown et mouseup, sa bulle
+// se posait sous le doigt et le clic partait sur <body>. Le lien ne s'ouvrait pas (mail, LinkedIn, GitHub, CV).
+// Ici : écran tactile émulé (les touchers d'Edge sont ceux de Chrome sur Android), chaque lien hors du formulaire
+// amené à la hauteur où la bulle revient, puis touché. Les liens ne sont pas suivis (preventDefault au clic).
+const HORS_FORMULAIRE = `[...document.querySelectorAll('main a, footer a')].filter(a => !a.closest('form'))`;
+const JOURNAL_DES_CLICS = `(() => {
+    window.__clics = [];
+    addEventListener('click', e => {
+        const a = e.target.closest('a');
+        if (a && !a.closest('.dedale')) e.preventDefault();
+        window.__clics.push([a ? a.getAttribute('href') : e.target.tagName, ${EFFACE}]);
+    }, true);
+})()`;
+const tactile = oui => edge.page.send('Emulation.setTouchEmulationEnabled', oui ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
+async function toucher(x, y) {
+    await edge.page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await edge.pause(70);
+    await edge.page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+const centre = sel => edge.ev(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+// Pour chaque lien : focus remis dans le formulaire (Dédale effacé), lien amené au milieu de la bulle, toucher.
+// Rend, par lien, ce qui a reçu le clic, si Dédale était encore effacé à ce moment, et si le lien est sous lui ensuite.
+async function toucherLesLiens(bulle, focus) {
+    await edge.ev(JOURNAL_DES_CLICS);
+    const vus = [], n = await edge.ev(`${HORS_FORMULAIRE}.length`);
+    for (let i = 0; i < n; i++) {
+        await edge.ev(`document.querySelector(${JSON.stringify(focus)}).focus({ preventScroll: true })`);
+        await edge.attendre(EFFACE, 'effacé, focus dans le formulaire');
+        const p = await edge.ev(`(() => {
+            const a = ${HORS_FORMULAIRE}[${i}];
+            scrollBy({ top: a.getBoundingClientRect().top + a.getBoundingClientRect().height / 2 - ${(bulle.top + bulle.bottom) / 2}, behavior: 'instant' });
+            const r = a.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+            window.__clics.length = 0;
+            return { lien: a.getAttribute('href'), x, y, libre: a.contains(document.elementFromPoint(x, y)) };
+        })()`);
+        assert.ok(p.libre, `${p.lien} : à découvert avant le toucher`);
+        await toucher(p.x, p.y);
+        const [[recu, efface]] = await edge.attendre('window.__clics.length && window.__clics', `clic du toucher sur ${p.lien}`, 4000);
+        await edge.attendre(`!${EFFACE}`, 'Dédale revenu une fois le toucher fini', 4000);
+        vus.push({ lien: p.lien, recu, efface, dessous: await edge.ev(`!!document.elementFromPoint(${p.x}, ${p.y})?.closest('.dedale')`) });
+    }
+    return vus;
+}
+const RECUS = vus => vus.map(v => [v.lien, v.recu, v.efface]);
+const ATTENDUS = vus => vus.map(v => [v.lien, v.lien, true]);
+
+for (const [largeur, hauteur] of [[375, 812], [360, 740]]) {
+    test(`site à ${largeur} × ${hauteur} px, étape 7 au doigt : champ focalisé, chaque lien hors du formulaire reçoit son toucher là où la bulle revient, Dédale ne revient qu'après`, { skip: SANS_EDGE }, async () => {
+        const bulle = await etape7(largeur, hauteur);
+        await tactile(true);
+        try {
+            const vus = await toucherLesLiens(bulle, '#message');
+            // Le contrôle n'est pas vide : la plupart des liens touchés sont bien sous Dédale une fois celui-ci revenu.
+            assert.ok(vus.filter(v => v.dessous).length >= 4, `liens sous Dédale revenu : ${JSON.stringify(vus)}`);
+            assert.deepEqual(RECUS(vus), ATTENDUS(vus), 'chaque toucher arrive au lien, Dédale encore effacé');
+        } finally { await tactile(false); }
+    });
+}
+
+test('site à 375 × 812 px, étape 7 au doigt : « Envoyer » touché, le message part une fois ; le focus reste sur le bouton, la page défile au doigt, puis chaque lien hors du formulaire reçoit son toucher', { skip: SANS_EDGE }, async () => {
+    const bulle = await etape7(375, 812);
+    await tactile(true);
+    try {
+        const b = await centre('.submit-btn');
+        assert.equal(await envoiRecu(() => toucher(b.x, b.y)), true, 'requête partie vers Formspree (arrêtée avant le réseau)');
+        assert.deepEqual(await edge.attendre(ENVOYE, 'état « Envoyé »'), RECU);
+        assert.deepEqual(await edge.ev(`[document.activeElement.classList.contains('submit-btn'), ${EFFACE}]`), [true, true], 'focus resté sur le bouton, Dédale effacé');
+        // Défilement au doigt : le pointeur est annulé, pas relâché.
+        const y0 = await edge.ev('scrollY');
+        await edge.page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 187, y: 600 }] });
+        for (let y = 560; y >= 320; y -= 40) await edge.page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 187, y }] });
+        await edge.page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await edge.attendre(`scrollY > ${y0}`, 'page défilée au doigt', 4000);
+        assert.equal(await edge.ev(EFFACE), true, 'Dédale toujours effacé après le défilement');
+        const vus = await toucherLesLiens(bulle, '.submit-btn');
+        assert.ok(vus.filter(v => v.dessous).length >= 4, `liens sous Dédale revenu : ${JSON.stringify(vus)}`);
+        assert.deepEqual(RECUS(vus), ATTENDUS(vus), 'chaque toucher arrive au lien, Dédale encore effacé');
+    } finally { await tactile(false); }
+});

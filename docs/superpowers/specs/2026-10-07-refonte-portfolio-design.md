@@ -67,7 +67,7 @@ Dans toute la spec, le **premier écran** désigne ces conteneurs : `.hero`
 | 26/11 | Lots 3 et 4 construits en parallèle (Dédale vit dans ses propres fichiers), mis en ligne l'un après l'autre, chacun après l'accord de Rayan. Textes de Dédale mis à jour (6.7). Plus aucun tiret cadratin dans les textes du site (5.9). |
 | 01/12 | Revue finale du lot 3, à valider par Rayan sur les captures (détail en 5.4) : les petits textes posés à même le fond d'ambiance passent au gris de l'accroche (`#a8b2c0`) et les dates du Parcours à un rose éclairci (`#f985a1`), parce que `--muted`, `--dim` et `--accent` tombaient sous 4,5:1 sur les halos du fond ; carte profil un peu plus opaque (.76) ; badge « DÉMO » réduit à son icône dans une vignette étroite ; bande de galaxie à 330 px au plus (5.3) ; ancre du Parcours écrite `#parcours` sur l'accueil (5.1, 5.7) ; contour de focus rendu aux liens de la barre et aux boutons. Les valeurs de `--dim` et `--accent`, les halos et tous les textes restent inchangés. |
 | 01/12 | Accord de Rayan sur les captures avant/après du lot 3 (« vas-y mets en ligne ») : les choix de la revue finale ci-dessus sont validés. Lot 3 mis en ligne, `main` avancé en avance rapide depuis `refonte-2026-10`. Vérifié avant l'envoi : 886 tests verts, aucune erreur ni défilement horizontal sur les trois pages à 375, 768, 1024 et 1440 px avec et sans JavaScript, titre « Projets » à 997,1 px à 1440 × 900. Quatre points restent ouverts (section 10). |
-| 02/12 | Lot 4 construit (branche `lot4-dedale`, pas encore en ligne : il attend l'accord de Rayan sur son rendu, 8.3). Les sections 6 et 7 disent maintenant ce qui a été construit : les choix d'implémentation du plan (`docs/superpowers/plans/2026-11-26-lot4-dedale.md`, section « Choix ») et ceux des revues y sont reportés, chacun à sa place. Corrections de la revue finale, à voir par Rayan sur le rendu : le « ! » disparaît dès le premier clic sur Dédale (6.4, décision du 07/10 appliquée aussi quand la bulle reste ouverte) ; sous 720 px, Dédale reste effacé tant que le focus est dans le formulaire, bouton « Envoyer » compris (6.4) ; la boîte de Dédale laisse passer les clics hors du robot et de la bulle (6.4) ; la bulle tient dans une fenêtre d'ordinateur étroite avec barre de défilement (6.5) ; l'adresse de repli du message d'échec du formulaire prend la couleur du message, soulignée (7.3). Aucun texte validé n'a changé. |
+| 02/12 | Lot 4 construit (branche `lot4-dedale`, pas encore en ligne : il attend l'accord de Rayan sur son rendu, 8.3). Les sections 6 et 7 disent maintenant ce qui a été construit : les choix d'implémentation du plan (`docs/superpowers/plans/2026-11-26-lot4-dedale.md`, section « Choix ») et ceux des revues y sont reportés, chacun à sa place. Corrections de la revue finale, à voir par Rayan sur le rendu : le « ! » disparaît dès le premier clic sur Dédale (6.4, décision du 07/10 appliquée aussi quand la bulle reste ouverte) ; sous 720 px, Dédale reste effacé tant que le focus est dans le formulaire, bouton « Envoyer » compris, et ne revient qu'une fois le geste fini, au doigt comme à la souris (6.4) ; la boîte de Dédale laisse passer les clics hors du robot et de la bulle (6.4) ; la bulle tient dans une fenêtre d'ordinateur étroite avec barre de défilement (6.5) ; l'adresse de repli du message d'échec du formulaire prend la couleur du message, soulignée (7.3). Aucun texte validé n'a changé. |
 
 Ordre de livraison : **lot 1** (bugs et hygiène) → **lot 2** (projets) →
 **lot 3** (premier écran et lisibilité) → **lot 4** (Dédale et motion design).
@@ -665,9 +665,15 @@ repos ──clic──▶ menu ──« Visite guidée »──▶ visite 1…7 
   envoyé) ; au clavier, le bouton focalisé et le message de confirmation
   restaient sous la bulle (revue finale). Dédale ne revient jamais pendant
   qu'un pointeur est appuyé (Safari ne donne pas le focus à un bouton
-  cliqué) : il revient une fois le geste fini, quand le focus a quitté le
-  formulaire. L'effacement suit les classes et l'attribut `open` par un
-  `MutationObserver`, et le focus par `focusin` et `focusout` (pas de `:has`).
+  cliqué), ni à l'instant où un élément prend le focus : au doigt, le
+  pointeur est déjà relâché quand le lien touché prend le focus, entre
+  `mousedown` et `click`, et la bulle revenue à cet instant avalait le
+  toucher (mail, LinkedIn, GitHub, CV : revue finale). `focusin` cache donc
+  Dédale mais ne le ramène jamais : il revient une fois le geste fini, quand
+  le focus a quitté le formulaire, par les relectures remises à la tâche
+  suivante (`focusout`, pointeur relâché ou annulé). L'effacement suit les
+  classes et l'attribut `open` par un `MutationObserver`, et le focus par
+  `focusin` et `focusout` (pas de `:has`).
   À l'arrivée à l'étape 7 sur un téléphone, la bulle, rangée en bas, recouvre
   encore le bas du formulaire (la carte fait 569 px de haut, il en
   reste 437 entre la barre et la bulle à 375 × 812 px) : elle s'efface dès
