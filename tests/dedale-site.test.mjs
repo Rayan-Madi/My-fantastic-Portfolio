@@ -219,7 +219,7 @@ test('site : Masquer le guide, rechargement, retour par la languette', { skip: S
     assert.equal((await etat()).etat, 'repos');
 });
 
-test('site à 375 px : la visite range Dédale en bas, bulle dans l\'écran ; le menu mobile l\'efface', { skip: SANS_EDGE }, async () => {
+test('site à 375 px : la visite range Dédale en bas, bulle dans l\'écran ; le menu mobile l\'efface, Échap le referme et Dédale revient', { skip: SANS_EDGE }, async () => {
     await neuf('index.html', 375);
     await edge.clic('.dedale-robot');
     await edge.clic('.dedale-choix > *', 'Visite guidée (1 min)');
@@ -228,6 +228,12 @@ test('site à 375 px : la visite range Dédale en bas, bulle dans l\'écran ; le
     assert.deepEqual(g, { ecran: true, horizontal: true });
     await edge.clic('#hamburger-icon');
     await edge.attendre(`getComputedStyle(document.querySelector('.dedale')).display === 'none'`, 'effacé, menu mobile ouvert');
+    // Menu refermé au clavier : ni pointeur ni focus déplacé, seule la classe retirée le dit (MutationObserver).
+    // Les relectures remises à plus tard par le clic sont d'abord laissées passer : elles ne doivent pas répondre à sa place.
+    await edge.ev('new Promise(r => setTimeout(r, 150))');
+    assert.equal(await edge.ev(`getComputedStyle(document.querySelector('.dedale')).display`), 'none', 'toujours effacé, menu ouvert');
+    await edge.touche('Escape');
+    await edge.attendre(`getComputedStyle(document.querySelector('.dedale')).display !== 'none'`, 'revenu, menu mobile refermé par Échap', 4000);
 });
 
 test('site : « Que fait-il en ce moment ? » depuis Projets, l\'accueil s\'ouvre sur le Parcours, contour', { skip: SANS_EDGE }, async () => {
@@ -297,6 +303,8 @@ async function etape7(largeur, hauteur) {
     await edge.aller(site.base + 'contact.html');
     await edge.attendre(`(() => { const p = ${POSE}; return p && p.mode === 'bas' && p.bulle; })()`, 'étape 7, Dédale rangé en bas, bulle ouverte');
     assert.equal((await etat()).compteur, '7 / 7');
+    // Place de la bulle avant qu'elle s'efface : c'est là qu'elle revient.
+    const bulle = await edge.ev(`(() => { const r = document.querySelector('.dedale-bulle').getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; })()`);
     // Le visiteur touche le premier champ : Dédale s'efface. Les trois champs remplis, appels à fetch comptés.
     await edge.clic('#name');
     await edge.attendre(EFFACE, 'effacé, champ focalisé');
@@ -308,6 +316,7 @@ async function etape7(largeur, hauteur) {
     })()`);
     await edge.clic('#message');
     assert.deepEqual(await edge.ev(`[document.activeElement.id, ${SOUS_DEDALE('.submit-btn')}]`), ['message', false], 'message focalisé, bouton d\'envoi à découvert');
+    return bulle;
 }
 // Appui, 90 ms, relâchement, au centre du bouton : un clic de souris ou un toucher, pas deux événements collés.
 async function appuyerSurEnvoyer(pendant = async () => {}) {
@@ -366,3 +375,28 @@ test('site à 700 × 800 px, étape 7, bouton qui ne prend pas le focus au clic 
     assert.deepEqual(await edge.attendre(ENVOYE, 'état « Envoyé »'), RECU);
     await edge.attendre(`!${EFFACE}`, 'Dédale revenu une fois le clic livré');
 });
+
+// L'autre moitié de la même garde : l'appui fini, l'effacement est relu. Champ focalisé, clic de souris sur une zone
+// vide de la page (rien de focalisable) : le focus va à <body> pendant l'appui, Dédale reste effacé, et rien d'autre
+// que le relâchement ne le fait revenir (aucun focusin, aucune classe changée).
+const ZONE_VIDE = `(() => {
+    const h = document.querySelector('header').getBoundingClientRect().bottom;
+    for (let y = Math.ceil(h) + 6; y < innerHeight - 6; y += 6) for (let x = 3; x < innerWidth; x += 6) {
+        const e = document.elementFromPoint(x, y);
+        if (e && !e.closest('a, button, form, label, input, textarea, header, .dedale, [tabindex]')) return { x, y };
+    }
+    return null;
+})()`;
+for (const [largeur, hauteur] of [[375, 812], [700, 800]]) {
+    test(`site à ${largeur} × ${hauteur} px, étape 7 : champ focalisé, clic de souris sur une zone vide hors du formulaire, Dédale reste effacé pendant l'appui et revient au relâchement`, { skip: SANS_EDGE }, async () => {
+        await etape7(largeur, hauteur);
+        const p = await edge.ev(ZONE_VIDE);
+        assert.ok(p, 'une zone vide à l\'écran');
+        await edge.page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...p, button: 'left', clickCount: 1 });
+        assert.deepEqual(await edge.ev(`new Promise(r => setTimeout(() => r([document.activeElement.tagName, ${EFFACE}]), 150))`), ['BODY', true], 'pendant l\'appui : focus sur <body>, Dédale toujours effacé');
+        await edge.page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...p, button: 'left', clickCount: 1 });
+        await edge.attendre(`!${EFFACE}`, 'Dédale revenu une fois le bouton de la souris relâché', 4000);
+        const e = await etat();
+        assert.deepEqual([e.etat, e.compteur, e.ouvert], ['visite', '7 / 7', true], 'la visite continue');
+    });
+}
