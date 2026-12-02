@@ -2,6 +2,7 @@ import { test, beforeEach, afterEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSiteServer } from '../tools/serve.mjs';
 import { ouvrirEdge, SANS_EDGE } from './helpers/dedale-banc.mjs';
+import { rgb, rgba, composer, contraste } from './helpers/couleurs.mjs';
 
 // Le site du worktree, chaque réponse retardée de 40 ms comme par un réseau, sur un port libre. C'est là que la
 // transition était le plus souvent abandonnée à l'arrivée avant la règle en ligne du <head> de Projets (mesuré dans
@@ -206,6 +207,32 @@ for (const clavier of [false, true]) {
         await edge.attendre(`!${BOUTON}.classList.contains('ok')`, 'retour à « Envoyer »');
         assert.deepEqual(await edge.ev(FOCUS), ['bouton', clavier, 'Envoyer'], 'après');
         assert.deepEqual(await edge.ev(`[window.__requetes, ${BOUTON}.getAttribute('aria-disabled'), ${BOUTON}.disabled]`), [1, null, false]);
+    });
+}
+
+// Revue finale du lot 4 : quand l'envoi échoue, le message donne l'adresse directe, seule issue du visiteur. Le lien
+// prenait le bleu du navigateur, rgb(0, 0, 238), à 1,91:1 sur la carte sombre. Mesuré ici sur le vrai site, la requête
+// vers Formspree arrêtée avant le réseau puis abandonnée : couleur calculée du lien, celle du message, soulignement, et
+// contraste sur la carte (son fond en verre posé sur celui de la page), sans arrondi.
+const ECHEC = `(() => {
+    const s = document.getElementById('form-status'), a = s.querySelector('a');
+    if (!s.classList.contains('err') || !a) return null;
+    const c = e => getComputedStyle(e);
+    return { texte: s.textContent, lien: c(a).color, message: c(s).color, souligne: c(a).textDecorationLine, carte: c(document.querySelector('.contact-form-card')).backgroundColor, page: c(document.body).backgroundColor, corps: parseFloat(c(a).fontSize) };
+})()`;
+for (const largeur of [1440, 375]) {
+    test(`site à ${largeur} px, formulaire : envoi en échec, l'adresse de repli se lit (couleur du message, soulignée, 4,5:1 au moins sur la carte)`, { skip: SANS_EDGE }, async () => {
+        await formulaire(largeur);
+        const arretee = edge.page.once('Fetch.requestPaused');
+        await edge.clic('.submit-btn');
+        await edge.page.send('Fetch.failRequest', { requestId: (await arretee).requestId, errorReason: 'Failed' });
+        const e = await edge.attendre(ECHEC, 'message d\'échec');
+        // Le navigateur consigne l'échec de la requête dans la console : attendu ici, hors du relevé d'erreurs du banc.
+        await edge.erreursNeuves();
+        assert.equal(e.texte, 'L\'envoi a échoué. Écrivez-moi directement à madirayan75015@gmail.com.');
+        assert.deepEqual([e.lien, e.souligne], [e.message, 'underline'], 'lien de la couleur du message, souligné');
+        const r = contraste(rgb(e.lien), composer(rgba(e.carte), rgb(e.page)));
+        assert.ok(r >= 4.5, `adresse de repli à ${r.toFixed(2)}:1 (${e.lien}, ${e.corps} px, sur ${e.carte} posé sur ${e.page})`);
     });
 }
 

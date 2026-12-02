@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { loadPage, all, byTag, hasClass, readText, idsInFile } from './helpers/html.mjs';
+import { loadPage, parseHTML, all, byTag, byId, hasClass, readText, idsInFile } from './helpers/html.mjs';
 import { pageRules, rulesFor } from './helpers/css.mjs';
 import { cascaded } from './helpers/cascade.mjs';
+import { herite } from './helpers/valeurs.mjs';
+import { rgb, rgba, composer, contraste } from './helpers/couleurs.mjs';
 
 // Formulaire factice : contact.js tourne tel quel ; fetch et horloge sont des doublures.
 // `pendant` est appelée par fetch, avant sa réponse : l'état du bouton le temps de l'envoi.
@@ -52,6 +54,30 @@ test('échec : pas d\'état « Envoyé », le bouton revient tout de suite, mess
     const f = formulaire({ ok: false });
     await f.envoyer();
     assert.deepEqual([f.btn.classes.has('ok'), f.label.textContent, f.status.className], [false, 'Envoyer', 'form-status err']);
+});
+
+// Revue finale du lot 4 : l'adresse de repli du message d'échec est un lien, que contact.js écrit dans le message.
+// Aucune règle ne lui donnait de couleur : il prenait le bleu du navigateur (rgb(0, 0, 238)), à 1,91:1 sur la carte
+// sombre, alors que c'est la seule issue offerte à ce moment-là. Ici, la feuille : le lien reçoit la couleur du message
+// (une règle le dit, la cascade seule ne connaît pas le bleu du navigateur) et se reconnaît à son soulignement.
+// Mesuré dans Edge par tests/motion-site.test.mjs.
+test('échec : l\'adresse de repli prend la couleur du message d\'erreur, à 4,5:1 au moins sur la carte, et reste soulignée', async () => {
+    const f = formulaire({ ok: false });
+    await f.envoyer();
+    assert.match(f.status.innerHTML, /<a href="mailto:[^"]+">[^<]+<\/a>/, 'le message d\'échec porte un lien');
+    const html = readText('contact.html'), vide = '<p class="form-status" id="form-status" role="status" aria-live="polite"></p>';
+    assert.ok(html.includes(vide), 'ligne de statut de contact.html');
+    const doc = parseHTML(html.replace(vide, () => vide.replace('form-status"', `${f.status.className}"`).replace('></p>', `>${f.status.innerHTML}</p>`)));
+    const rules = pageRules(doc), statut = byId(doc, 'form-status'), [lien] = byTag(statut, 'a'), carte = all(doc, n => hasClass(n, 'contact-form-card'))[0];
+    for (const width of [375, 1440]) {
+        assert.equal(cascaded(rules, lien, 'color', { width }), 'inherit', `${width} px : couleur du lien`);
+        assert.equal(cascaded(rules, lien, 'text-decoration', { width }), 'underline', `${width} px : lien souligné`);
+        const encre = herite(rules, lien, 'color', width);
+        assert.deepEqual([encre.el, encre.v], [statut, '#ff8b7a'], `${width} px : couleur reçue du message d'erreur`);
+        // Carte en verre sur le fond de la page : sa couleur posée sur --bg.
+        const fond = composer(rgba(cascaded(rules, carte, 'background', { width })), rgb('#14171c'));
+        assert.ok(contraste(rgb(encre.v), fond) >= 4.5, `${width} px : ${contraste(rgb(encre.v), fond).toFixed(2)}:1`);
+    }
 });
 
 test('nouvel envoi pendant l\'état « Envoyé » : l\'ancien minuteur ne coupe pas le nouveau', async () => {

@@ -89,6 +89,9 @@ html:not(.js) #scene { display: none; }
 }
 .form-status.ok { color: var(--green); }
 .form-status.err { color: #ff8b7a; }
+/* Adresse de repli du message d'échec : sans cette règle, le bleu du
+   navigateur, à 1,91:1 sur la carte */
+.form-status a { color: inherit; text-decoration: underline; }
 
 /* « Envoyé » (spec 7.3) : la flèche cède la place à une coche pendant 2,5 s */
 .submit-btn:not(.ok) .i-ok,
