@@ -158,3 +158,74 @@ test('site : mouvement réduit, survol sans aperçu', { skip: SANS_EDGE }, async
     // Minuterie posée dans la page une fois la vignette survolée : elle sonne après celle de l'aperçu (150 ms), jamais avant.
     assert.equal(await edge.ev(`new Promise(r => setTimeout(() => r(document.querySelectorAll('video.project-preview').length), 400))`), 0);
 });
+
+// État « Envoyé » du formulaire (7.3), sur le vrai site. Formspree n'est jamais joint : sa requête est arrêtée par le
+// protocole DevTools (Fetch.requestPaused) avant de partir et reçoit une réponse fabriquée ici.
+const BOUTON = `document.querySelector('.submit-btn')`;
+let formspreeArrete;
+async function formulaire(largeur) {
+    formspreeArrete ??= await edge.page.send('Fetch.enable', { patterns: [{ urlPattern: '*formspree*' }] });
+    await depuis('contact.html', { largeur });
+    // Champs remplis, bouton au milieu de la fenêtre, appels à fetch comptés dans la page.
+    await edge.ev(`(() => {
+        for (const [i, v] of [['name', 'Essai'], ['email', 'essai@exemple.com'], ['message', 'Essai du banc, jamais envoyé.']]) document.getElementById(i).value = v;
+        ${BOUTON}.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const f = window.fetch;
+        window.__requetes = 0;
+        window.fetch = (...a) => { window.__requetes++; return f(...a); };
+    })()`);
+}
+const repondre = p => edge.page.send('Fetch.fulfillRequest', {
+    requestId: p.requestId, responseCode: 200,
+    responseHeaders: [{ name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'Content-Type', value: 'application/json' }],
+    body: Buffer.from('{"ok":true}').toString('base64')
+});
+// [où est le focus, contour du focus clavier sur le bouton, libellé], lus deux images plus tard : Edge retire le focus
+// d'un bouton désactivé au rendu suivant, pas dans la tâche qui le désactive (mesuré : 24 à 63 ms après l'envoi).
+const FOCUS = `new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const a = document.activeElement, b = ${BOUTON};
+    r([a === b ? 'bouton' : a.id || a.tagName, b.matches(':focus-visible'), b.querySelector('span').textContent]);
+})))`;
+
+// Revue de la tâche 11 : le bouton, désactivé le temps de l'envoi, perdait le focus et ne le retrouvait pas ; un
+// visiteur au clavier se retrouvait sur <body>, sans contour, pendant « Envoi… », pendant « Envoyé » et après.
+for (const clavier of [false, true]) {
+    test(`site, formulaire : ${clavier ? 'Tab jusqu\'au bouton puis Entrée' : 'clic sur le bouton'}, le focus reste sur le bouton pendant l'envoi, pendant « Envoyé » et après ; le même geste refait pendant l'envoi ne renvoie rien`, { skip: SANS_EDGE }, async () => {
+        await formulaire(1440);
+        const geste = async () => { if (clavier) await edge.touche('Enter'); else await edge.clic('.submit-btn'); };
+        if (clavier) { await edge.ev(`document.getElementById('message').focus()`); await edge.touche('Tab'); }
+        const arretee = edge.page.once('Fetch.requestPaused');
+        await geste();
+        const requete = await arretee;
+        assert.deepEqual(await edge.ev(FOCUS), ['bouton', clavier, 'Envoi…'], 'pendant l\'envoi');
+        await geste();
+        assert.deepEqual(await edge.ev(`[window.__requetes, ${BOUTON}.getAttribute('aria-disabled')]`), [1, 'true'], 'un seul envoi, bouton dit inactif');
+        await repondre(requete);
+        await edge.attendre(`${BOUTON}.classList.contains('ok')`, 'état « Envoyé »');
+        assert.deepEqual(await edge.ev(FOCUS), ['bouton', clavier, 'Envoyé'], 'pendant « Envoyé »');
+        await edge.attendre(`!${BOUTON}.classList.contains('ok')`, 'retour à « Envoyer »');
+        assert.deepEqual(await edge.ev(FOCUS), ['bouton', clavier, 'Envoyer'], 'après');
+        assert.deepEqual(await edge.ev(`[window.__requetes, ${BOUTON}.getAttribute('aria-disabled'), ${BOUTON}.disabled]`), [1, null, false]);
+    });
+}
+
+// Zone de clic (base motion design, section 0 : 44 × 44 px au moins, plus grande que l'élément visible si besoin).
+// Le bouton garde la hauteur des .btn du site ; sa zone est sondée de haut en bas, pointeur ailleurs, puis éprouvée
+// par un vrai clic 2 px au-dessus de son bord (le clic est retenu : rien n'est envoyé).
+const ZONE = `(() => {
+    const b = ${BOUTON}, r = b.getBoundingClientRect(), x = r.left + r.width / 2;
+    let haut = null, bas = null;
+    for (let y = r.top - 12; y <= r.bottom + 12; y += .25) if (b.contains(document.elementFromPoint(x, y))) { haut ??= y; bas = y; }
+    return { hauteurs: [...new Set([...document.querySelectorAll('.btn')].map(e => e.getBoundingClientRect().height))], largeur: r.width, zone: bas - haut + .25, x, auDessus: r.top - 2 };
+})()`;
+for (const largeur of [1440, 375]) {
+    test(`site à ${largeur} px, formulaire : le bouton d'envoi se clique sur 44 px de haut au moins, à la taille visible des autres boutons`, { skip: SANS_EDGE }, async () => {
+        await formulaire(largeur);
+        const { hauteurs, largeur: l, zone, x, auDessus } = await edge.ev(ZONE);
+        assert.equal(hauteurs.length, 1, `une seule hauteur de bouton sur la page : ${hauteurs}`);
+        assert.ok(zone >= 44 && l >= 44, `zone de clic de ${l} × ${zone} px (bouton visible : ${hauteurs[0]} px de haut)`);
+        await edge.ev(`(() => { window.__clics = 0; ${BOUTON}.addEventListener('click', e => { e.preventDefault(); window.__clics++; }); })()`);
+        for (const type of ['mousePressed', 'mouseReleased']) await edge.page.send('Input.dispatchMouseEvent', { type, x, y: auDessus, button: 'left', clickCount: 1 });
+        assert.deepEqual(await edge.ev(`[window.__clics, window.__requetes]`), [1, 0], 'clic 2 px au-dessus du bord : reçu par le bouton');
+    });
+}

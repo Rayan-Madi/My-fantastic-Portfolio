@@ -96,6 +96,12 @@ html:not(.js) #scene { display: none; }
 .submit-btn.ok .i-ok { animation: envoye .2s var(--ease); }
 @keyframes envoye { from { transform: scale(.4); } }
 
+/* Zone de clic de 44 px de haut (le bouton en fait 38,5) : elle dépasse
+   de 4 px sa boîte intérieure, en haut et en bas, sans rien changer à
+   ce qui se voit */
+.submit-btn { position: relative; }
+.submit-btn::after { content: ""; position: absolute; inset: -4px 0; }
+
 /* ─── Colonne latérale ─────────────────────────────────── */
 .contact-side { display: flex; flex-direction: column; gap: 12px; }
 

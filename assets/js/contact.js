@@ -4,6 +4,9 @@
    que d'afficher une alerte qui ne mène nulle part.
    Réussi, le bouton dit « Envoyé » avec une coche pendant
    2,5 s (spec 7.3), en plus du message.
+   Pendant l'envoi, le bouton est dit inactif (aria-disabled)
+   sans être désactivé : désactivé, il perdait le focus, qui
+   ne lui revenait pas. Un second envoi est refusé ici.
    ═══════════════════════════════════════════════════════ */
 
 (() => {
@@ -15,6 +18,7 @@
     const label = btn.querySelector('span');
     const initial = label.textContent;
     let envoye = 0;   // minuteur de l'état « Envoyé »
+    let enCours = false;
 
     const repos = () => {
         btn.classList.remove('ok');
@@ -23,9 +27,11 @@
 
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (enCours) return;
+        enCours = true;
         clearTimeout(envoye);
         btn.classList.remove('ok');
-        btn.disabled = true;
+        btn.setAttribute('aria-disabled', 'true');
         label.textContent = 'Envoi…';
         status.textContent = '';
         status.className = 'form-status';
@@ -51,7 +57,8 @@
             status.className = 'form-status err';
             repos();
         } finally {
-            btn.disabled = false;
+            enCours = false;
+            btn.removeAttribute('aria-disabled');
         }
     });
 })();

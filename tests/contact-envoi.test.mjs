@@ -7,12 +7,14 @@ import { cascaded } from './helpers/cascade.mjs';
 
 // Formulaire factice : contact.js tourne tel quel ; fetch et horloge sont des doublures.
 // `pendant` est appelée par fetch, avant sa réponse : l'état du bouton le temps de l'envoi.
+// `requetes()` compte les appels à fetch, `retenus()` les envois dont la page a gardé la main (preventDefault).
 function formulaire({ ok = true, pendant = () => {} } = {}) {
-    let envoi = null, maintenant = 0;
-    const file = [], classes = new Set(['btn', 'submit-btn']), label = { textContent: 'Envoyer' };
+    let envoi = null, maintenant = 0, requetes = 0, retenus = 0;
+    const file = [], classes = new Set(['btn', 'submit-btn']), label = { textContent: 'Envoyer' }, attrs = {};
     const btn = {
-        disabled: false, classes,
+        disabled: false, classes, attrs,
         classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c) },
+        setAttribute: (n, v) => { attrs[n] = String(v); }, removeAttribute: n => { delete attrs[n]; }, getAttribute: n => attrs[n] ?? null,
         querySelector: s => s === 'span' ? label : null
     };
     const status = { textContent: '', className: 'form-status', innerHTML: '' };
@@ -23,14 +25,14 @@ function formulaire({ ok = true, pendant = () => {} } = {}) {
     };
     runInNewContext(readText('assets/js/contact.js'), {
         document: { getElementById: id => ({ 'contact-form': form, 'form-status': status })[id] ?? null },
-        fetch: async () => { pendant(); return { ok, status: ok ? 200 : 500 }; },
+        fetch: async () => { requetes++; pendant(); return { ok, status: ok ? 200 : 500 }; },
         FormData: class {},
         setTimeout: (f, ms) => file.push({ f, t: maintenant + ms }),
         clearTimeout: n => { if (file[n - 1]) file[n - 1].f = null; }
     });
     return {
-        btn, label, status,
-        envoyer: () => envoi({ preventDefault() {} }),
+        btn, label, status, requetes: () => requetes, retenus: () => retenus,
+        envoyer: () => envoi({ preventDefault() { retenus++; } }),
         avancer(ms) { maintenant += ms; for (const m of file) if (m.f && m.t <= maintenant) { const f = m.f; m.f = null; f(); } }
     };
 }
@@ -63,13 +65,33 @@ test('nouvel envoi pendant l\'état « Envoyé » : l\'ancien minuteur ne coupe 
     assert.equal(f.label.textContent, 'Envoyer');
 });
 
-test('pendant l\'envoi : bouton inactif, « Envoi… », sans coche, même relancé depuis l\'état « Envoyé »', async () => {
+// Un bouton désactivé (disabled) perd le focus dans Edge, qui ne le lui rend pas : après un clic ou Entrée sur le
+// bouton, le focus était sur <body> pendant « Envoi… », pendant « Envoyé » et après (revue de la tâche 11). Le bouton
+// est donc dit inactif (aria-disabled) sans être désactivé, et c'est le script qui refuse un second envoi.
+test('pendant l\'envoi : bouton dit inactif (aria-disabled) sans être désactivé, « Envoi… », sans coche, même relancé depuis l\'état « Envoyé »', async () => {
     const vus = [];
-    const f = formulaire({ pendant: () => vus.push([f.btn.classes.has('ok'), f.label.textContent, f.btn.disabled]) });
+    const f = formulaire({ pendant: () => vus.push([f.btn.classes.has('ok'), f.label.textContent, f.btn.attrs['aria-disabled'], f.btn.disabled]) });
     await f.envoyer();
     f.avancer(1000);
     await f.envoyer();
-    assert.deepEqual(vus, [[false, 'Envoi…', true], [false, 'Envoi…', true]]);
+    assert.deepEqual(vus, [[false, 'Envoi…', 'true', false], [false, 'Envoi…', 'true', false]]);
+});
+
+for (const ok of [true, false]) {
+    test(`après ${ok ? 'un envoi réussi' : 'un échec'} : le bouton n'est plus dit inactif, et un nouvel envoi part`, async () => {
+        const f = formulaire({ ok });
+        await f.envoyer();
+        assert.deepEqual([f.btn.attrs, f.btn.disabled], [{}, false]);
+        await f.envoyer();
+        assert.equal(f.requetes(), 2);
+    });
+}
+
+test('un seul envoi à la fois : un second envoi lancé pendant le premier ne part pas, et la page garde la main', async () => {
+    const f = formulaire({ pendant: () => { if (f.requetes() === 1) f.envoyer(); } });
+    await f.envoyer();
+    assert.deepEqual([f.requetes(), f.retenus()], [1, 2], 'une requête ; preventDefault aux deux envois (sinon le navigateur quitterait la page pour Formspree)');
+    assert.deepEqual([f.btn.classes.has('ok'), f.label.textContent, f.btn.attrs], [true, 'Envoyé', {}], 'le premier envoi finit comme d\'habitude');
 });
 
 test('icônes : i-check dans icons.svg, même famille que la flèche (trait arrondi, sans remplissage)', () => {
@@ -97,4 +119,19 @@ test('coche : un grossissement de 200 ms, rien d\'autre, coupé en mouvement ré
     assert.deepEqual(images, [[['from'], { transform: 'scale(.4)' }]], 'une seule image clé : la taille, jusqu\'à l\'état posé');
     const duree = reducedMotion => cascaded(rules, coche, 'animation-duration', { width: 1440, reducedMotion });
     assert.deepEqual([duree(false), duree(true)], [undefined, '.001ms'], 'base.css coupe l\'animation en mouvement réduit');
+});
+
+// Base motion design, section 0 : zones de clic de 44 × 44 px au moins, « plus grandes que l'élément visible si
+// besoin ». Le bouton fait 38,5 px de haut (taille des .btn du site, gardée) : un ::after sans contenu l'étend de 4 px
+// au-dessus et au-dessous de sa boîte intérieure. Mesuré dans Edge par tests/motion-site.test.mjs ; ici la feuille.
+test('bouton d\'envoi : zone de clic de 44 px de haut au moins, sans changer sa taille visible', () => {
+    const doc = loadPage('contact.html'), rules = pageRules(doc);
+    const btn = all(doc, n => hasClass(n, 'submit-btn'))[0];
+    const lu = p => cascaded(rules, btn, p, { width: 375 });
+    assert.deepEqual(rulesFor(rules, '.submit-btn::after').map(r => r.decls), [{ content: '""', position: 'absolute', inset: '-4px 0' }]);
+    assert.equal(lu('position'), 'relative', 'le ::after se place par rapport au bouton');
+    assert.deepEqual([lu('min-height'), lu('height')], [undefined, undefined], 'taille visible inchangée');
+    const [, corps, interligne] = /^600 ([\d.]+)px\/([\d.]+) /.exec(lu('font')), [haut] = lu('padding').split(' ');
+    const interieur = corps * interligne + 2 * parseFloat(haut);   // boîte intérieure, sans la bordure : 36,5 px
+    assert.ok(interieur + 2 * 4 >= 44, `zone de ${interieur + 8} px`);
 });
