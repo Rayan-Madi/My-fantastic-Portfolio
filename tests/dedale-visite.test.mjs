@@ -394,6 +394,31 @@ test('étape sautée : galaxie sans canevas rendu, compteur ajusté', { skip: SA
     assert.deepEqual([e.compteur, e.cible], ['2 / 6', ['parcours']]);
 });
 
+// Revue finale : seul le canevas non rendu avait un témoin. Les deux autres clauses de utilisable() (taille nulle,
+// visibility: hidden) pouvaient être retirées de dedale.js, tous les tests verts : l'étape aurait montré du vide.
+// La carte profil n'a pas de canevas : seule la clause visée peut la faire sauter.
+for (const [nom, style] of [['de taille nulle (display: none)', `display = 'none'`], ['masquée (visibility: hidden)', `visibility = 'hidden'`]]) {
+    test(`étape sautée : cible ${nom}, la visite commence à l'étape suivante, compteur ajusté`, { skip: SANS_EDGE }, async () => {
+        await neuf();
+        await edge.ev(`document.querySelector('.profile-card').style.${style}`);
+        await edge.clic('.dedale-robot');
+        await edge.clic('.dedale-choix > *', 'Visite guidée (1 min)');
+        const e = await etat();
+        assert.deepEqual([e.etat, e.compteur, e.cible, e.texte], ['visite', '1 / 6', ['scene-band'], V[1]]);
+    });
+}
+
+// 6.7 : « Voir la démo » n'apparaît que si la fiche a un data-video. Le filtre de rendre() pouvait être retiré de
+// dedale.js, tous les tests verts : le bouton serait resté, sans rien ouvrir.
+test('« Voir la démo » : absent quand la fiche de l\'étape n\'a pas de démo, présent sinon', { skip: SANS_EDGE }, async () => {
+    await aEtape('mesprojets.html', 3);
+    assert.deepEqual((await etat()).choix, ['Voir la démo', 'Suivant'], 'étape 4, fiche avec démo');
+    await edge.ev(`document.querySelector('#aithan .play-demo').removeAttribute('data-video')`);
+    await edge.touche('ArrowRight');
+    const e = await etat();
+    assert.deepEqual([e.compteur, e.choix, e.focus], ['5 / 7', ['Suivant'], 'Suivant'], 'étape 5, bouton de démo sans data-video');
+});
+
 test('375 px : Dédale en bas de l\'écran à chaque étape, bulle au-dessus de lui et dans l\'écran', { skip: SANS_EDGE }, async () => {
     await lancer('index.html', 375);
     for (const cible of ['.profile-card', '#scene-band', '#parcours']) {
