@@ -595,6 +595,26 @@ test('launch({ racine }) : le profil est créé dans la racine donnée, launch()
     assert.deepEqual(readdirSync(dir), [], 'resté dans la racine');
 }));
 
+/* Relevé le 02/12 (vérification finale du lot 4) : lancée depuis un terminal
+   qui porte __COMPAT_LAYER (Windows la pose sur les processus nés d'un
+   programme d'installation ou de l'assistant de compatibilité, et tous
+   leurs descendants en héritent), msedge.exe se relance lui-même avec
+   --edge-skip-compat-layer-relaunch et sort en code 0 : launch() suivait un
+   processus déjà mort, « Edge s'est arrêté avant d'ouvrir DevTools (code 0) »
+   à chaque lancement (8 sur 8), et le vrai Edge restait orphelin. launch()
+   retire cette variable de l'environnement qu'il donne à Edge. */
+test('launch({ env }) : un __COMPAT_LAYER hérité est retiré, Edge ne se relance pas ailleurs, close() ne laisse rien', { skip: SANS_EDGE }, () => dansUnDossier(async dir => {
+    const edge = await launch({ racine: dir, env: { ...process.env, __COMPAT_LAYER: 'DetectorsAppHealth' } });
+    try {
+        assert.equal(await evaluer(edge.page, '1 + 1'), 2, 'page non pilotée');
+        assert.ok((await processusDe(edge.profil)).length > 0, 'aucun processus ne nomme le profil');
+    } finally {
+        await edge.close();
+    }
+    assert.deepEqual(await processusDe(edge.profil), [], 'un Edge survit à close()');
+    assert.deepEqual(readdirSync(dir), [], 'resté dans la racine');
+}));
+
 /* Relevé à la revue finale du lot 2 : trois tests lançaient leur survivant
    (un PowerShell) entre lancerDans() et le try qui ferme Edge. Un PowerShell
    qui traîne ou échoue laissait Edge en vie, et node --test ne sortait plus

@@ -238,8 +238,10 @@ export async function attendreValeur(quoi, lire, { limite = 20000, arret = () =>
    `delai` et `delaiConnexion` vont à connect(). `signal` (AbortSignal) :
    abandon du lancement, au Ctrl+C des outils ; Edge est arrêté, chaque
    attente échoue tout de suite, le profil est supprimé, et la raison de
-   l'abandon est l'erreur rendue (relecture du 26/11). */
-export async function launch({ racine = tmpdir(), delai, delaiConnexion, signal } = {}) {
+   l'abandon est l'erreur rendue (relecture du 26/11). `env` : l'environnement
+   donné à Edge (celui de l'outil par défaut), moins __COMPAT_LAYER (voir
+   plus bas). */
+export async function launch({ racine = tmpdir(), delai, delaiConnexion, signal, env = process.env } = {}) {
     signal?.throwIfAborted();
     const profile = mkdtempSync(join(racine, 'capture-'));
     // Attend la sortie de tout ce qui nomme le profil, puis le supprime.
@@ -274,6 +276,13 @@ export async function launch({ racine = tmpdir(), delai, delaiConnexion, signal 
         // lancement, aucune avec (sonde du 24/11, 2 lancements sur 2 chaque fois).
         const temp = join(profile, 'tmp');
         mkdirSync(temp);
+        // __COMPAT_LAYER (posée par Windows sur les processus nés d'un programme
+        // d'installation ou de l'assistant de compatibilité, héritée par leurs
+        // descendants) : avec elle, msedge.exe se relance lui-même
+        // (--edge-skip-compat-layer-relaunch) et sort en code 0. Le processus
+        // suivi ici était mort, le vrai Edge orphelin, et chaque lancement
+        // échouait (relevé le 02/12 : 8 sur 8). Edge ne la reçoit donc pas.
+        const propre = Object.fromEntries(Object.entries(env).filter(([nom]) => nom.toUpperCase() !== '__COMPAT_LAYER'));
         // Port 0 : Edge prend un port libre et l'écrit, avec le chemin de son
         // point DevTools, dans <profil>/DevToolsActivePort. Avant, launch()
         // tirait un port entre 9300 et 9899 sans vérifier à qui il était :
@@ -285,7 +294,7 @@ export async function launch({ racine = tmpdir(), delai, delaiConnexion, signal 
             '--no-first-run', '--hide-scrollbars', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
             '--disable-component-update', '--disable-background-networking',
             'about:blank'
-        ], { stdio: 'ignore', env: { ...process.env, TEMP: temp, TMP: temp } });
+        ], { stdio: 'ignore', env: { ...propre, TEMP: temp, TMP: temp } });
         proc.on('error', e => { arret ??= e; });
         proc.once('exit', (code, signal) => { arret ??= new Error(`Edge s'est arrêté avant d'ouvrir DevTools (code ${code ?? signal})`); });
         const exited = new Promise(res => proc.once('exit', res));
