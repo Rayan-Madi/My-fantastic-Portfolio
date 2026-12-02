@@ -2,6 +2,8 @@
    Envoi du formulaire vers Formspree, sans quitter la page.
    En cas d'échec, on renvoie vers l'adresse directe plutôt
    que d'afficher une alerte qui ne mène nulle part.
+   Réussi, le bouton dit « Envoyé » avec une coche pendant
+   2,5 s (spec 7.3), en plus du message.
    ═══════════════════════════════════════════════════════ */
 
 (() => {
@@ -12,10 +14,17 @@
     const btn = form.querySelector('.submit-btn');
     const label = btn.querySelector('span');
     const initial = label.textContent;
+    let envoye = 0;   // minuteur de l'état « Envoyé »
+
+    const repos = () => {
+        btn.classList.remove('ok');
+        label.textContent = initial;
+    };
 
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
-
+        clearTimeout(envoye);
+        btn.classList.remove('ok');
         btn.disabled = true;
         label.textContent = 'Envoi…';
         status.textContent = '';
@@ -32,14 +41,17 @@
             form.reset();
             status.textContent = 'Message envoyé. Je réponds sous 24 h.';
             status.className = 'form-status ok';
+            btn.classList.add('ok');
+            label.textContent = 'Envoyé';
+            envoye = setTimeout(repos, 2500);
         } catch (err) {
             status.innerHTML =
                 'L\'envoi a échoué. Écrivez-moi directement à ' +
                 '<a href="mailto:madirayan75015@gmail.com">madirayan75015@gmail.com</a>.';
             status.className = 'form-status err';
+            repos();
         } finally {
             btn.disabled = false;
-            label.textContent = initial;
         }
     });
 })();

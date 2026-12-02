@@ -90,6 +90,12 @@ html:not(.js) #scene { display: none; }
 .form-status.ok { color: var(--green); }
 .form-status.err { color: #ff8b7a; }
 
+/* « Envoyé » (spec 7.3) : la flèche cède la place à une coche pendant 2,5 s */
+.submit-btn:not(.ok) .i-ok,
+.submit-btn.ok .i-go { display: none; }
+.submit-btn.ok .i-ok { animation: envoye .2s var(--ease); }
+@keyframes envoye { from { transform: scale(.4); } }
+
 /* ─── Colonne latérale ─────────────────────────────────── */
 .contact-side { display: flex; flex-direction: column; gap: 12px; }
 
