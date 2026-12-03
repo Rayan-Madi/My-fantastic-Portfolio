@@ -68,7 +68,8 @@ function construire() {
     const q = c => racine.querySelector(`.dedale-${c}`);
     [boite, bulle, robot, languette, annonce, compteur, texte, choix, pied] =
         ['boite', 'bulle', 'robot', 'languette', 'annonce', 'compteur', 'texte', 'choix', 'pied'].map(q);
-    robot.onclick = () => { agir({ type: 'ouvrir' }); (m.etat.nom === 'menu' ? premier() : principal())?.focus(); };
+    // Bouton qui déplie la bulle (aria-expanded) : ouverte, il la replie comme ×, et garde le focus (6.6).
+    robot.onclick = () => { const o = bulle.hidden; agir({ type: o ? 'ouvrir' : 'fermer' }); if (o) premier()?.focus(); };
     languette.onclick = () => agir({ type: 'afficher' });
     q('x').onclick = () => agir({ type: 'fermer' });
     pied.onclick = () => agir(pied.ev);

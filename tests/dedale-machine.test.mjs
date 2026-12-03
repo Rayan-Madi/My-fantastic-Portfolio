@@ -459,7 +459,8 @@ test('départ vers une autre page : Échap, × ou Quitter n\'annulent pas la vis
     }
 });
 
-test('clic sur Dédale bulle ouverte, pendant une visite comme ailleurs : rien ne se ferme ni ne change (choix 7)', () => {
+// Bulle ouverte, dedale.js envoie fermer au clic sur Dédale (choix 7 revu à la revue finale) : ouvrir n'y change rien.
+test('ouvrir, bulle ouverte, pendant une visite comme ailleurs : rien ne se ferme ni ne change', () => {
     const cas = {
         visite: m => ouvrirVisite(m),
         'visite, étape 2': m => { ouvrirVisite(m); avancer(m); },

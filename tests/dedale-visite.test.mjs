@@ -220,13 +220,16 @@ test('« Voir la démo » à l\'étape AITHAN : c\'est la démo de la cible de l
     await edge.attendre(`!${LIGHTBOX_OUVERTE} && document.activeElement.textContent === 'Suivant'`, 'focus rendu à Suivant');
 });
 
-test('clic sur Dédale pendant la visite : rien ne se ferme, le focus revient au bouton principal (Suivant), pas au premier choix', { skip: SANS_EDGE }, async () => {
+// Revue finale du lot 4 (B5) : Dédale, annoncé déplié (aria-expanded), se replie quand on l'active, visite comprise ;
+// il prend le chemin de × : la visite s'arrête (avant, rien ne se fermait et le focus revenait à Suivant).
+test('clic sur Dédale pendant la visite : la bulle se replie comme par ×, la visite s\'arrête, aria-expanded faux, focus sur Dédale', { skip: SANS_EDGE }, async () => {
     await aEtape('mesprojets.html', 3);
     await pose('#sniper');
     await edge.ev(`document.querySelector('.dedale-x').focus()`);
     await edge.clic('.dedale-robot');
     const e = await etat();
-    assert.deepEqual([e.etat, e.compteur, e.ouvert, e.choix, e.focus], ['visite', '4 / 7', true, ['Voir la démo', 'Suivant'], 'Suivant']);
+    assert.deepEqual([e.etat, e.ouvert, e.expanded, e.visite, e.cible, e.focus], ['repos', false, 'false', null, [], 'Ouvrir le guide']);
+    assert.equal(JSON.parse(e.prefs).dismissed, true);
 });
 
 test('fenêtre redimensionnée pendant la démo (Dédale effacé, mesures nulles) : replacé à la fermeture de la lightbox', { skip: SANS_EDGE }, async () => {

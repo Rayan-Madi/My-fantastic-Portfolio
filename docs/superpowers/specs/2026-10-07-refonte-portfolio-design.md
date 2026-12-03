@@ -637,10 +637,13 @@ repos ──clic──▶ menu ──« Visite guidée »──▶ visite 1…7 
   visite quittée, fermeture après une réponse) et quand une visite s'arrête
   parce que la page ne correspond plus à son étape. `done` est posé à
   l'affichage de « Quête accomplie ! » et passe devant `dismissed`.
-- **Clic sur Dédale, bulle ouverte** : rien ne se ferme ; le focus revient au
-  bouton principal de la bulle pendant une visite (« Suivant », « Terminer »),
-  au premier choix sinon. **Échap à la fin** (« Quête accomplie ! ») : retour
-  au repos, « ? » gardé.
+- **Clic sur Dédale, bulle ouverte** : la bulle se replie par le même chemin
+  que × (visite arrêtée, `dismissed` posé hors de la fin), et le focus reste
+  sur Dédale. Revue finale : Dédale s'annonce comme un bouton qui déplie la
+  bulle (`aria-expanded`), et un bouton annoncé « développé » doit se
+  replier ; avant, rien ne se fermait et le focus allait au premier choix.
+  Pendant le départ vers une autre page, il ne fait rien (× non plus).
+  **Échap à la fin** (« Quête accomplie ! ») : retour au repos, « ? » gardé.
 - **Menu** : « Bonjour ! Je suis Dédale, le guide de ce portfolio. Je vous fais
   visiter ? » et trois choix : « Visite guidée (1 min) », « Une question
   précise », « Non merci ». La bulle a un bouton × et un lien « Masquer le
@@ -741,7 +744,8 @@ repos ──clic──▶ menu ──« Visite guidée »──▶ visite 1…7 
 ### 6.6 Clavier, lecteurs d'écran, mouvement réduit
 
 - Dédale est un `<button>` (« Ouvrir le guide », `aria-expanded`). À l'ouverture,
-  le focus va au premier choix de la bulle.
+  le focus va au premier choix de la bulle. Activé bulle ouverte, il la replie
+  comme × et garde le focus (6.4).
 - Dédale ne traite une touche que si le focus est dans Dédale, et l'ignore si
   `event.defaultPrevented`, si `event.isComposing`, si elle est répétée par le
   clavier tenu enfoncé (`event.repeat` : un appui, une étape), si Alt, Ctrl ou Méta est

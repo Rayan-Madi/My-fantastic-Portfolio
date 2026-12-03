@@ -386,7 +386,8 @@ const TEMOIN_RENDU = `(() => {
     for (const type of ['keydown', 'click']) addEventListener(type, e => { window.__geste = e.code ?? type; });
 })()`;
 
-test('geste sans effet (→ hors d\'une visite, clic sur Dédale déjà ouvert) : la bulle n\'est pas redessinée, le focus reste sur son choix, rien n\'est annoncé une seconde fois (6.6)', { skip: SANS_EDGE }, async () => {
+// Le clic sur Dédale bulle ouverte n'est plus un geste sans effet : il replie la bulle (revue finale, B5, test plus bas).
+test('geste sans effet (→ hors d\'une visite) : la bulle n\'est pas redessinée, le focus reste sur son choix, rien n\'est annoncé une seconde fois (6.6)', { skip: SANS_EDGE }, async () => {
     const PARLE = `document.querySelector('.dedale').hasAttribute('data-parle')`, ANNONCE = `document.querySelector('.dedale-annonce').textContent`;
     // Après le geste, reçu par la page : état, focus, région d'annonce, antenne, et ce qui a changé dans Dédale.
     async function apres(geste, faire) {
@@ -404,8 +405,6 @@ test('geste sans effet (→ hors d\'une visite, clic sur Dédale déjà ouvert) 
     await edge.ev(`document.querySelectorAll('.dedale-choix > *')[1].focus()`);
     assert.deepEqual(await apres('ArrowRight', () => edge.touche('ArrowRight')),
         { etat: 'menu', focus: 'Une question précise', annonce: BONJOUR, parle: false, change: [] }, '→ dans le menu');
-    assert.deepEqual(await apres('click', () => edge.clic('.dedale-robot')),
-        { etat: 'menu', focus: 'Visite guidée (1 min)', annonce: BONJOUR, parle: false, change: [] }, 'clic sur Dédale, menu déjà ouvert : seul le focus va au premier choix');
     await edge.clic('.dedale-choix > *', 'Une question précise');
     await edge.attendre(`document.querySelector('.dedale').dataset.etat === 'questions' && !${PARLE}`, 'questions affichées, parole finie');
     await edge.ev(`document.querySelectorAll('.dedale-choix > *')[2].focus()`);
@@ -648,4 +647,30 @@ test('à moitié rentré (1024 px) : ressort au survol et au focus clavier', { s
     await edge.touche('Tab');
     assert.equal((await etat()).focus, 'Ouvrir le guide');
     await edge.attendre(`${transforme} === 'none'`, 'ressorti au focus clavier');
+});
+
+// Revue finale du lot 4 (B5) : Dédale s'annonce comme un bouton qui déplie la bulle (aria-expanded) ; bulle ouverte,
+// l'activer de nouveau ne refermait rien, le focus repartait au premier choix. Il la replie désormais, comme × (même
+// chemin : dismissed posé), et garde le focus : un bouton annoncé « développé » se replie.
+test('Dédale activé bulle ouverte (souris ou Entrée) : la bulle se replie comme par ×, aria-expanded faux, focus gardé sur Dédale', { skip: SANS_EDGE }, async () => {
+    const lu = async () => { const e = await etat(); return [e.etat, e.ouvert, e.expanded, e.focus]; };
+    const ROBOT = `document.querySelector('.dedale-robot')`;
+    await neuf();
+    await edge.clic('.dedale-robot');
+    assert.deepEqual(await lu(), ['menu', true, 'true', 'Visite guidée (1 min)'], 'ouvert');
+    await edge.clic('.dedale-robot');
+    assert.deepEqual(await lu(), ['repos', false, 'false', 'Ouvrir le guide'], 'menu, clic : replié');
+    assert.equal(JSON.parse((await etat()).prefs).dismissed, true, 'dismissed posé, comme par ×');
+    await edge.ev(`${ROBOT}.focus()`);
+    await edge.touche('Enter');
+    assert.deepEqual(await lu(), ['menu', true, 'true', 'Visite guidée (1 min)'], 'Entrée : ouvert');
+    await edge.ev(`${ROBOT}.focus()`);
+    await edge.touche('Enter');
+    assert.deepEqual(await lu(), ['repos', false, 'false', 'Ouvrir le guide'], 'menu, Entrée : replié');
+    await edge.clic('.dedale-robot');
+    await edge.clic('.dedale-choix > *', 'Une question précise');
+    await edge.clic('.dedale-choix > *', QUESTIONS[4]);
+    assert.equal((await etat()).etat, 'reponse');
+    await edge.clic('.dedale-robot');
+    assert.deepEqual(await lu(), ['repos', false, 'false', 'Ouvrir le guide'], 'réponse, clic : replié');
 });
