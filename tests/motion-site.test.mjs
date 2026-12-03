@@ -306,3 +306,29 @@ test('site : vignette survolée puis cliquée, retour par Précédent depuis le 
     assert.deepEqual(await edge.ev('[window.__ancienne ?? null, window.__retour ?? null]'), [true, true], 'page rendue par le cache d\'historique (pageshow persisted)');
     assert.equal(await edge.ev(`document.querySelectorAll('video.project-preview').length`), 0);
 });
+
+// Revue finale du lot 4 (C4) : le bouton d'envoi changeait de largeur avec son libellé (106,5 px au repos, 102,4 pendant
+// « Envoi… », 101,9 pendant « Envoyé ») : son bord droit bougeait à l'envoi, à « Envoyé », puis au retour d'« Envoyer ».
+// Il garde sa largeur de repos d'un bout à l'autre ; au repos, rien ne change.
+const BORDS = `(() => { const r = ${BOUTON}.getBoundingClientRect(); return { libelle: ${BOUTON}.querySelector('span').textContent, gauche: r.left, droite: r.right, largeur: r.width, minimum: getComputedStyle(${BOUTON}.querySelector('span')).minWidth }; })()`;
+for (const largeur of [1440, 375]) {
+    test(`site à ${largeur} px, formulaire : le bouton garde sa largeur de repos pendant « Envoi… » et « Envoyé », son bord droit ne bouge pas`, { skip: SANS_EDGE }, async () => {
+        await formulaire(largeur);
+        const repos = await edge.ev(BORDS);
+        assert.equal(repos.libelle, 'Envoyer');
+        const arretee = edge.page.once('Fetch.requestPaused');
+        await edge.clic('.submit-btn');
+        const requete = await arretee;
+        const envoi = await edge.ev(BORDS);
+        await repondre(requete);
+        await edge.attendre(`${BOUTON}.classList.contains('ok')`, 'état « Envoyé »');
+        const envoye = await edge.ev(BORDS);
+        await edge.attendre(`!${BOUTON}.classList.contains('ok')`, 'retour à « Envoyer »');
+        const apres = await edge.ev(BORDS);
+        assert.deepEqual([envoi.libelle, envoye.libelle, apres.libelle], ['Envoi…', 'Envoyé', 'Envoyer']);
+        for (const [quand, e] of [['Envoi…', envoi], ['Envoyé', envoye], ['après', apres]]) {
+            assert.deepEqual([e.gauche, e.droite, e.largeur], [repos.gauche, repos.droite, repos.largeur], `${quand} : ${e.largeur} px pour ${repos.largeur} au repos`);
+        }
+        assert.deepEqual([repos.minimum, apres.minimum], ['auto', 'auto'], 'au repos, aucune largeur minimale posée sur le libellé');
+    });
+}

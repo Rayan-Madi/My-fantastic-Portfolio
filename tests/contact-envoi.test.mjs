@@ -12,7 +12,11 @@ import { rgb, rgba, composer, contraste } from './helpers/couleurs.mjs';
 // `requetes()` compte les appels à fetch, `retenus()` les envois dont la page a gardé la main (preventDefault).
 function formulaire({ ok = true, pendant = () => {} } = {}) {
     let envoi = null, maintenant = 0, requetes = 0, retenus = 0;
-    const file = [], classes = new Set(['btn', 'submit-btn']), label = { textContent: 'Envoyer' }, attrs = {};
+    const file = [], classes = new Set(['btn', 'submit-btn']), label = {
+        textContent: 'Envoyer', style: { minWidth: '' },
+        // Largeur du libellé comme dans Edge (Envoyer 54,1 px, Envoi… 50, Envoyé 49,5), sa largeur minimale comprise.
+        getBoundingClientRect() { return { width: Math.max({ Envoyer: 54.125, 'Envoi…': 50, 'Envoyé': 49.5 }[this.textContent], parseFloat(this.style.minWidth) || 0) }; }
+    }, attrs = {};
     const btn = {
         disabled: false, classes, attrs,
         classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c) },
@@ -160,4 +164,23 @@ test('bouton d\'envoi : zone de clic de 44 px de haut au moins, sans changer sa 
     const [, corps, interligne] = /^600 ([\d.]+)px\/([\d.]+) /.exec(lu('font')), [haut] = lu('padding').split(' ');
     const interieur = corps * interligne + 2 * parseFloat(haut);   // boîte intérieure, sans la bordure : 36,5 px
     assert.ok(interieur + 2 * 4 >= 44, `zone de ${interieur + 8} px`);
+});
+
+// Revue finale du lot 4 (C4) : le bouton changeait de largeur avec son libellé, son bord droit bougeait à l'envoi, à
+// « Envoyé » et au retour. Le libellé garde la largeur qu'il avait au repos tant qu'il n'est pas revenu à « Envoyer » ;
+// au repos, rien n'est posé (taille visible inchangée). Mesuré dans Edge par tests/motion-site.test.mjs.
+test('libellé du bouton : largeur de repos gardée pendant « Envoi… » et « Envoyé », rien de posé au repos ; de même après un échec', async () => {
+    let pendant = null;
+    const f = formulaire({ pendant: () => { pendant = [f.label.textContent, f.label.style.minWidth]; } });
+    assert.equal(f.label.style.minWidth, '', 'repos');
+    await f.envoyer();
+    assert.deepEqual(pendant, ['Envoi…', '54.125px']);
+    assert.deepEqual([f.label.textContent, f.label.style.minWidth], ['Envoyé', '54.125px']);
+    await f.envoyer();
+    assert.equal(f.label.style.minWidth, '54.125px', 'second envoi pendant « Envoyé » : même largeur');
+    f.avancer(2500);
+    assert.deepEqual([f.label.textContent, f.label.style.minWidth], ['Envoyer', '']);
+    const e = formulaire({ ok: false });
+    await e.envoyer();
+    assert.deepEqual([e.label.textContent, e.label.style.minWidth], ['Envoyer', ''], 'échec : retour immédiat au repos');
 });

@@ -923,6 +923,11 @@ Construit ainsi :
   perdait le focus dans Edge, qui ne le lui rendait pas, et un visiteur au
   clavier se retrouvait sur `<body>`. C'est le script qui refuse un second
   envoi tant que le premier n'a pas répondu ;
+- le bouton garde sa largeur de repos (106,5 px) pendant « Envoi… » et
+  « Envoyé » : à l'envoi, le libellé reçoit en largeur minimale celle qu'il
+  avait au repos, retirée au retour d'« Envoyer » ; son bord droit bougeait
+  de 4,6 px (revue finale ; le changement pendant « Envoi… » existait déjà au
+  lot 3) ;
 - le bouton garde sa taille visible (38,5 px de haut, celle des autres
   boutons) et se clique sur 44 px de haut : un `::after` vide étend sa zone
   de 4 px au-dessus et au-dessous ;

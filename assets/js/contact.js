@@ -7,6 +7,8 @@
    Pendant l'envoi, le bouton est dit inactif (aria-disabled)
    sans être désactivé : désactivé, il perdait le focus, qui
    ne lui revenait pas. Un second envoi est refusé ici.
+   De l'envoi au retour d'« Envoyer », le libellé garde sa
+   largeur de repos : le bouton ne change pas de taille.
    ═══════════════════════════════════════════════════════ */
 
 (() => {
@@ -23,6 +25,7 @@
     const repos = () => {
         btn.classList.remove('ok');
         label.textContent = initial;
+        label.style.minWidth = '';
     };
 
     form.addEventListener('submit', async (e) => {
@@ -32,6 +35,7 @@
         clearTimeout(envoye);
         btn.classList.remove('ok');
         btn.setAttribute('aria-disabled', 'true');
+        label.style.minWidth = `${label.getBoundingClientRect().width}px`;
         label.textContent = 'Envoi…';
         status.textContent = '';
         status.className = 'form-status';
