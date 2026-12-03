@@ -743,7 +743,8 @@ repos ──clic──▶ menu ──« Visite guidée »──▶ visite 1…7 
 - Dédale est un `<button>` (« Ouvrir le guide », `aria-expanded`). À l'ouverture,
   le focus va au premier choix de la bulle.
 - Dédale ne traite une touche que si le focus est dans Dédale, et l'ignore si
-  `event.defaultPrevented`, si `event.isComposing`, si Alt, Ctrl ou Méta est
+  `event.defaultPrevented`, si `event.isComposing`, si elle est répétée par le
+  clavier tenu enfoncé (`event.repeat` : un appui, une étape), si Alt, Ctrl ou Méta est
   enfoncée (Alt+→ fait avancer le navigateur dans son historique, pas la
   visite), si la cible est un champ
   (`input`, `textarea`, `select`, `[contenteditable]`) ou une `video`, ou si un

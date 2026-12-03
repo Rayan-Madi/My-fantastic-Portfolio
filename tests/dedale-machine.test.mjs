@@ -611,3 +611,13 @@ test('touche() : → et Échap seulement, focus dans Dédale, hors champ, sans c
         for (const mod of ['altKey', 'ctrlKey', 'metaKey']) assert.equal(touche(sur('BUTTON', code, { [mod]: true }), ctx), null, `${mod}, ${code}`);
     }
 });
+
+// Revue finale du lot 4 (E-07) : une → tenue enfoncée parcourait la visite, pages comprises (chaque répétition
+// automatique du clavier comptait pour une étape). Un appui, une étape.
+test('touche() : répétition automatique du clavier ignorée, un appui fait une seule étape', () => {
+    const ctx = { dansDedale: true, dialogOuvert: false };
+    for (const [code, attendu] of [['ArrowRight', 'suivant'], ['Escape', 'echap']]) {
+        assert.equal(touche({ target: { tagName: 'BUTTON' }, code, repeat: false }, ctx), attendu, `${code}, premier appui`);
+        assert.equal(touche({ target: { tagName: 'BUTTON' }, code, repeat: true }, ctx), null, `${code}, répétition`);
+    }
+});

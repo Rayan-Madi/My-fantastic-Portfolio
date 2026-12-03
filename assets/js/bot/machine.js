@@ -22,11 +22,11 @@ export function lirePrefs(local) {
 export const marqueur = p => p.done ? '?' : p.dismissed ? '' : '!';
 
 // Touche reçue par Dédale (6.6) : 'suivant', 'echap' ou null (ignorée,
-// aussi avec Alt, Ctrl ou Méta : Alt+→ fait avancer le navigateur).
+// aussi répétée, ou avec Alt, Ctrl ou Méta : Alt+→ fait avancer le navigateur).
 const CHAMP = /^(INPUT|TEXTAREA|SELECT|VIDEO)$/;
 export function touche(e, { dansDedale, dialogOuvert }) {
     const t = e.target;
-    if (!dansDedale || dialogOuvert || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || CHAMP.test(t?.tagName) || t?.isContentEditable) return null;
+    if (!dansDedale || dialogOuvert || e.repeat || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || CHAMP.test(t?.tagName) || t?.isContentEditable) return null;
     return { ArrowRight: 'suivant', Escape: 'echap' }[e.code] ?? null;
 }
 

@@ -805,3 +805,21 @@ test('après la visite, au repos : aucune boucle requestAnimationFrame ni setInt
     await edge.pause(1500);
     assert.deepEqual(await edge.ev('[window.__raf, window.__intervalles]'), [0, 0]);
 });
+
+// Revue finale du lot 4 (E-07) : → tenue enfoncée, chaque répétition automatique du clavier faisait une étape de plus,
+// changement de page compris. Ici un vrai appui puis une répétition (autoRepeat du protocole DevTools, e.repeat vrai
+// dans la page), reçus par la page avant la lecture du compteur.
+test('→ tenue enfoncée : la répétition automatique ne fait pas avancer la visite, un appui fait une étape', { skip: SANS_EDGE }, async () => {
+    await aEtape('index.html', 0);
+    await pose('.profile-card');
+    await edge.ev(`window.__appuis = []; addEventListener('keydown', e => window.__appuis.push(e.repeat))`);
+    assert.equal((await etat()).focus, 'Suivant');
+    const base = { code: 'ArrowRight', key: 'ArrowRight', windowsVirtualKeyCode: 39 };
+    await edge.page.send('Input.dispatchKeyEvent', { type: 'keyDown', ...base });
+    await edge.page.send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, autoRepeat: true });
+    await edge.page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    await edge.attendre(`window.__appuis.length === 2`, 'appui et répétition reçus par la page');
+    assert.deepEqual(await edge.ev('window.__appuis'), [false, true]);
+    const e = await etat();
+    assert.deepEqual([e.etat, e.compteur, e.texte, e.focus], ['visite', '2 / 7', V[1], 'Suivant']);
+});
