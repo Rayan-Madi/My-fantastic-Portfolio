@@ -68,6 +68,7 @@ Dans toute la spec, le **premier écran** désigne ces conteneurs : `.hero`
 | 01/12 | Revue finale du lot 3, à valider par Rayan sur les captures (détail en 5.4) : les petits textes posés à même le fond d'ambiance passent au gris de l'accroche (`#a8b2c0`) et les dates du Parcours à un rose éclairci (`#f985a1`), parce que `--muted`, `--dim` et `--accent` tombaient sous 4,5:1 sur les halos du fond ; carte profil un peu plus opaque (.76) ; badge « DÉMO » réduit à son icône dans une vignette étroite ; bande de galaxie à 330 px au plus (5.3) ; ancre du Parcours écrite `#parcours` sur l'accueil (5.1, 5.7) ; contour de focus rendu aux liens de la barre et aux boutons. Les valeurs de `--dim` et `--accent`, les halos et tous les textes restent inchangés. |
 | 01/12 | Accord de Rayan sur les captures avant/après du lot 3 (« vas-y mets en ligne ») : les choix de la revue finale ci-dessus sont validés. Lot 3 mis en ligne, `main` avancé en avance rapide depuis `refonte-2026-10`. Vérifié avant l'envoi : 886 tests verts, aucune erreur ni défilement horizontal sur les trois pages à 375, 768, 1024 et 1440 px avec et sans JavaScript, titre « Projets » à 997,1 px à 1440 × 900. Quatre points restent ouverts (section 10). |
 | 02/12 | Lot 4 construit (branche `lot4-dedale`, pas encore en ligne : il attend l'accord de Rayan sur son rendu, 8.3). Les sections 6 et 7 disent maintenant ce qui a été construit : les choix d'implémentation du plan (`docs/superpowers/plans/2026-11-26-lot4-dedale.md`, section « Choix ») et ceux des revues y sont reportés, chacun à sa place. Corrections de la revue finale, à voir par Rayan sur le rendu : le « ! » disparaît dès le premier clic sur Dédale (6.4, décision du 07/10 appliquée aussi quand la bulle reste ouverte) ; sous 720 px, Dédale reste effacé tant que le focus est dans le formulaire, bouton « Envoyer » compris, et ne revient qu'une fois le geste fini, au doigt comme à la souris (6.4) ; la boîte de Dédale laisse passer les clics hors du robot et de la bulle (6.4) ; la bulle tient dans une fenêtre d'ordinateur étroite avec barre de défilement (6.5) ; l'adresse de repli du message d'échec du formulaire prend la couleur du message, soulignée (7.3). Aucun texte validé n'a changé. |
+| 03/12 | Tout Night entre dans la galaxie de l'accueil (demande de Rayan), comme cinquième nœud, sans vignette. La décision du 09/10 tient pour les vignettes et l'accroche (4.1, 4.2). Mis en ligne avec le lot 4, sur son accord (« quand ta fini les retouches galaxier etc push »). |
 
 Ordre de livraison : **lot 1** (bugs et hygiène) → **lot 2** (projets) →
 **lot 3** (premier écran et lisibilité) → **lot 4** (Dédale et motion design).
@@ -271,7 +272,8 @@ vers `https://www.linkedin.com/in/rayan-madi-/`. Le texte devient
 
 | Page | Projets |
 |---|---|
-| Accueil (4 vignettes et 4 nœuds de galaxie) | Sniper, AITHAN, FEMED, Battle of Roles |
+| Accueil (4 vignettes) | Sniper, AITHAN, FEMED, Battle of Roles |
+| Accueil (5 nœuds de galaxie, depuis le 03/12) | les quatre ci-dessus, plus Tout Night |
 | Projets (5 fiches) | Sniper, AITHAN, FEMED, Battle of Roles, Tout Night |
 
 Le site vitrine disparaît (fiche, vignette, nœud, image `site-vitrine.webp`).
@@ -288,8 +290,17 @@ par identifiant. Identifiants : `sniper`, `aithan`, `femed`, `toutnight`,
 `#toutnight` sont créés ici).
 
 Couleurs des nœuds, par catégorie : jeux en cyan (`#35d6e8` : Sniper, Battle
-of Roles), web en accent (`#f5436f`, voir 5.4 : FEMED), IA en violet
+of Roles), web en accent (`#f5436f`, voir 5.4 : FEMED, Tout Night), IA en violet
 (`#9a58eb`, déjà présent dans les halos du fond : AITHAN).
+
+Tout Night (03/12) n'a pas de vignette, donc son nœud ne s'allume pas au survol.
+Il est posé haut, près du centre (`x -60, z 0, h 114`). Sa pile affichée est
+« Django, Node.js, React ». À la hauteur des autres nœuds, il n'y avait aucune
+place : sur le tour complet de la caméra, dans la bande de 329 × 238 px du
+téléphone, son étiquette en croisait toujours une autre. La recherche a porté
+sur tout le plan, puis sur les cinq nœuds ensemble. À sa place actuelle, son
+étiquette garde au moins 18 px d'écart avec les autres et 22 px de marge au
+cadre. Un test témoin le redescend à h 48 et voit le recouvrement.
 
 ### 4.3 Format des fiches
 

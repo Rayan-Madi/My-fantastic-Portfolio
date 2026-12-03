@@ -6,10 +6,12 @@ import { matches } from './helpers/cascade.mjs';
 import { SCENE, pageModule, pointer, realThree, runPageModule, runScene } from './helpers/scene.mjs';
 
 export const ACCUEIL = ['sniper', 'aithan', 'femed', 'battle'];
-const COULEURS = { sniper: '#35d6e8', aithan: '#9a58eb', femed: '#f5436f', battle: '#35d6e8' };
+// Galaxie : les quatre projets des vignettes, plus Tout Night (03/12, demande de Rayan), sans vignette à l'accueil.
+export const NOEUDS = [...ACCUEIL, 'toutnight'];
+const COULEURS = { sniper: '#35d6e8', aithan: '#9a58eb', femed: '#f5436f', battle: '#35d6e8', toutnight: '#f5436f' };
 // Ligne des technologies de chaque vignette, et technologies de chaque nœud (brief de la tâche 4).
 const TECHNOS = { sniper: 'THREE.JS · WEBGL', aithan: 'PYTHON · OLLAMA', femed: 'PHP · WORDPRESS', battle: 'PYTHON · FLASK' };
-const PILES = { sniper: 'Three.js, WebGL, multijoueur', aithan: 'Python, Ollama, IA locale', femed: 'PHP, WordPress, en ligne', battle: 'Python, Flask, MySQL' };
+const PILES = { sniper: 'Three.js, WebGL, multijoueur', aithan: 'Python, Ollama, IA locale', femed: 'PHP, WordPress, en ligne', battle: 'Python, Flask, MySQL', toutnight: 'Django, Node.js, React' };
 
 const moduleAccueil = () => pageModule('index.html');
 
@@ -145,7 +147,7 @@ test('nœuds de galaxie : mêmes identifiants, liens vers les fiches, couleur pa
     const appel = optionsAccueil();
     // Array.from : le tableau du module vient du contexte vm (autre Array.prototype),
     // deepEqual le refuserait même à contenu égal.
-    assert.deepEqual(Array.from(appel.nodes, n => n.id), ACCUEIL);
+    assert.deepEqual(Array.from(appel.nodes, n => n.id), NOEUDS);
     assert.deepEqual(ecartsNoeuds(appel.nodes), []);
 });
 
@@ -409,6 +411,17 @@ const aithanHorsCadre = ({ horsCadre }) => horsCadre.filter(p => !HORS_CADRE_CON
 // Bande de 266 px à 1024 px depuis le lot 3 : le recouvrement s'y voit aussi.
 test('témoin des étiquettes à l\'écran : AITHAN remis à x 150, z 95 (bande de 240 px), son texte recouvre celui de BATTLE OF ROLES', () => {
     assert.deepEqual(aithanEn('x:  150, z:  95').recouvrements, ['375 px : aithan et battle', '768 px : aithan et battle', '820 px : aithan et battle', '1024 px : aithan et battle']);
+});
+
+/* Tout Night (03/12) : posé haut, près du centre. À la hauteur des autres
+   nœuds, son étiquette en croise une sur un tour de caméra : avec cinq
+   étiquettes dans la bande de 238 px du téléphone, il n'y avait pas de place
+   au niveau des quatre autres (recherche sur tout le plan, 03/12). */
+const PLACE_TOUTNIGHT = 'x:  -60, z:   0, h: 114';
+test('témoin des étiquettes : TOUT NIGHT redescendu à h 48, au niveau des autres, recouvre une étiquette', () => {
+    const src = moduleAccueil(), casse = src.replace(PLACE_TOUTNIGHT, 'x:  -60, z:   0, h: 48');
+    assert.notEqual(casse, src, 'le défaut doit modifier le module de l\x27accueil');
+    assert.ok(tourDeCamera(casse).recouvrements.some(p => p.includes('toutnight')), 'recouvrement non signalé');
 });
 
 test('témoin du cadre : AITHAN posé hors champ (x 2500, z 2500) est signalé à chaque largeur', () => {
