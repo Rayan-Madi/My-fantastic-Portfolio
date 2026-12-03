@@ -381,8 +381,10 @@ test('texte de la bulle : le retour à la ligne écrit par la machine est rendu 
     assert.equal(d('.dedale-texte', 'white-space'), 'pre-line');
     // Le helper de cascade ne lit pas le :empty de ce paragraphe : les règles sont lues telles quelles. Aucune autre ne règle les
     // blancs, qu'elle nomme le paragraphe ou qu'elle vise plus large (.dedale *, .dedale-bulle p) ; la région d'annonce a la sienne.
+    // Les boutons (enfants de .dedale-choix, pas ce paragraphe) ont text-wrap: pretty depuis le 03/12 : côte à côte sous
+    // 720 px, « Télécharger le CV (+1 XP) » ne laisse plus « XP) » seul en bas.
     const blancs = regles.flatMap(r => Object.keys(r.decls).filter(n => /^(white-space|text-wrap)/.test(n)).map(n => `${[...r.at, r.selectors.join(', ')].join(' ')} { ${n}: ${r.decls[n]} }`));
-    assert.deepEqual(blancs, ['.dedale-texte { white-space: pre-line }', '.dedale-annonce { white-space: nowrap }']);
+    assert.deepEqual(blancs, ['.dedale-texte { white-space: pre-line }', '.dedale-choix > * { text-wrap: pretty }', '.dedale-annonce { white-space: nowrap }']);
 });
 
 test('région d\'annonce (6.6) : hors de la vue (1 × 1 px, rognée) mais toujours rendue, sinon aria-live reste muet', () => {

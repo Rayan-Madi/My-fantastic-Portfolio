@@ -70,6 +70,7 @@ Dans toute la spec, le **premier écran** désigne ces conteneurs : `.hero`
 | 02/12 | Lot 4 construit (branche `lot4-dedale`, pas encore en ligne : il attend l'accord de Rayan sur son rendu, 8.3). Les sections 6 et 7 disent maintenant ce qui a été construit : les choix d'implémentation du plan (`docs/superpowers/plans/2026-11-26-lot4-dedale.md`, section « Choix ») et ceux des revues y sont reportés, chacun à sa place. Corrections de la revue finale, à voir par Rayan sur le rendu : le « ! » disparaît dès le premier clic sur Dédale (6.4, décision du 07/10 appliquée aussi quand la bulle reste ouverte) ; sous 720 px, Dédale reste effacé tant que le focus est dans le formulaire, bouton « Envoyer » compris, et ne revient qu'une fois le geste fini, au doigt comme à la souris (6.4) ; la boîte de Dédale laisse passer les clics hors du robot et de la bulle (6.4) ; la bulle tient dans une fenêtre d'ordinateur étroite avec barre de défilement (6.5) ; l'adresse de repli du message d'échec du formulaire prend la couleur du message, soulignée (7.3). Aucun texte validé n'a changé. |
 | 03/12 | Tout Night entre dans la galaxie de l'accueil (demande de Rayan), comme cinquième nœud, sans vignette. La décision du 09/10 tient pour les vignettes et l'accroche (4.1, 4.2). Mis en ligne avec le lot 4, sur son accord (« quand ta fini les retouches galaxier etc push »). |
 | 03/12 | Étape 5 de la visite : « un projet open source » devient « un projet au code public ». Mark-XLIX, repris par AITHAN, est sous CC BY-NC 4.0, qui interdit l'usage commercial : ce n'est pas de l'open source au sens strict, et la fiche le dit. Accord de Rayan (« vzy fais ça et push »). |
+| 03/12 | Bulle en bas qui cachait la fiche présentée (point remis à Rayan le 02/12) : sur téléphone et tablette, une fiche défile jusqu'à son texte ; sous 720 px, boutons d'une étape côte à côte ; place réservée sous la page tant que Dédale est en bas (6.5). Accord de Rayan (« vzy cherche une correction et push »). Reste couvert à l'arrivée : le bas du Parcours (étape 3) et le bouton Envoyer (étape 7, Dédale s'efface dès qu'un champ est touché). |
 
 Ordre de livraison : **lot 1** (bugs et hygiène) → **lot 2** (projets) →
 **lot 3** (premier écran et lisibilité) → **lot 4** (Dédale et motion design).
@@ -707,6 +708,12 @@ repos ──clic──▶ menu ──« Visite guidée »──▶ visite 1…7 
   600 ms.
 - **Cible** : elle reçoit un contour d'accent tant que l'étape est affichée.
   Une cible plus haute que l'écran est alignée par le haut, sous la barre.
+  Exception depuis le 03/12 : à 820 px et moins, où les fiches de Projets sont
+  empilées (image puis texte), une fiche est alignée par son texte
+  (`.project-body`). Son image passe au-dessus de la barre, le contour reste
+  sur la fiche entière. Sans cela, la bulle rangée en bas cachait le texte
+  présenté sous l'image : 8 à 10 textes de la fiche à 375 × 812 px, 0 à 2
+  maintenant (des liens GitHub).
 - **Placement** : sur ordinateur, Dédale se place à côté de la cible si l'espace
   libre entre la cible et le bord de la fenêtre dépasse la largeur du sprite
   plus 24 px ; sinon, et toujours sous 720 px, Dédale se range en bas de la fenêtre
@@ -725,7 +732,18 @@ repos ──clic──▶ menu ──« Visite guidée »──▶ visite 1…7 
   sans la barre de défilement (`--l`, publiée par `dedale.js` : `100vw` la
   compte, et la bulle sortait de 7 px à gauche dans une fenêtre d'ordinateur
   étroite). Elle peut alors recouvrir une partie d'une cible plus haute que
-  la place qui reste au-dessus d'elle.
+  la place qui reste au-dessus d'elle. Sous 720 px, les boutons d'une étape
+  sont côte à côte, et la bulle est moins haute d'une ligne de bouton.
+  Un libellé sur deux lignes ne laisse pas un mot seul en bas
+  (`text-wrap: pretty` : « Télécharger le CV » puis « (+1 XP) »).
+- **Place réservée** (03/12) : pendant une visite, tant que Dédale est rangé
+  en bas, `dedale.js` pose `data-dedale-bas` sur `html` et la page garde sous
+  elle une place de `50vh` (`padding-bottom` du `body`). La dernière fiche
+  ou le formulaire peuvent ainsi monter sous la barre, au-dessus de la bulle,
+  au lieu d'être retenus par le bas de la page (Tout Night à 1366 × 768 px :
+  7 textes cachés avant, aucun après). L'attribut est posé avant le
+  défilement de l'étape et retiré quand la visite s'arrête ; à côté d'une
+  cible, rien n'est réservé.
 - **Compteur** : « n / total » en haut de la bulle, en chiffres tabulaires.
 - **Suivi au défilement** : à côté d'une cible, Dédale et sa bulle sont en
   `position: absolute` en coordonnées du document ; ils suivent la cible sans

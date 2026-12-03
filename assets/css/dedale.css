@@ -105,6 +105,8 @@
     font: 600 13px/1.3 var(--sans);
     text-align: left;
     text-decoration: none;
+    /* Pas de mot seul en bas d'un libellé sur deux lignes (« (+1 » puis « XP) ») */
+    text-wrap: pretty;
     cursor: pointer;
 }
 .dedale-choix > :hover { border-color: var(--muted); }
@@ -123,6 +125,8 @@
 .dedale-xp { position: absolute; left: 0; bottom: calc(100% + 28px); font: 700 13px/1 var(--mono); color: #f5c542; animation: dd-xp .8s steps(4, end) forwards; }
 @keyframes dd-xp { to { transform: translateY(-16px); opacity: 0; } }
 .dedale-cible { outline: 2px solid var(--accent); outline-offset: 4px; }
+/* Dédale en bas pendant une visite : la fin de la page peut monter au-dessus de la bulle (6.5) */
+[data-dedale-bas] body { padding-bottom: 50vh; }
 /* En-tête de Projets (« Voir les projets ») : collé à la barre et aux bords, son contour ne se voyait que par le bas ; cadre sur son bloc de titre, rentré en haut */
 .page-head.dedale-cible { outline: 0; }
 .page-head.dedale-cible .page-head-inner::before { content: ""; position: absolute; inset: 4px -10px -4px; border: 2px solid var(--accent); pointer-events: none; }
@@ -140,6 +144,8 @@
     .dedale-boite, .dedale-languette { bottom: 8px; }
     .dedale-bulle { top: auto; right: 8px; bottom: calc(100% + 10px); width: calc(var(--l, 100vw) - 16px); max-height: calc(100vh - var(--header-h) - 96px); }
     .dedale[data-mode="bas"] .dedale-bulle { right: 0; }
+    /* Boutons d'une étape côte à côte : la bulle moins haute laisse voir la cible */
+    .dedale[data-etat="visite"] .dedale-choix { grid-auto-flow: column; grid-auto-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {

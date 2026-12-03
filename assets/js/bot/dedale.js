@@ -157,10 +157,15 @@ function positionner(nom, x, y) {
     boite.style.left = x == null ? '' : `${Math.round(x)}px`;
     boite.style.top = y == null ? '' : `${Math.round(y)}px`;
 }
-// À côté si la marge dépasse sprite + 24 px, sinon en bas (6.5).
+// En bas sous 720 px ou si la marge ne dépasse pas sprite + 24 px ; la page garde alors sous elle la place de la bulle (6.5).
+function bas(c) {
+    const v = !!c && (etroit() || d.documentElement.clientWidth - bord(c) < robot.offsetWidth + 24);
+    d.documentElement.toggleAttribute('data-dedale-bas', v);
+    return v;
+}
 function placer(c) {
     const libre = d.documentElement.clientWidth - bord(c), s = robot.offsetWidth;
-    if (etroit() || libre < s + 24) return positionner('bas');
+    if (bas(c)) return positionner('bas');
     // Bas de la cible à l'écran : bulle dessous, Dédale remonte tant qu'elle dépasse.
     const r = c.getBoundingClientRect(), dessous = r.bottom <= innerHeight;
     positionner('cote', bord(c) + (libre - s) / 2 + scrollX, (dessous ? Math.min(r.bottom, innerHeight - 20 - bulle.offsetHeight) - robot.offsetHeight : r.top) + scrollY);
@@ -200,13 +205,15 @@ function suivre(sel) {
     cibleSel = sel;
     suivi = suivi?.disconnect();
     removeEventListener('scrollend', go);
-    const c = sel && $(sel), y = scrollY;
+    // Fiche empilée (820 px et moins, projets.css) : défilée jusqu'à son texte, que la bulle cacherait sous l'image (6.5).
+    const c = sel && $(sel), y = scrollY, v = c && (vrai('(max-width: 820px)') && c.querySelector('.project-body') || c);
     contour(c);
+    bas(c);
     if (!c) return aller(() => positionner('repos'));
-    defiler(c);
+    defiler(v);
     // Repli en plein défilement, ou avant son premier pas (page occupée, cible pas en place) : scrollend replace encore, une fois.
     go = e => {
-        const t = c.getBoundingClientRect().top - parseFloat(getComputedStyle(d.documentElement).scrollPaddingTop);
+        const t = v.getBoundingClientRect().top - parseFloat(getComputedStyle(d.documentElement).scrollPaddingTop);
         if (e || scrollY === y && (t * t < 4 || (t > 0 ? scrollY + innerHeight > d.documentElement.scrollHeight - 2 : !scrollY))) removeEventListener('scrollend', go);
         clearTimeout(minuteurs.defile);
         if (cibleSel !== sel) return;

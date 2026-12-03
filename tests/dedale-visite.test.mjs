@@ -11,8 +11,8 @@ after(async () => { await edge?.fermer(); await banc?.fermer(); });
 // Aucune erreur de page pendant un test (exception, rejet, console.error, « ResizeObserver loop »), d'une page à l'autre.
 afterEach(async () => { if (edge) assert.deepEqual(await edge.erreursNeuves(), [], 'erreurs de la page'); });
 const etat = () => edge.ev(ETAT);
-async function neuf(page = 'index.html', largeur = 1440, { reduit = false } = {}) {
-    await edge.taille(largeur);
+async function neuf(page = 'index.html', largeur = 1440, { reduit = false, hauteur } = {}) {
+    await edge.taille(largeur, hauteur);
     await edge.reduit(reduit);
     await edge.souris(1, 1);
     await edge.aller(banc.base + page, { dedale: false });
@@ -433,6 +433,53 @@ test('375 px : Dédale en bas de l\'écran à chaque étape, bulle au-dessus de 
         assert.deepEqual(g, { dessus: true, ecran: true, horizontal: true }, cible);
         if (cible !== '#parcours') await edge.touche('ArrowRight');
     }
+});
+
+/* Mode « bas » (03/12) : la bulle ne cache plus le texte que Dédale présente (fiches et formulaire sur les vraies pages :
+   dedale-site.test.mjs). */
+test('375 px, visite : deux boutons côte à côte dans la bulle ; le menu des questions garde ses choix les uns sous les autres', { skip: SANS_EDGE }, async () => {
+    await aEtape('mesprojets.html', 3, 375);
+    assert.equal(await pose('#sniper', 'bas'), 'bas');
+    const hauts = () => edge.ev(`[...document.querySelectorAll('.dedale-choix > *')].map(b => Math.round(b.getBoundingClientRect().top))`);
+    const v = await hauts();
+    assert.equal(v.length, 2);
+    assert.equal(v[0], v[1], 'Voir la démo et Suivant sur la même ligne');
+    await neuf('index.html', 375);
+    await edge.clic('.dedale-robot');
+    const q = await hauts();
+    assert.ok(q.length > 2 && new Set(q).size === q.length, 'choix du menu empilés');
+});
+
+// Boutons côte à côte : un libellé sur deux lignes ne laisse pas un mot seul en bas (« (+1 » puis « XP) »).
+test('375 px, étape 7 : « Télécharger le CV (+1 XP) » passe à la ligne avant « (+1 XP) », pas au milieu', { skip: SANS_EDGE }, async () => {
+    await aEtape('contact.html', 6, 375);
+    assert.equal(await pose('.contact-form-card', 'bas'), 'bas');
+    assert.deepEqual(await edge.ev(`(() => {
+        const b = [...document.querySelectorAll('.dedale-choix > *')].find(x => x.textContent.startsWith('Télécharger')), n = b.firstChild, t = n.textContent;
+        const haut = (i, j) => { const g = document.createRange(); g.setStart(n, i); g.setEnd(n, j); return Math.round(g.getClientRects()[0].top); };
+        const i = t.indexOf('(+1');
+        return { lignes: Math.round(b.getBoundingClientRect().height) > 44, memeLigne: haut(i, i + 1) === haut(t.length - 1, t.length), avantSeul: haut(0, 1) !== haut(i, i + 1) };
+    })()`), { lignes: true, memeLigne: true, avantSeul: true });
+});
+
+/* Place réservée sous la page tant que Dédale est rangé en bas pendant une visite : la fin de la page (dernière
+   fiche, formulaire) peut monter au-dessus de la bulle. Rien quand Dédale est à côté de la cible (1440 px), rien
+   hors visite. */
+const RESERVE = `parseFloat(getComputedStyle(document.body).paddingBottom)`;
+test('1366 × 768, étape 6 : Tout Night, dernière fiche, est alignée sous la barre comme les autres ; place réservée retirée en quittant la visite', { skip: SANS_EDGE }, async () => {
+    await aEtape('mesprojets.html', 5, 1366, { hauteur: 768 });
+    assert.equal(await pose('#toutnight', 'bas'), 'bas');
+    await edge.attendre(`Math.abs(document.getElementById('toutnight').getBoundingClientRect().top - parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)) < 3`, 'Tout Night sous la barre');
+    assert.ok(await edge.ev(RESERVE) > 0, 'place réservée en visite, Dédale en bas');
+    await edge.clic('.dedale-pied');
+    await edge.attendre(`document.querySelector('.dedale').dataset.etat !== 'visite'`, 'visite quittée');
+    assert.equal(await edge.ev(RESERVE), 0, 'place rendue hors visite');
+});
+
+test('1440 px, Dédale à côté de la cible : aucune place réservée sous la page', { skip: SANS_EDGE }, async () => {
+    await aEtape('mesprojets.html', 5, 1440);
+    assert.equal(await pose('#toutnight'), 'cote');
+    assert.equal(await edge.ev(RESERVE), 0);
 });
 
 test('Précédent pendant la visite : la page ne correspond plus à l\'étape, visite arrêtée, Dédale visible au repos', { skip: SANS_EDGE }, async () => {

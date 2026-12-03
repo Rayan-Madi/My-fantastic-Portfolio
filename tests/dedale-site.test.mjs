@@ -172,12 +172,15 @@ test('site à 1536 × 730 : visite reprise à chaque étape, Dédale et sa bulle
 // #aithan et #toutnight portent .reveal : 9 px plus bas tant qu'elles ne sont pas apparues, puis une remontée de
 // 500 ms. Le défilement de Dédale, mesuré avec ce décalage ou en pleine remontée, les laissait jusqu'à 9 px trop
 // haut : le haut du contour passait sous la barre. Écart entre le haut de la cible arrêtée et la place réservée
-// (scroll-padding-top) : arrêtée, c'est le défilement de l'étape fini (scrollend relevé dès avant les scripts de
-// la page, la reprise défile pendant le chargement), la fiche apparue, plus aucune transition sur elle.
+// (scroll-padding-top), ou entre le haut de son texte et cette place à 820 px et moins : arrêtée, c'est le
+// défilement de l'étape fini (scrollend relevé dès avant les scripts de la page, la reprise défile pendant le
+// chargement), la fiche apparue, plus aucune transition sur elle.
 const ARRET = `(() => {
     const c = document.querySelector('.dedale-cible');
     if (!c || !window.__fin || c.matches('.reveal:not(.in)') || c.getAnimations().length) return null;
-    return { cible: c.id, ecart: Math.round((c.getBoundingClientRect().top - parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)) * 10) / 10 };
+    // Fiche empilée (820 px et moins), c'est son texte qui s'arrête sous la barre (6.5, 03/12).
+    const v = innerWidth <= 820 && c.querySelector('.project-body') || c;
+    return { cible: c.id, ecart: Math.round((v.getBoundingClientRect().top - parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)) * 10) / 10 };
 })()`;
 async function arrets(largeur, hauteur, step, cibles) {
     const { identifier } = await edge.page.send('Page.addScriptToEvaluateOnNewDocument', { source: `addEventListener('scrollend', () => { window.__fin = true; });` });
@@ -217,6 +220,43 @@ test('site : Masquer le guide, rechargement, retour par la languette', { skip: S
     assert.equal((await etat()).etat, 'masque');
     await edge.clic('.dedale-languette');
     assert.equal((await etat()).etat, 'repos');
+});
+
+/* Mode « bas » (03/12) : la bulle ne cache plus le texte que Dédale présente. Sur téléphone et tablette (fiche
+   empilée, 820 px et moins), une fiche de Projets défile jusqu'à son texte (.project-body), pas jusqu'à son
+   image : ses trois rubriques (Contexte, Mon rôle, Résultat) sont au-dessus de la bulle à l'arrivée. La page
+   garde sous elle la place de la bulle : la dernière fiche n'est plus retenue par le bas de la page. */
+async function etapeSite(page, nom, step, largeur, hauteur) {
+    await neuf(page, largeur, hauteur);
+    await edge.ev(`sessionStorage.setItem('dedale-tour', JSON.stringify({ step: ${step}, page: '${nom}', saut: 0 }))`);
+    await edge.aller(site.base + page);
+}
+// Dédale rangé en bas pour la cible de l'étape, marche finie.
+const enBas = sel => edge.attendre(`(() => { const r = document.querySelector('.dedale'); return r.dataset.mode === 'bas' && !r.hasAttribute('data-marche') && document.querySelector(${JSON.stringify(sel)}).classList.contains('dedale-cible'); })()`, `Dédale en bas pour ${sel}`);
+// Textes de `sel` que la bulle recouvre à l'écran ; [] si aucun.
+const sousLaBulle = sel => `(() => {
+    const u = document.querySelector('.dedale-bulle').getBoundingClientRect(), pris = [], w = document.createTreeWalker(document.querySelector(${JSON.stringify(sel)}), NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) {
+        const n = w.currentNode, g = document.createRange();
+        if (!n.textContent.trim()) continue;
+        g.selectNodeContents(n);
+        if ([...g.getClientRects()].some(x => x.width && x.left < u.right && x.right > u.left && x.top < u.bottom && x.bottom > u.top)) pris.push(n.textContent.trim().slice(0, 40));
+    }
+    return pris;
+})()`;
+for (const [largeur, hauteur] of [[375, 812], [768, 1024]]) for (const [n, sel] of [[3, '#sniper'], [4, '#aithan'], [5, '#toutnight']]) {
+    test(`site à ${largeur} × ${hauteur}, étape ${n + 1} : la fiche ${sel} défile jusqu'à son texte, sous la barre ; Contexte, Mon rôle et Résultat au-dessus de la bulle, contour sur la fiche entière`, { skip: SANS_EDGE }, async () => {
+        await etapeSite('mesprojets.html', 'projets', n, largeur, hauteur);
+        await enBas(sel);
+        await edge.attendre(`(() => { const t = document.querySelector(${JSON.stringify(sel + ' .project-body')}).getBoundingClientRect().top, h = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop); return Math.abs(t - h) < 3; })()`, 'texte de la fiche sous la barre');
+        assert.deepEqual(await edge.ev(sousLaBulle(sel + ' dl')), [], 'rubriques sous la bulle');
+    });
+}
+
+test('site à 1366 × 768, étape 6 : Tout Night, dernière fiche, s\'arrête sous la barre comme les autres (la page garde sous elle la place de la bulle)', { skip: SANS_EDGE }, async () => {
+    await etapeSite('mesprojets.html', 'projets', 5, 1366, 768);
+    await enBas('#toutnight');
+    await edge.attendre(`Math.abs(document.getElementById('toutnight').getBoundingClientRect().top - parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)) < 3`, 'Tout Night sous la barre');
 });
 
 test('site à 375 px : la visite range Dédale en bas, bulle dans l\'écran ; le menu mobile l\'efface, Échap le referme et Dédale revient', { skip: SANS_EDGE }, async () => {
