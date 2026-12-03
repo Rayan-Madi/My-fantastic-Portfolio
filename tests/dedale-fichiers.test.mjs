@@ -78,3 +78,26 @@ test('fichiers servis : ni validerScenario, ni PAGES, ni TYPES ; la validation v
     assert.equal(typeof aides.validerScenario, 'function');
     assert.deepEqual([aides.PAGES, aides.TYPES], [['accueil', 'projets', 'contact'], ['next', 'goto', 'video', 'download', 'link', 'finish']]);
 });
+
+// Revue finale du lot 4 (D-durees) : les mesures dans Edge gardent des bornes larges (machine chargée), et la suite
+// restait verte avec la sortie à 700 ms, la marche des jambes à 1000 ms ou le contour à 2,6 s. Les valeurs de la spec
+// sont lues ici dans le code de dedale.js (les durées de la feuille sont tenues par dedale-css.test.mjs).
+// [sortie avant la navigation, jambes en marche, repli du défilement, contour d'un goto]
+const durees = src => [
+    /function sortir\(fn\) \{[^}]*?setTimeout\(fn, (\d+)\);/,
+    /plus\('marche', \(\) => delete racine\.dataset\.marche, (\d+)\)/,
+    /plus\('defile', go, (\d+)\)/,
+    /defiler: f => \{[^}]*?contour\(c, (\d+)\)/
+].map(r => Number(src.match(r)?.[1] ?? NaN));
+
+test('durées de dedale.js : sortie 200 ms, marche 400 ms, repli du défilement 600 ms, contour d\'un goto 3000 ms (6.5, 6.7)', () => {
+    assert.deepEqual(durees(sansCommentaires(readText('assets/js/bot/dedale.js'))), [200, 400, 600, 3000]);
+});
+
+test('témoin : une durée changée dans dedale.js est vue', () => {
+    const src = sansCommentaires(readText('assets/js/bot/dedale.js'));
+    for (const [de, vers, k] of [['setTimeout(fn, 200)', 'setTimeout(fn, 700)', 0], ['marche, 400)', 'marche, 1000)', 1], ["'defile', go, 600)", "'defile', go, 900)", 2], ['contour(c, 3000)', 'contour(c, 2600)', 3]]) {
+        assert.ok(src.includes(de), de);
+        assert.notEqual(durees(src.replace(de, vers))[k], durees(src)[k], vers);
+    }
+});
