@@ -146,8 +146,9 @@ export function creerMachine({ scenario, page, local, session, utilisable = () =
         if (prefs.hidden || !['menu', 'questions', 'reponse'].includes(etat.nom)) etat = repos();
         const t = lire(session, CLES.visite), g = lire(session, CLES.goto), fx = [];
         if (g) ecrire(session, CLES.goto, null);
-        if (t?.page === page && V[t.step]?.page === page) {
-            saut = Number(t.saut) || 0;
+        // Valeurs retouchées : étape non entière, visite arrêtée ; saut hors de 0..étape, 0.
+        if (Number.isInteger(t?.step) && t.page === page && V[t.step]?.page === page) {
+            saut = Number.isInteger(t.saut) && t.saut >= 0 && t.saut <= t.step ? t.saut : 0;
             fx.push(...allerA(t.step));
         } else if (t) {
             ecrire(session, CLES.visite, null);

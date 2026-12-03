@@ -831,6 +831,10 @@ suivante. `goto` ne sert qu'aux réponses.
 - Toute lecture ou écriture passe par un `try/catch`. Si le stockage est
   indisponible (données bloquées), Dédale fonctionne avec les valeurs par défaut et
   ne mémorise rien (voir 6.5 pour la visite).
+- Une valeur illisible ou retouchée à la main est absorbée sans erreur : une
+  étape qui n'est pas un entier arrête la visite, un `saut` hors de 0 à l'étape
+  compte pour 0, une cible de `dedale-goto` qui n'est pas un sélecteur est
+  ignorée (revue finale).
 
 ## 7. Lot 4 — Motion design
 

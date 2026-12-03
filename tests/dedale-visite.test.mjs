@@ -823,3 +823,28 @@ test('→ tenue enfoncée : la répétition automatique ne fait pas avancer la v
     const e = await etat();
     assert.deepEqual([e.etat, e.compteur, e.texte, e.focus], ['visite', '2 / 7', V[1], 'Suivant']);
 });
+
+// Revue finale du lot 4 (E-06) : valeurs du stockage de session retouchées à la main. Une cible de goto qui n'est pas
+// un sélecteur (« <<< », 5) levait hors de init() : rejet sans suite dans la console, et le robot gardait son
+// transition:none en ligne pour toute la vie de la page. Une étape écrite en texte donnait « 11 / 7 », un saut hors
+// de 0..étape un compteur négatif. Chaque valeur est absorbée comme les autres : Dédale construit normalement.
+test('stockage de session retouché à la main (goto vers un faux sélecteur, étape en texte, saut hors bornes) : aucune erreur, Dédale construit normalement', { skip: SANS_EDGE }, async () => {
+    const cas = [
+        ['dedale-goto', { page: 'accueil', target: '<<<' }, 'repos', ''],
+        ['dedale-goto', { page: 'accueil', target: 5 }, 'repos', ''],
+        ['dedale-tour', { step: '1', page: 'accueil' }, 'repos', ''],
+        ['dedale-tour', { step: 1, page: 'accueil', saut: 50 }, 'visite', '2 / 7'],
+        ['dedale-tour', { step: 1, page: 'accueil', saut: -3 }, 'visite', '2 / 7']
+    ];
+    for (const [cle, valeur, attendu, compteur] of cas) {
+        const ou = `${cle} = ${JSON.stringify(valeur)}`;
+        await neuf();
+        await edge.ev(`sessionStorage.setItem(${JSON.stringify(cle)}, ${JSON.stringify(JSON.stringify(valeur))})`);
+        await edge.aller(banc.base + 'index.html');
+        // Construit : init() est allé jusqu'au bout (sa dernière ligne rend sa transition au robot).
+        await edge.attendre(`document.querySelector('.dedale-robot').style.transition === ''`, `${ou} : init() fini`);
+        assert.deepEqual(await edge.erreursNeuves(), [], `${ou} : aucune erreur`);
+        const e = await etat();
+        assert.deepEqual([e.etat, e.compteur, e.visite, JSON.parse(e.prefs ?? '{}').done ?? false], [attendu, compteur, attendu === 'visite' ? e.visite : null, false], ou);
+    }
+});

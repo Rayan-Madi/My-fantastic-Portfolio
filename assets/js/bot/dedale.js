@@ -6,7 +6,8 @@ const d = document, T = scenario.textes, page = d.body.dataset.page;
 const vrai = q => matchMedia(q).matches;
 const reduit = () => vrai('(prefers-reduced-motion: reduce)');
 const etroit = () => vrai('(max-width: 720px)');
-const $ = s => d.querySelector(s);
+// Sélecteur illisible (dedale-goto retouché à la main) : rien, sans erreur.
+const $ = s => { try { return d.querySelector(s); } catch {} };
 // Accès refusé : lève dans l'appel, machine.js rattrape.
 const stockage = nom => ({
     getItem: k => window[nom].getItem(k),

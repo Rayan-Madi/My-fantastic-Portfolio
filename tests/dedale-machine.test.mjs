@@ -621,3 +621,21 @@ test('touche() : répétition automatique du clavier ignorée, un appui fait une
         assert.equal(touche({ target: { tagName: 'BUTTON' }, code, repeat: true }, ctx), null, `${code}, répétition`);
     }
 });
+
+// Revue finale du lot 4 (E-06) : valeurs de dedale-tour retouchées à la main. Une étape écrite en texte (« 1 ») était
+// reprise avec un compteur à « 11 / 7 », et → finissait la visite (« Quête accomplie ! », done posé) ; un saut hors de
+// 0..étape donnait un compteur négatif (« -48 / -43 ») ou faux (« 5 / 10 »). Comme les autres valeurs illisibles :
+// étape non entière, visite arrêtée ; saut illisible, il vaut 0 (comme absent, 6.8).
+test('reprise : étape écrite en texte, visite arrêtée ; saut hors de 0..étape ou non entier, compté 0', () => {
+    for (const step of ['1', '0', 1.5, null, true]) {
+        const { m, session, local } = machine({ session: stockage({ [CLES.visite]: { step, page: 'accueil', saut: 0 } }) });
+        m.reprendre();
+        assert.deepEqual([m.etat.nom, m.vue(), session.lu(CLES.visite)], ['repos', null, null], `étape ${JSON.stringify(step)}`);
+        assert.equal(local.lu(CLES.prefs)?.done, false, `étape ${JSON.stringify(step)} : rien de fini`);
+    }
+    for (const [saut, compteur] of [[50, '2 / 7'], [2, '2 / 7'], [-3, '2 / 7'], [0.5, '2 / 7'], ['1', '2 / 7'], [1, '1 / 6']]) {
+        const { m } = machine({ session: stockage({ [CLES.visite]: { step: 1, page: 'accueil', saut } }) });
+        m.reprendre();
+        assert.deepEqual([m.etat, m.vue().compteur], [{ nom: 'visite', etape: 1 }, compteur], `saut ${JSON.stringify(saut)}`);
+    }
+});
