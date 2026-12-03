@@ -1,5 +1,5 @@
 // Dédale, contenu (spec 6.7) : textes validés par Rayan le 26/11. À changer
-// ici sans toucher à la logique ; machine.js les valide.
+// ici sans toucher à la logique ; les tests les valident.
 const SUIVANT = { type: 'next', label: 'Suivant' };
 const DEMO = { type: 'video', label: 'Voir la démo' };
 const CV = { type: 'download', label: 'Télécharger le CV (+1 XP)', href: 'assets/cv/Rayan-Madi-CV-alternance.pdf' };

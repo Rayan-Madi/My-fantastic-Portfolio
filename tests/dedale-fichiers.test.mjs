@@ -69,3 +69,12 @@ test('tests Edge de Dédale : Edge ouvert par beforeEach, jamais par before', ()
         assert.match(src, /\bbeforeEach\(async \(\) => \{[^}]*\?\?= await ouvrirEdge\([^)]*\)/, `${f} : Edge ouvert une seule fois, dans beforeEach`);
     }
 });
+
+// Revue finale du lot 4 (E-05) : la validation du scénario n'était jamais appelée chez le visiteur (dedale.js n'importe
+// que creerMachine, touche, lire et CLES) mais pesait 695 octets du budget. Elle vit dans les aides de test.
+test('fichiers servis : ni validerScenario, ni PAGES, ni TYPES ; la validation vit dans tests/helpers/dedale.mjs', async () => {
+    for (const f of FICHIERS) assert.doesNotMatch(sansCommentaires(readText(f)), /\bvaliderScenario\b|\bPAGES\b|\bTYPES\b/, f);
+    const aides = await import('./helpers/dedale.mjs');
+    assert.equal(typeof aides.validerScenario, 'function');
+    assert.deepEqual([aides.PAGES, aides.TYPES], [['accueil', 'projets', 'contact'], ['next', 'goto', 'video', 'download', 'link', 'finish']]);
+});

@@ -567,7 +567,7 @@ Les noms de fichiers et de clés de stockage s'écrivent sans accent (`dedale`).
 
 | Fichier | Rôle |
 |---|---|
-| `assets/js/bot/machine.js` | Logique pure : états, transitions, marqueur, reprise ou abandon de visite, validation du scénario. Aucun accès au DOM ni au stockage global : les objets de stockage (`getItem`, `setItem`, et `removeItem` pour effacer une clé) et une fonction `utilisable(selecteur)` lui sont passés en paramètre. Testable sous Node. |
+| `assets/js/bot/machine.js` | Logique pure : états, transitions, marqueur, reprise ou abandon de visite. Aucun accès au DOM ni au stockage global : les objets de stockage (`getItem`, `setItem`, et `removeItem` pour effacer une clé) et une fonction `utilisable(selecteur)` lui sont passés en paramètre. Testable sous Node. |
 | `assets/js/bot/scenario.js` | Contenu : étapes de la visite, questions, réponses, actions, textes d'interface. Modifiable sans toucher à la logique. |
 | `assets/js/bot/dedale.js` | Interface : sprite, bulle, déplacements, mise en surbrillance, clavier. Passe `localStorage` et `sessionStorage` (protégés par `try/catch`) à `machine.js`. |
 | `assets/css/dedale.css` | Apparence et animations. |
@@ -583,7 +583,10 @@ Si `dedale.css` ne se charge pas, Dédale ne se construit pas : la page reste
 celle du lot 3.
 
 Budget : 12 Ko au plus pour les quatre fichiers concaténés, compressés en gzip
-niveau 9 (vérifié par un test). Aucune boucle `requestAnimationFrame` au repos :
+niveau 9 (vérifié par un test). La validation du scénario (8.1) n'est pas servie :
+jamais appelée chez le visiteur, elle vit dans les aides de test
+(`tests/helpers/dedale.mjs`), ce qui a rendu 695 octets au budget (revue
+finale). Aucune boucle `requestAnimationFrame` au repos :
 les animations de repos sont en CSS.
 
 Chaque `<body>` porte `data-page="accueil|projets|contact"`. Dédale ne déduit

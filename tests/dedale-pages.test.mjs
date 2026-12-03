@@ -2,8 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PAGES, parseHTML, loadPage, byTag, readText } from './helpers/html.mjs';
 import { scenario } from '../assets/js/bot/scenario.js';
-import { validerScenario } from '../assets/js/bot/machine.js';
-import { sondes } from './helpers/dedale.mjs';
+import { sondes, validerScenario } from './helpers/dedale.mjs';
 
 const SCRIPT = 'assets/js/bot/dedale.js';
 // Les vraies pages, par clé du scénario ; `remplacer` substitue un fichier (témoins).

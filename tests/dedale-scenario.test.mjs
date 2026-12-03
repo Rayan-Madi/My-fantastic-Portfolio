@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { scenario } from '../assets/js/bot/scenario.js';
-import { validerScenario, CLES, PAGES, TYPES } from '../assets/js/bot/machine.js';
-import { PAGES_FACTICES, analyser, sondes } from './helpers/dedale.mjs';
+import { CLES } from '../assets/js/bot/machine.js';
+import { PAGES_FACTICES, analyser, sondes, validerScenario, PAGES, TYPES } from './helpers/dedale.mjs';
 import { fileExists } from './helpers/html.mjs';
 
 // Spec 6.7, textes validés par Rayan le 26/11 : mot pour mot.

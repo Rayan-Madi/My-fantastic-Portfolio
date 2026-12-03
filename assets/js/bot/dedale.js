@@ -16,7 +16,6 @@ const stockage = nom => ({
 const session = stockage('sessionStorage');
 
 const R = (x, y, l, h, c) => `<rect${c ? ` class="${c}"` : ''} x="${x}" y="${y}" width="${l}" height="${h}"/>`;
-// Robot 14 × 16 (6.3).
 const SPRITE = `<svg class="dedale-sprite" viewBox="0 0 14 16" aria-hidden="true" shape-rendering="crispEdges"><g class="dd-haut">${R(6, 0, 2, 2, 'dd-ant')}${R(6, 2, 2, 1)}${R(2, 3, 10, 6)}${R(3, 4, 8, 4, 'dd-v')}<g class="dd-regard"><g class="dd-yeux">${R(4, 5, 2, 2)}${R(8, 5, 2, 2)}</g></g>${R(6, 9, 2, 1)}${R(3, 10, 8, 4)}${R(6, 11, 2, 2, 'dd-coeur')}${R(1, 10, 2, 3)}${R(11, 10, 2, 3)}</g>${R(4, 14, 2, 2, 'dd-jg')}${R(8, 14, 2, 2, 'dd-jd')}</svg>`;
 // « ! » et « ? » en 4 × 6, choisis par data-m.
 const MARQUEUR = `<svg class="dedale-marqueur" viewBox="0 0 4 6" aria-hidden="true" shape-rendering="crispEdges"><g class="dd-ex">${R(1, 0, 2, 4)}${R(1, 5, 2, 1)}</g><g class="dd-qu">${R(1, 0, 2, 1)}${R(0, 1, 1, 1)}${R(3, 1, 1, 2)}${R(2, 3, 1, 1)}${R(2, 5, 1, 1)}</g></svg>`;
@@ -137,7 +136,6 @@ function creerBouton(b) {
     return el;
 }
 
-// Bord droit du contenu du .wrap de el.
 function bord(el) {
     const w = el.closest('.wrap') ?? el;
     return w.getBoundingClientRect().right - parseFloat(getComputedStyle(w).paddingRight);
