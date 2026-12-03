@@ -11,7 +11,7 @@ const VISITE = [
     ['accueil', '#scene-band', 'Cette galaxie est codée en Three.js. Chaque point est un projet. Essayez de la faire tourner.', ['Suivant']],
     ['accueil', '#parcours', "Diplômé concepteur développeur web et mobile. Avant Maestro Media, deux stages, dont la refonte du site d'une ONG présente dans 13 pays.", ['Voir ses projets →']],
     ['projets', '#sniper', 'Line : un jeu de tir 3D multijoueur, écrit sans moteur de jeu.', ['Voir la démo', 'Suivant']],
-    ['projets', '#aithan', "Un assistant vocal dont l'IA tourne en local. Il a repris un projet open source et en a remplacé tout le cerveau.", ['Voir la démo', 'Suivant']],
+    ['projets', '#aithan', "Un assistant vocal dont l'IA tourne en local. Il a repris un projet au code public et en a remplacé tout le cerveau.", ['Voir la démo', 'Suivant']],
     ['projets', '#toutnight', 'Le plus proche de votre quotidien : une API Django, du temps réel en Node.js, React et Docker.', ['Suivant →']],
     ['contact', '.contact-form-card', 'Quête finale : lui écrire. Formulaire, mail ou LinkedIn, comme vous préférez.', ['Télécharger le CV (+1 XP)', 'Terminer']]
 ];

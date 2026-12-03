@@ -29,7 +29,7 @@ export const scenario = {
         { page: 'accueil', cible: '#scene-band', texte: 'Cette galaxie est codée en Three.js. Chaque point est un projet. Essayez de la faire tourner.', actions: [SUIVANT] },
         { page: 'accueil', cible: '#parcours', texte: "Diplômé concepteur développeur web et mobile. Avant Maestro Media, deux stages, dont la refonte du site d'une ONG présente dans 13 pays.", actions: [{ type: 'next', label: 'Voir ses projets →' }] },
         { page: 'projets', cible: '#sniper', texte: 'Line : un jeu de tir 3D multijoueur, écrit sans moteur de jeu.', actions: [DEMO, SUIVANT] },
-        { page: 'projets', cible: '#aithan', texte: "Un assistant vocal dont l'IA tourne en local. Il a repris un projet open source et en a remplacé tout le cerveau.", actions: [DEMO, SUIVANT] },
+        { page: 'projets', cible: '#aithan', texte: "Un assistant vocal dont l'IA tourne en local. Il a repris un projet au code public et en a remplacé tout le cerveau.", actions: [DEMO, SUIVANT] },
         { page: 'projets', cible: '#toutnight', texte: 'Le plus proche de votre quotidien : une API Django, du temps réel en Node.js, React et Docker.', actions: [{ type: 'next', label: 'Suivant →' }] },
         { page: 'contact', cible: '.contact-form-card', texte: 'Quête finale : lui écrire. Formulaire, mail ou LinkedIn, comme vous préférez.', actions: [CV, { type: 'finish', label: 'Terminer' }] }
     ],
