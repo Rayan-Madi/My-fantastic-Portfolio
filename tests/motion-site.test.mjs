@@ -1,5 +1,6 @@
 import { test, beforeEach, afterEach, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { createSiteServer } from '../tools/serve.mjs';
 import { ouvrirEdge, SANS_EDGE } from './helpers/dedale-banc.mjs';
 import { rgb, rgba, composer, contraste } from './helpers/couleurs.mjs';
@@ -28,7 +29,23 @@ const SONDE_VT = `addEventListener('pagereveal', e => {
 });
 addEventListener('pagehide', () => sessionStorage.setItem('__depart', [...document.querySelectorAll('.project-card[style*="view-transition-name"]')].map(c => c.dataset.project).join()));
 addEventListener('unhandledrejection', e => sessionStorage.setItem('__rejets', (sessionStorage.getItem('__rejets') ?? '') + location.pathname + ' : ' + e.reason + ' | '));`;
-let site, siteUiLent, edge, sonde;
+// Le même site sans le Cache-Control: no-store que tools/serve.mjs pose sur chaque réponse : avec lui, Edge ne garde pas
+// la page dans le cache d'historique (raison relevée : MainResourceHasCacheControlNoStore) et un retour la recharge.
+async function servirAvecCache() {
+    const traiter = createSiteServer().listeners('request')[0];
+    const serveur = createServer((req, res) => {
+        const ecrire = res.writeHead;
+        res.writeHead = function (code, ...reste) {
+            const tetes = reste.at(-1);
+            if (tetes && typeof tetes === 'object') for (const k of Object.keys(tetes)) if (k.toLowerCase() === 'cache-control') delete tetes[k];
+            return ecrire.call(this, code, ...reste);
+        };
+        return traiter(req, res);
+    });
+    await new Promise(r => serveur.listen(0, '127.0.0.1', r));
+    return { base: `http://127.0.0.1:${serveur.address().port}/`, fermer: () => new Promise(r => { serveur.closeAllConnections(); serveur.close(r); }) };
+}
+let site, siteUiLent, siteCache, edge, sonde;
 // Montés devant le premier test qui tourne, pas dans before (voir dedale-fichiers.test.mjs).
 beforeEach(async () => {
     if (SANS_EDGE) return;
@@ -38,7 +55,7 @@ beforeEach(async () => {
 });
 // Le serveur est arrêté même si la fermeture d'Edge échoue : resté à l'écoute, il gardait le processus du test en vie
 // sans fin (vu sous charge : le listage des processus d'Edge sans réponse après 10 s, la suite jamais finie).
-after(async () => { try { await edge?.fermer(); } finally { await site?.fermer(); await siteUiLent?.fermer(); } });
+after(async () => { try { await edge?.fermer(); } finally { await site?.fermer(); await siteUiLent?.fermer(); await siteCache?.fermer(); } });
 // Aucune erreur de page pendant un test, d'une page à l'autre.
 afterEach(async () => { if (edge) assert.deepEqual(await edge.erreursNeuves(), [], 'erreurs de la page'); });
 // [transition à l'arrivée, fiche nommée à l'arrivée, vignettes nommées au départ, promesses rejetées sans suite]
@@ -256,3 +273,36 @@ for (const largeur of [1440, 375]) {
         assert.deepEqual(await edge.ev(`[window.__clics, window.__requetes]`), [1, 0], 'clic 2 px au-dessus du bord : reçu par le bouton');
     });
 }
+
+// Revue finale du lot 4 (C5) : à la sortie, l'aperçu n'était que retiré de la page ; son téléchargement continuait
+// quelques secondes (mesuré à 60 Ko/s : 168 Ko reçus après la sortie). L'élément retiré est gardé ici par une sonde :
+// arrêté, sans source, son chargement remis à zéro (networkState NETWORK_EMPTY : plus aucune requête en cours).
+const GARDE_APERCU = `(() => { window.__apercus = []; new MutationObserver(l => l.forEach(m => m.addedNodes.forEach(n => n.matches?.('video.project-preview') && window.__apercus.push(n)))).observe(document.body, { subtree: true, childList: true }); })()`;
+test('site : sortie du survol, l\'aperçu retiré est arrêté et son téléchargement coupé', { skip: SANS_EDGE }, async t => {
+    await depuis('index.html', { vignette: 'battle' });
+    if (!(await edge.ev(SURVOL_FIN))) return t.skip('survol fin non émulé par Edge sans interface');
+    await edge.ev(GARDE_APERCU);
+    await survoler('battle');
+    await edge.attendre(`!!${APERCU} && !${APERCU}.paused && ${APERCU}.networkState !== HTMLMediaElement.NETWORK_EMPTY`, 'aperçu en lecture, chargé par le réseau');
+    await edge.souris(1, 1);
+    await edge.attendre(`!document.querySelector('video.project-preview')`, 'aperçu retiré');
+    assert.deepEqual(await edge.ev(`(() => { const v = window.__apercus[0]; return [window.__apercus.length, v.isConnected, v.paused, v.getAttribute('src'), v.networkState === HTMLMediaElement.NETWORK_EMPTY, v.readyState]; })()`),
+        [1, false, true, null, true, 0]);
+});
+
+// Revue finale du lot 4 (E-08) : vignette survolée puis cliquée, retour par le bouton Précédent : la page revenue du
+// cache d'historique gardait l'aperçu sur la vignette, en lecture, jusqu'au prochain mouvement du pointeur. Vrai retour
+// (pageshow persisted, site servi sans no-store), pointeur laissé sur la vignette.
+test('site : vignette survolée puis cliquée, retour par Précédent depuis le cache d\'historique, plus d\'aperçu sur la vignette', { skip: SANS_EDGE }, async t => {
+    siteCache ??= await servirAvecCache();
+    await depuis('index.html', { vignette: 'battle', base: siteCache.base });
+    if (!(await edge.ev(SURVOL_FIN))) return t.skip('survol fin non émulé par Edge sans interface');
+    await survoler('battle');
+    await edge.attendre(`!!${APERCU} && !${APERCU}.paused`, 'aperçu en lecture');
+    await edge.ev(`window.__ancienne = true; addEventListener('pageshow', e => { window.__retour = e.persisted; })`);
+    await edge.apresNavigation(() => edge.clic('.project-card[data-project="battle"]'));
+    await edge.ev('setTimeout(() => history.back(), 0)');
+    await edge.attendre(`document.body.dataset.page === 'accueil' && document.readyState === 'complete'`, 'retour sur l\'accueil');
+    assert.deepEqual(await edge.ev('[window.__ancienne ?? null, window.__retour ?? null]'), [true, true], 'page rendue par le cache d\'historique (pageshow persisted)');
+    assert.equal(await edge.ev(`document.querySelectorAll('video.project-preview').length`), 0);
+});

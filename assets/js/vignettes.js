@@ -7,7 +7,9 @@
    transition est sautée. Au retour depuis le cache
    d'historique, le nom est retiré et le clic oublié.
    Aperçu au survol (spec 7.2) : après 150 ms, la démo muette
-   en boucle couvre l'image ; retirée à la sortie. Seulement
+   en boucle couvre l'image ; à la sortie, et au retour depuis
+   le cache d'historique, elle est arrêtée, son téléchargement
+   coupé (source retirée, load) puis retirée. Seulement
    avec un pointeur fin qui survole, sans mouvement réduit ni
    économie de données (saveData n'existe que dans Chromium).
    data-preview répète le data-video de la fiche (un test les
@@ -58,10 +60,17 @@
                 video.play().catch(() => { /* lecture refusée : l'image reste */ });
             }, 150);
         });
-        carte.addEventListener('mouseleave', () => {
+        const sortir = () => {
             clearTimeout(minuteur);
-            video?.remove();
+            if (video) {
+                video.pause();
+                video.removeAttribute('src');
+                video.load();
+                video.remove();
+            }
             video = null;
-        });
+        };
+        carte.addEventListener('mouseleave', sortir);
+        addEventListener('pageshow', e => { if (e.persisted) sortir(); });
     });
 })();

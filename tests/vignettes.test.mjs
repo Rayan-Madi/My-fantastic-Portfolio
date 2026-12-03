@@ -24,11 +24,15 @@ export function accueil({ media = {}, saveData, src = readText('assets/js/vignet
     });
     const document = ecoute({
         querySelectorAll: s => ({ '.project-card': cartes, '.project-card[data-preview]': cartes.filter(c => c.dataset.preview) })[s] ?? [],
+        // Vidéo factice : journal de ce qui l'arrête (pause, source retirée, load qui coupe le téléchargement, retrait).
         createElement: tag => ({
-            tagName: tag.toUpperCase(), attrs: {},
+            tagName: tag.toUpperCase(), attrs: {}, journal: [],
             setAttribute(k, v) { this.attrs[k] = String(v); },
+            removeAttribute(k) { delete this.attrs[k]; if (k === 'src') this.src = ''; this.journal.push(`removeAttribute ${k}`); },
             play() { this.lecture = true; return Promise.resolve(); },
-            remove() { this.parent.enfants = this.parent.enfants.filter(x => x !== this); this.parent = null; }
+            pause() { this.lecture = false; this.journal.push('pause'); },
+            load() { this.journal.push(`load src=${JSON.stringify(this.src)}`); },
+            remove() { this.journal.push('remove'); if (!this.parent) return; this.parent.enfants = this.parent.enfants.filter(x => x !== this); this.parent = null; }
         })
     });
     const fenetre = ecoute({});
@@ -173,4 +177,37 @@ test('accueil.css : l\'aperçu couvre l\'image, sous le dégradé et le titre', 
     const d = rulesFor(loadCSS('assets/css/accueil.css'), '.project-preview', { media: null })[0]?.decls ?? {};
     assert.deepEqual([d.position, d.inset, d.width, d.height, d['object-fit']], ['absolute', '0', '100%', '100%', 'cover']);
     assert.equal(d['z-index'], undefined, 'pas de z-index : le dégradé et le titre restent dessus');
+});
+
+// Revue finale du lot 4 (C5) : à la sortie, la vidéo n'était que retirée de la page ; le navigateur n'arrêtait son
+// téléchargement que quelques secondes plus tard, et un survol bref sur une connexion lente tirait encore des données.
+test('sortie : l\'aperçu est arrêté et son téléchargement coupé (pause, source retirée, load), puis retiré', () => {
+    const a = accueil(), c = a.cartes[1];
+    c.emettre('mouseenter');
+    a.avancer(150);
+    const [v] = c.cover.enfants;
+    c.emettre('mouseleave');
+    assert.equal(c.cover.enfants.length, 0);
+    assert.deepEqual([v.journal, v.lecture, v.src], [['pause', 'removeAttribute src', 'load src=""', 'remove'], false, '']);
+});
+
+// Revue finale du lot 4 (E-08) : après un vrai retour par le cache d'historique, l'aperçu de la vignette cliquée était
+// encore sur elle et en lecture, jusqu'au prochain mouvement du pointeur. pageshow (persisted) l'arrête et le retire,
+// comme à la sortie, et annule un aperçu encore en attente.
+test('retour depuis le cache d\'historique : aperçu posé arrêté et retiré, aperçu en attente annulé ; pas au premier chargement', () => {
+    const a = accueil(), [c, d] = [a.cartes[0], a.cartes[3]];
+    c.emettre('mouseenter');
+    a.avancer(150);
+    const [v] = c.cover.enfants;
+    a.fenetre.emettre('pageshow', { persisted: false });
+    assert.equal(c.cover.enfants.length, 1, 'premier chargement : rien ne change');
+    d.emettre('mouseenter');
+    a.fenetre.emettre('pageshow', { persisted: true });
+    assert.equal(c.cover.enfants.length, 0, 'aperçu retiré');
+    assert.deepEqual([v.journal, v.lecture], [['pause', 'removeAttribute src', 'load src=""', 'remove'], false], 'arrêté comme à la sortie');
+    a.avancer(500);
+    assert.equal(d.cover.enfants.length, 0, 'aperçu en attente annulé');
+    c.emettre('mouseenter');
+    a.avancer(150);
+    assert.equal(c.cover.enfants.length, 1, 'un nouveau survol remet un aperçu');
 });

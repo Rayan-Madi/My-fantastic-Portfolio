@@ -899,7 +899,11 @@ Sur les vignettes de l'accueil dont la fiche a un `data-video` : seulement si
 économie de données (`navigator.connection?.saveData`, qui n'existe que dans
 Chromium ; ailleurs, la condition est considérée comme remplie). Après 150 ms
 de survol, une `<video muted loop playsinline>` se superpose à la vignette ;
-elle est retirée à la sortie. L'accueil ne connaît pas les vidéos : chaque
+elle est retirée à la sortie. Revue finale : elle est d'abord arrêtée et son
+téléchargement coupé (source retirée, puis `load()`), pour qu'un survol bref
+sur une connexion lente ne tire plus de données ; il en va de même au retour
+depuis le cache d'historique (`pageshow` persisted), où l'aperçu de la
+vignette cliquée restait en lecture jusqu'au mouvement suivant du pointeur. L'accueil ne connaît pas les vidéos : chaque
 vignette à démo porte `data-preview`, et un test exige qu'il soit égal au
 `data-video` de sa fiche (la fiche reste la source de vérité, comme pour le
 badge « DÉMO »).
