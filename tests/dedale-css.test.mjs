@@ -344,7 +344,9 @@ test('un seul accent, réservé au bouton principal, à l\'antenne, au cœur et 
     assert.deepEqual(nomment('--accent'), [
         ['.dd-ant, .dd-coeur', { fill: 'var(--accent)' }],
         ['.dedale-choix .dedale-principal', { background: 'var(--accent)', 'border-color': 'var(--accent)' }],
-        ['.dedale-cible', { outline: '2px solid var(--accent)' }]
+        ['.dedale-cible', { outline: '2px solid var(--accent)' }],
+        // Contour de l'en-tête de Projets, posé sur son bloc de titre (revue finale, A-4).
+        ['.page-head.dedale-cible .page-head-inner::before', { border: '2px solid var(--accent)' }]
     ]);
     // Pas de second accent par une autre voie : le cyan reste aux yeux, et rien n'est écrit en dur hors du jaune du marqueur
     // et du « +1 XP » (6.3), de l'ombre de la bulle et du texte du bouton principal.

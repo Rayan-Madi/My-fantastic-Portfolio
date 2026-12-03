@@ -819,7 +819,10 @@ lue une seule fois à l'arrivée, fait défiler vers la cible. Dans les deux cas
 la cible reçoit le contour d'accent pendant 3 s. Aucune vidéo n'est lancée à
 distance (la lecture automatique serait bloquée de toute façon). « Voir les
 projets » (question sur les technos) vise l'en-tête de la page Projets
-(`.page-head`).
+(`.page-head`). Cet en-tête prend toute la largeur et commence sous la barre :
+son contour ne se voyait que par le bas. La page y arrive toujours, mais le
+cadre de 3 s (2 px d'accent) entoure son bloc de titre (`.page-head-inner`),
+rentré de 4 px en haut pour rester sous la barre (revue finale).
 
 Dans la visite, les boutons qui changent de page (« Voir ses projets → »,
 « Suivant → ») sont des actions `next` : la page suivante se déduit de l'étape

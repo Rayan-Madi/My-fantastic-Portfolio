@@ -482,3 +482,49 @@ test('site à 375 × 812 px, étape 7 au doigt : « Envoyer » touché, le messa
         assert.deepEqual(RECUS(vus), ATTENDUS(vus), 'chaque toucher arrive au lien, Dédale encore effacé');
     } finally { await tactile(false); }
 });
+
+// Revue finale du lot 4 (A-4) : « Voir les projets » vise l'en-tête de Projets (.page-head, choix 4 du plan), qui prend
+// toute la largeur et commence sous la barre. Son contour de 3 s (2 px, décalé de 4 px vers l'extérieur) n'avait que
+// son côté bas à l'écran : le haut sous la barre, la gauche et la droite hors de la fenêtre. Ici, le cadre dessiné
+// (contour de la cible, ou cadre de son bloc de titre) : ses quatre côtés de 2 px entiers dans la fenêtre, sous la
+// barre, sans toucher un texte de l'en-tête ; la page arrive toujours au même endroit (en-tête sous la barre).
+const CADRES = `(() => {
+    const c = document.querySelector('.dedale-cible');
+    if (!c) return null;
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+    const rgb = (() => { const e = document.createElement('i'); e.style.color = accent; document.body.append(e); const v = getComputedStyle(e).color; e.remove(); return v; })();
+    const cadres = [];
+    const s = getComputedStyle(c);
+    if (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0 && s.outlineColor === rgb) {
+        const r = c.getBoundingClientRect(), o = parseFloat(s.outlineOffset), w = parseFloat(s.outlineWidth);
+        cadres.push({ l: r.left - o - w, t: r.top - o - w, r: r.right + o + w, b: r.bottom + o + w, w });
+    }
+    for (const e of c.querySelectorAll('*')) {
+        const p = getComputedStyle(e, '::before');
+        if (p.content === 'none' || p.borderTopStyle !== 'solid' || p.borderTopColor !== rgb) continue;
+        const r = e.getBoundingClientRect(), v = k => parseFloat(p[k]);
+        cadres.push({ l: r.left + v('left'), t: r.top + v('top'), r: r.right - v('right'), b: r.bottom - v('bottom'), w: v('borderTopWidth') });
+    }
+    const h = document.querySelector('header').getBoundingClientRect().bottom, l = document.documentElement.clientWidth;
+    const textes = [], w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) if (w.currentNode.textContent.trim()) { const g = document.createRange(); g.selectNodeContents(w.currentNode); textes.push(...g.getClientRects()); }
+    return cadres.map(f => {
+        const cotes = { haut: [f.l, f.t, f.r, f.t + f.w], bas: [f.l, f.b - f.w, f.r, f.b], gauche: [f.l, f.t, f.l + f.w, f.b], droite: [f.r - f.w, f.t, f.r, f.b] };
+        return Object.fromEntries(Object.entries(cotes).map(([k, [x1, y1, x2, y2]]) => [k,
+            x1 >= 0 && x2 <= l && y1 >= h && y2 <= innerHeight ? (textes.some(t => t.left < x2 && t.right > x1 && t.top < y2 && t.bottom > y1) ? 'sur un texte' : 'visible') : 'hors de la fenêtre ou sous la barre']));
+    });
+})()`;
+for (const [depuis, largeur] of [['mesprojets.html', 1440], ['mesprojets.html', 375], ['contact.html', 1440], ['contact.html', 375]]) {
+    test(`site à ${largeur} px : « Voir les projets » depuis ${depuis}, le cadre de 3 s de l'en-tête de Projets se voit sur ses quatre côtés`, { skip: SANS_EDGE }, async () => {
+        await neuf(depuis, largeur);
+        if (depuis === 'mesprojets.html') await edge.ev(`scrollTo({ top: 1500, behavior: 'instant' })`);
+        await edge.clic('.dedale-robot');
+        await edge.clic('.dedale-choix > *', 'Une question précise');
+        await edge.clic('.dedale-choix > *', 'Quelles technos maîtrise-t-il ?');
+        const geste = () => edge.clic('.dedale-choix > *', 'Voir les projets');
+        if (depuis === 'mesprojets.html') await geste(); else await edge.apresNavigation(geste);
+        await edge.attendre(`(() => { const p = document.querySelector('.page-head'), h = document.querySelector('header').getBoundingClientRect().bottom; return p.classList.contains('dedale-cible') && Math.abs(p.getBoundingClientRect().top - h) < 1; })()`, 'en-tête de Projets sous la barre, avec son cadre');
+        assert.deepEqual(await edge.ev(CADRES), [{ haut: 'visible', bas: 'visible', gauche: 'visible', droite: 'visible' }]);
+        assert.equal(await edge.ev('scrollY'), 0, 'arrivée inchangée : l\'en-tête est en haut de la page');
+    });
+}

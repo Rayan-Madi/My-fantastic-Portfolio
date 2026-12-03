@@ -123,6 +123,9 @@
 .dedale-xp { position: absolute; left: 0; bottom: calc(100% + 28px); font: 700 13px/1 var(--mono); color: #f5c542; animation: dd-xp .8s steps(4, end) forwards; }
 @keyframes dd-xp { to { transform: translateY(-16px); opacity: 0; } }
 .dedale-cible { outline: 2px solid var(--accent); outline-offset: 4px; }
+/* En-tête de Projets (« Voir les projets ») : collé à la barre et aux bords, son contour ne se voyait que par le bas ; cadre sur son bloc de titre, rentré en haut */
+.page-head.dedale-cible { outline: 0; }
+.page-head.dedale-cible .page-head-inner::before { content: ""; position: absolute; inset: 4px -10px -4px; border: 2px solid var(--accent); pointer-events: none; }
 /* Fiche visée : ni décalage ni remontée de .reveal */
 .reveal.dedale-cible { transform: none; transition-property: opacity; }
 .dedale-annonce { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
